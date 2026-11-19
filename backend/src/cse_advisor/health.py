@@ -78,6 +78,30 @@ def health(s: Session, now: datetime, session: date, running: bool = False, admi
     if tbill is not None:                                   # CBSL publishes month-end T-bill yields about a month late
         sources.append({"key": "rates", "label": "T-bill rate (CBSL)", "as_of": tbill.isoformat(), "kind": "days",
                         "stale": (now.date() - tbill).days > STALE_DAYS})
+    from .earnings_data import TV_KEY
+    from .db import Preference
+    tv = s.get(Preference, TV_KEY)
+    if tv is not None and tv.value:                         # quarterly EPS history for the whole market (refreshed at least daily)
+        at = datetime.fromisoformat(tv.value)
+        sources.append({"key": "earnings", "label": "Earnings history", "as_of": _as_utc(at), "kind": "time",
+                        "stale": (datetime.utcnow() - at).total_seconds() / 3600 > 36})
+    from .results_watch import in_window, last_poll
+    lp = last_poll(s)
+    if lp is not None:                                      # the results watcher polls every 5 minutes during its hours
+        sources.append({"key": "results_watch", "label": "Results watcher", "as_of": _as_utc(lp), "kind": "time",
+                        "stale": in_window(now.replace(tzinfo=None)) and (datetime.utcnow() - lp).total_seconds() > 30 * 60})
+    from . import world_sources as ws
+    from .world_earnings import refreshed_at
+    wr = refreshed_at(s)
+    if wr is not None:                                      # GLB results: the whole list every 12 h, due reports every 15 min
+        sources.append({"key": "world_results", "label": "World results", "as_of": _as_utc(wr), "kind": "time",
+                        "stale": (datetime.utcnow() - wr).total_seconds() / 3600 > 26})
+    for key, label, on, need in (("sec", "SEC EDGAR", ws.sec_enabled(), "SEC_CONTACT"), ("finnhub", "Finnhub", ws.finnhub_enabled(), "FINNHUB_API_KEY")):
+        st = ws.status(key, s)
+        ok_at = datetime.fromisoformat(st["ok_at"]) if st.get("ok_at") else None
+        err = bool(st.get("error_at") and (ok_at is None or st["error_at"] > st["ok_at"]))
+        sources.append({"key": key, "label": label, "as_of": _as_utc(ok_at), "kind": "time", "stale": on and err,
+                        "note": (f"off: set {need} in backend/.env" if not on else (f"last error: {st.get('error')}" if err else None)), "optional": True})
     fetched = s.scalar(select(func.max(Headline.fetched_at)))                  # UTC
     if fetched is not None:
         age = (datetime.utcnow() - fetched).total_seconds() / 3600

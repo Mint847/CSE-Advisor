@@ -2,6 +2,7 @@
 // Measurements only: nothing here changes an engine's verdict.
 import { useEffect, useMemo, useState } from 'react'
 import { api, type QuantReport } from '../api'
+import { COMPARE_COLORS, COMPARE_MAIN } from '../chart/PriceChart'
 import { GLOSSARY } from '../quant/glossary'
 import { Histogram, MonthlyTable, SeasonalBars, TimeChart, pctf, type TSeries } from './QuantCharts'
 import { FigureGroups } from './QuantFigures'
@@ -24,12 +25,15 @@ export default function QuantTab({ symbol, world = false }: { symbol: string; wo
     return () => { live = false }
   }, [symbol, world, win, basis, bench])
 
-  const colors = useMemo(() => ({ amber: css('--amber') || '#ffa028', bear: css('--bear') || '#ff433d', blue: css('--blue') || '#5aa9ff', ink: '#e6e6e6' }), [])
+  const colors = useMemo(() => ({ amber: css('--amber') || '#ffa028', bear: css('--bear') || '#ff433d', blue: css('--blue') || '#5aa9ff', ink: COMPARE_MAIN, cmp: COMPARE_COLORS[0] }), [])
   const charts = useMemo(() => {
     if (!d) return null
     const c = d.charts
     const s = (label: string, color: string, points = [] as typeof c.drawdown, more: Partial<TSeries> = {}): TSeries[] => [{ label, color, points, ...more }]
+    const v = c.versus
     return {
+      // same colours as the price chart's compare lines: the stock in light ink, the benchmark in blue
+      vs: v?.available ? [{ label: d.meta.symbol, color: colors.ink, points: v.stock! }, { label: d.meta.bench.label, color: colors.cmp, points: v.bench! }] : null,
       dd: s('Below the high', colors.bear, c.drawdown, { area: true }),
       vol: c.rolling_vol ? s('Volatility (3 months)', colors.amber, c.rolling_vol) : null,
       beta: c.rolling_beta ? s('Beta (6 months)', colors.amber, c.rolling_beta) : null,
@@ -38,6 +42,7 @@ export default function QuantTab({ symbol, world = false }: { symbol: string; wo
       dec: c.decomposition.available ? [{ label: 'Price', color: colors.ink, points: c.decomposition.price! }, { label: 'Long-run trend', color: colors.amber, points: c.decomposition.trend!, dashed: true }] : null,
     }
   }, [d, colors])
+  const vsLines = useMemo(() => [{ value: 0, label: 'start' }], [])
   const zLines = useMemo(() => [{ value: 2, label: '+2' }, { value: 0, label: 'avg' }, { value: -2, label: '-2' }], [])
   const noLines = useMemo(() => [], [])
   const fmtPct = useMemo(() => (v: number) => pctf(v, 1, false), [])
@@ -81,6 +86,20 @@ export default function QuantTab({ symbol, world = false }: { symbol: string; wo
         <div className="label mb-1">In plain words</div>
         <ul className="list-disc space-y-0.5 pl-5">{d.summary.map(x => <li key={x}>{x}</li>)}</ul>
       </section>
+
+      {charts.vs ? (
+        <section className="card p-2" aria-label={`${m.symbol} against ${m.bench.label}`}>
+          <TimeChart title={`${m.symbol} vs ${m.bench.label}: change since ${d.charts.versus!.start}`} series={charts.vs} refLines={vsLines} fmt={fmtPct} height={280} />
+          <p className="px-1 pt-1 text-[11px] text-muted">
+            {(() => {
+              const v = d.charts.versus!, a = v.stock_end ?? 0, b = v.bench_end ?? 0, gap = (a - b) * 100
+              return <>Both lines start at zero on {v.start}. {m.symbol} {a >= 0 ? 'gained' : 'lost'} <b className="text-fg">{pctf(Math.abs(a), 1, false)}</b>, {m.bench.label} {b >= 0 ? 'gained' : 'lost'} <b className="text-fg">{pctf(Math.abs(b), 1, false)}</b>:
+                {' '}{Math.abs(gap) < 0.05 ? 'level with it' : <><b className="text-fg">{Math.abs(gap).toFixed(1)} points {gap > 0 ? 'ahead of' : 'behind'}</b> it</>}.
+                {' '}{m.basis === 'total' && m.kind === 'cse' ? `${m.symbol} includes dividends; ${m.bench.label} is its price only.` : 'Prices only.'} Where the lines pull apart the stock did something the market did not.</>
+            })()}
+          </p>
+        </section>
+      ) : d.charts.versus && <p className="card px-3 py-2 text-[12px] text-muted">Comparison chart: {d.charts.versus.reason}.</p>}
 
       <FigureGroups f={f} r={r} benchLabel={m.bench.label} />
 

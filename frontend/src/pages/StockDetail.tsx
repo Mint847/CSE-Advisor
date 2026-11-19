@@ -6,6 +6,8 @@ import type { DrawKind } from '../chart/drawings'
 import { CompareLegend, CompareMenu, DrawBar, LayoutsMenu, exportPng, type Layout } from '../components/ChartTools'
 import { AlertDialog } from '../components/AlertForm'
 import WorldNews, { WorldStats } from '../components/WorldNews'
+import WorldEarnings from '../components/WorldEarnings'
+import WorldFilings from '../components/WorldFilings'
 import { StockStats } from '../components/KeyStats'
 import CorporatePanel from '../components/CorporatePanel'
 import NotesPanel from '../components/NotesPanel'
@@ -17,6 +19,7 @@ import PatternDrawer, { analystGroups, smcGroups, type LevelItem } from '../comp
 import { SmcKey, SmcSwatch } from '../components/SmcSwatch'
 import RecommendationTab, { type RecView } from '../components/RecommendationTab'
 import { AgreeBadge, ENGINE_TEXT, EngineBadge, ErrorBox, Spinner, VerdictBadge } from '../components/ui'
+import { EarningsChip } from '../components/EarningsChip'
 import { filterPatterns, useCatalog, useDrawings, useStockPrefs } from '../prefs'
 import { useHScroll } from '../useHScroll'
 import { useLive } from '../useLive'
@@ -31,9 +34,11 @@ const TABS = [
   { id: 'qnt', code: 'QNT', label: 'Quant' },
   { id: 'note', code: 'NOTE', label: 'Notes' },
 ] as const
-/** A world stock (GLB) has no CSE fundamentals, catalysts or corporate actions: its own news tab and the engines. */
+/** A world stock (GLB) has no CSE fundamentals, catalysts or corporate actions: its own news, earnings and filings tabs, and the engines. */
 const WORLD_TABS = [
   { id: 'news', code: 'NEWS', label: 'Moves & headlines' },
+  { id: 'earn', code: 'EARN', label: 'Earnings' },
+  { id: 'fil', code: 'FIL', label: 'Filings & fundamentals' },
   { id: 'rec', code: 'REC', label: 'Recommendation' },
   { id: 'qnt', code: 'QNT', label: 'Quant' },
 ] as const
@@ -261,7 +266,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const rs = daily?.recommendation.relative_strength ?? null
   const cov = (intra ? ia?.coverage : null) ?? candles?.coverage ?? null
 
-  if (err && !daily) return <div className="p-3"><ErrorBox msg={err} /><Link to={world ? '/global' : '/'} className="mt-3 inline-block text-amber">{world ? '← GLB' : '← WL'} &lt;GO&gt;</Link></div>
+  if (err && !daily && !world) return <div className="p-3"><ErrorBox msg={err} /><Link to={world ? '/global' : '/'} className="mt-3 inline-block text-amber">{world ? '← GLB' : '← WL'} &lt;GO&gt;</Link></div>
 
   // active-drawings strip: everything currently drawn, removable with one click
   const allChips: { key: string; label: string; cls: string; off: () => void; id?: string; swatch?: LevelItem['swatch'] }[] = [
@@ -287,6 +292,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
             {daily.sector.code}{daily.sector.change_pct != null && <b className={`ml-1 ${daily.sector.change_pct >= 0 ? 'text-bull' : 'text-bear'}`}>{daily.sector.change_pct >= 0 ? '+' : ''}{daily.sector.change_pct.toFixed(2)}%</b>}
           </span>}
           {cat && <button onClick={() => setQuery({ tab: 'cn' })} title={`Catalysts: ${cat.reasons.join(' · ') || 'no strong signal'}`}><OverallBadge o={cat.overall} small /></button>}
+          {!world && <EarningsChip symbol={symbol} onOpen={() => setQuery({ tab: 'des' })} />}
           {rs && rs.label !== 'n/a' && <span className={`chip bg-panel-3 ${rs.label === 'leader' ? 'text-bull' : rs.label === 'laggard' ? 'text-bear' : 'text-muted'}`} title={rs.text}>
             {rs.label.toUpperCase()} {rs.vs_aspi['60'] != null ? `${rs.vs_aspi['60'] >= 0 ? '+' : ''}${rs.vs_aspi['60']} vs ASPI 60d` : ''}</span>}
         </div>
@@ -309,6 +315,11 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
       </header>
 
       {world ? (wq && <div className="card mb-2"><WorldStats q={wq} /></div>) : <div className="card mb-2"><StockStats symbol={symbol} price={price} /></div>}
+      {world && err && !daily && (
+        <p className="card mb-2 border-warn/60 px-2.5 py-1.5 text-[12px] text-warn" role="status">
+          No price history yet{wq?.close == null ? ': this stock has not started trading (or TradingView has no prices for it yet). The EARN and FIL tabs below already work; the chart and the engines follow once it trades.' : ': ' + err}
+        </p>
+      )}
 
       {/* intraday: data coverage and what this verdict is */}
       {intra && world && (
@@ -432,7 +443,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
           <button className="chip shrink-0 border border-amber/60 text-amber hover:bg-amber hover:text-black" onClick={() => setDrawer(true)}>+ Patterns</button>
         </div>
         <div className="h-[64vh] min-h-[420px]">
-          {candles ? <PriceChart candles={candles} analysis={a} visible={drawn} layers={prefs.layers} highlightId={selected}
+          {candles && candles.bars.length === 0 ? <p className="p-4 text-[12px] text-muted">No price bars yet.</p> : candles ? <PriceChart candles={candles} analysis={a} visible={drawn} layers={prefs.layers} highlightId={selected}
                                  onSelect={selectPattern} quote={tf === '1D' || intra ? quote : null} focus={focus}
                                  planEngine={prefs.planEngine} levelOverrides={prefs.levelOverrides} chartStyle={prefs.chartStyle} engineMask={mask}
                                  scaleMode={prefs.scale ?? 'normal'} compare={compareLines} drawings={raw ? [] : dr.drawings} tool={raw ? null : tool} drawColor={drawColor}
@@ -472,7 +483,8 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
         ))}
       </nav>
       <div className="py-3">
-        {tab === 'news' && world ? <WorldNews symbol={symbol} /> : tab === 'qnt' ? <QuantTab symbol={symbol} world={world} /> : !daily ? <Spinner /> : tab === 'rec' ? (a ? <RecommendationTab a={a} view={view} onView={v => setQuery({ tab: 'rec', view: v })}
+        {tab === 'news' && world ? <WorldNews symbol={symbol} /> : tab === 'earn' && world ? <WorldEarnings symbol={symbol} /> : tab === 'fil' && world ? <WorldFilings symbol={symbol} />
+          : tab === 'qnt' ? <QuantTab symbol={symbol} world={world} /> : !daily ? (err ? <p className="text-[12px] text-muted">No analysis yet: {err}</p> : <Spinner />) : tab === 'rec' ? (a ? <RecommendationTab a={a} view={view} onView={v => setQuery({ tab: 'rec', view: v })}
                                                              onPattern={id => { selectPattern(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
                                                   : <p className="text-[12px] text-muted">No {TF_LABEL[tf]} analysis yet (see above). Switch to 1D for the nightly analysis.</p>)
           : tab === 'des' ? <FundamentalsTab symbol={symbol} onSaved={loadAnalysis} />

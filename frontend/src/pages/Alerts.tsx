@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type AlertKind, type AlertRule } from '../api'
 import { AlertForm, RuleRow } from '../components/AlertForm'
-import { EventLine, notifyOn, setNotify, useInbox } from '../components/Inbox'
+import { InboxView, notifyOn, setNotify, useInbox } from '../components/Inbox'
 import { ErrorBox, Spinner } from '../components/ui'
 
 export default function Alerts() {
-  const { box, reload } = useInbox(150)
+  const { box, reload } = useInbox(1)                   // the "N new" count and a reload after "Clear read"; the list is InboxView
   const [rules, setRules] = useState<AlertRule[] | null>(null)
   const [kinds, setKinds] = useState<Record<string, AlertKind>>({})
   const [syms, setSyms] = useState<string[]>([])
@@ -28,7 +28,6 @@ export default function Alerts() {
     setNotifyState(on)
     if (!notify && !on) setNotifyMsg('The browser did not allow notifications. Allow them for this site in the address bar, then try again.')
   }
-  const events = (box?.events ?? []).filter(e => !onlyUnread || !e.read)
   const active = rules?.filter(r => r.active) ?? []
   const off = rules?.filter(r => !r.active) ?? []
 
@@ -44,11 +43,7 @@ export default function Alerts() {
             <button className="btn !py-0 text-[11px]" disabled={!box?.unread} onClick={() => api.markRead()}>Mark all read</button>
             <button className="btn !py-0 text-[11px]" onClick={async () => { await api.clearInbox(); reload() }} title="Remove the entries you have read">Clear read</button>
           </div>
-          {!box ? <Spinner /> : events.length === 0 ? (
-            <p className="p-4 text-[12px] text-muted">{onlyUnread ? 'Nothing unread.' : 'Nothing yet. Alerts you set on the right, and the engines’ own alerts (stops, entry triggers, signal changes, new patterns, announcements), land here. Entries are kept for 90 days.'}</p>
-          ) : (
-            <div className="max-h-[70vh] overflow-y-auto">{events.map(e => <EventLine key={e.id} e={e} onOpen={() => { if (!e.read) api.markRead([e.id]) }} />)}</div>
-          )}
+          <InboxView limit={150} onlyUnread={onlyUnread} maxHeight="70vh" />
           <div className="flex flex-wrap items-center gap-2 border-t border-line bg-panel-2 px-2.5 py-1.5 text-[11px] text-muted">
             <button className="btn !py-0 text-[11px]" aria-pressed={notify} onClick={toggleNotify}>{notify ? 'Browser notifications: on' : 'Turn on browser notifications'}</button>
             <span>pop-ups while this tab is open; Telegram covers the rest</span>
@@ -60,9 +55,9 @@ export default function Alerts() {
           <section className="card" aria-label="New alert">
             <div className="panel-title"><h2 className="flex-1">New alert</h2></div>
             <div className="p-3">
-              {syms.length === 0 && rules ? <p className="text-[12px] text-muted">Add a stock to a watchlist first. Alerts are for stocks you follow.</p>
-                : <AlertForm symbols={syms} kinds={kinds} onCreated={loadRules} />}
-              <p className="mt-2 text-[11px] text-muted">Price, day-move, volume and 52-week-high alerts are checked on every live quote while the market is open (the app must be running). Pattern, announcement, verdict and RSI alerts are checked each evening after the analysis. Each alert fires at most once a day.</p>
+              {syms.length === 0 && rules && <p className="mb-2 text-[12px] text-muted">Stock alerts are for CSE stocks you follow: add one to a watchlist first. Results, world-stock and IPO alerts work without one.</p>}
+              <AlertForm symbols={syms} kinds={kinds} onCreated={loadRules} />
+              <p className="mt-2 text-[11px] text-muted">Price, day-move, volume and 52-week-high alerts are checked on every live quote while the market is open (the app must be running). Pattern, announcement, verdict and RSI alerts are checked each evening after the analysis. Each alert fires at most once a day. New quarterly results are checked every 5 minutes from 06:00 to 23:00, every day, for the whole market, your lists or one stock: each statement alerts once, with its earnings card. World stocks (GLB): results (and a heads-up the morning before), big moves, and IPOs from the first filing to the first trade; choose inbox only or inbox + Telegram.</p>
             </div>
           </section>
           <section className="card" aria-label="My alerts">

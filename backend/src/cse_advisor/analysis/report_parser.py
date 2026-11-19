@@ -25,6 +25,7 @@ PCT = re.compile(r"(?<!\S)(%|Change|Variance)(?!\S)", re.I)
 Q_WORDS = re.compile(r"quarter\s+ended|three\s+months|3\s+months", re.I)
 C_WORDS = re.compile(r"(six|nine|twelve)\s+months|half[\s-]+year|year\s+ended|cumulative", re.I)
 ENTITY = re.compile(r"\b(Group|Consolidated|Company|Bank)\b")
+ANNOTATION = re.compile(r"\((?:restated|reclassified|re-stated|note)[^)]*\)", re.I)
 
 
 def period_from_title(title: str) -> tuple[date | None, str]:
@@ -41,6 +42,13 @@ def period_from_title(title: str) -> tuple[date | None, str]:
             try:
                 d = date(int(m.group(3)), MONTHS[mon.lower()], int(day))
                 break
+            except ValueError:
+                d = None
+    if d is None:                                   # "Quarter Ended 30.09.2025" / "30/09/2025"
+        m = re.search(r"\b(\d{1,2})[./-](\d{1,2})[./-](20\d\d)\b", t)
+        if m:
+            try:
+                d = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
             except ValueError:
                 d = None
     kind = "FY" if re.search(r"annual report|year ended", t, re.I) and not re.search(r"quarter", t, re.I) else "Q"
@@ -230,8 +238,13 @@ def extract_figures(text: str, title: str = "") -> dict[str, Any]:
                 take("net_profit", i, "money")
         if EPS_HDR.search(ln) and "eps" not in fields:
             for j in range(i, min(len(stripped), i + 4)):
+                # "Earnings per share (Rs) (Restated -2025) 0.22 (3.51)": the year in a note is not a figure (DOCK, Jun 2026)
+                cleaned = ANNOTATION.sub(" ", lines[j])
+                if cleaned != lines[j]:
+                    lines[j], stripped[j] = cleaned, cleaned.strip()
                 lab, toks = split_line(stripped[j])
-                if len(toks) >= 2 and all(re.match(r"^\(?\d{1,4}(\.\d+)?\)?$|^-$", t) for t in toks[:2]):
+                if len(toks) >= 2 and all(re.match(r"^\(?\d{1,4}(\.\d+)?\)?$|^-$", t) for t in toks[:2]) \
+                        and not any(re.fullmatch(r"\(?(19|20)\d\d\)?", t) for t in toks[:2]):
                     if take("eps", j, "per_share"):
                         break
         for name, rx, kind in FIELDS_BS:

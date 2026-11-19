@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, fmt, fmtBig, type FundRow, type Fundamentals } from '../api'
+import EarningsCard from './EarningsCard'
 import { ErrorBox, ScoreBar, Section, Spinner, Stat } from './ui'
 
 const FIELDS: [keyof FundRow, string][] = [
@@ -20,16 +21,27 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   const [saving, setSaving] = useState(false)
   const [reading, setReading] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [oldShown, setOldShown] = useState(false)
   const load = () => api.fundamentals(symbol).then(setF).catch(e => setErr(String(e.message ?? e)))
   useEffect(() => { setF(null); load() }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) return <ErrorBox msg={err} />
   if (!f) return <Spinner />
   const m = f.market, r = f.ratios
+  const checked = f.checked_quarters ?? []
+  const oldRows = f.periods.length + (f.review?.length ?? 0)
+  const oldOpen = checked.length === 0 || oldShown            // the old reader's rows: open only when there is nothing better
+  const SRC: Record<string, string> = { tv: 'TradingView', pdf: 'statement', manual: 'typed in' }
+  const meta = f.ratio_meta ?? {}, tv = f.tv_ratios
+  const day = (iso?: string | null) => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+  const epsSub = meta.ttm_as_of ? `last 4 quarters to ${day(meta.ttm_as_of)}` : undefined
+  const navWhere = meta.nav_source === 'pdf' ? 'statement' : meta.nav_source === 'tv' ? 'TradingView' : ''
+  const navSub = meta.nav_as_of ? `book value as at ${day(meta.nav_as_of)}${navWhere ? ' · ' + navWhere : ''}` : undefined
+  const tvSub = tv ? `TradingView, quarter to ${day(tv.as_of)}` : undefined
   const pos52 = m.high_52w && m.low_52w && m.high_52w > m.low_52w ? ((m.price - m.low_52w) / (m.high_52w - m.low_52w)) * 100 : null
-  const chartData = f.periods.filter(p => p.period_type === 'Q').slice(-8).map(p => ({
-    period: p.period_end.slice(0, 7), Revenue: p.revenue ?? null, 'Net profit': p.net_profit ?? null,
-  }))
+  // every company's quarterly history (TradingView plus the statements read as they are posted), not the few statement rows the old parser could read
+  const series = (f.quarterly_series ?? []).length >= 2 ? f.quarterly_series! : f.periods.filter(p => p.period_type === 'Q').slice(-8)
+  const chartData = series.map(p => ({ period: p.period_end.slice(0, 7), Revenue: p.revenue ?? null, 'Net profit': p.net_profit ?? null }))
 
   const save = async () => {
     if (!form.period_end) return
@@ -45,9 +57,10 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
 
   return (
     <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+      <EarningsCard symbol={symbol} />
       <Section title="Market snapshot">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Stat label="Price" value={fmt(m.price)} />
+          <Stat label="Price" value={fmt(m.price)} sub={f.price_live ? 'live' : 'last close'} />
           <Stat label="Market cap" value={`LKR ${fmtBig(m.market_cap)}`} />
           <Stat label="Shares issued" value={fmtBig(m.shares)} />
           <Stat label="Beta (ASPI)" value={fmt(f.beta.aspi)} sub={`S&P SL20 ${fmt(f.beta.spsl20)}`} />
@@ -87,23 +100,26 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
       {f.has_data && (
         <Section title="Key ratios">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="P/E" value={fmt(r.pe, 1)} />
-            <Stat label="P/BV" value={fmt(r.pbv)} />
-            <Stat label="EPS (TTM)" value={fmt(r.eps_ttm)} />
-            <Stat label="ROE" value={r.roe_pct != null ? `${fmt(r.roe_pct, 1)}%` : '–'} />
-            <Stat label="Net margin" value={r.net_margin_pct != null ? `${fmt(r.net_margin_pct, 1)}%` : '–'} />
-            <Stat label="Debt / equity" value={fmt(r.debt_to_equity)} />
+            <Stat label="P/E" value={fmt(r.pe, 4)} sub={epsSub} />
+            <Stat label="P/BV" value={fmt(r.pbv, 4)} sub={navSub} />
+            <Stat label="EPS (TTM)" value={fmt(r.eps_ttm, 4)} sub={epsSub} />
+            <Stat label="ROE" value={r.roe_pct != null ? `${fmt(r.roe_pct, 1)}%` : '–'} sub={meta.eps_source ? 'EPS ÷ book value' : undefined} />
+            <Stat label="Net margin" value={r.net_margin_pct != null ? `${fmt(r.net_margin_pct, 1)}%` : '–'} sub={meta.margin_source} />
+            <Stat label="Debt / equity" value={fmt(r.debt_to_equity ?? tv?.debt_to_equity, 4)} sub={r.debt_to_equity == null && tv?.debt_to_equity != null ? tvSub : undefined} />
             <Stat label="Interest cover" value={r.interest_cover != null ? `${fmt(r.interest_cover, 1)}×` : '–'} />
             <Stat label="Dividend yield" value={r.dividend_yield_pct != null ? `${fmt(r.dividend_yield_pct, 1)}%` : '–'} />
             <Stat label="Profit growth" value={r.profit_growth_pct != null ? `${fmt(r.profit_growth_pct, 0)}%` : '–'} tone={r.profit_growth_pct == null ? undefined : r.profit_growth_pct >= 0 ? 'bull' : 'bear'} />
-            <Stat label="Current ratio" value={fmt(r.current_ratio)} />
-            <Stat label="CFO / profit" value={fmt(r.cfo_to_profit)} />
-            <Stat label="NAV / share" value={fmt(r.bvps)} sub={r.price_to_nav_discount_pct != null ? `price ${r.price_to_nav_discount_pct >= 0 ? '+' : ''}${fmt(r.price_to_nav_discount_pct, 0)}% vs NAV` : undefined} />
-            {r.core_eps != null && <Stat label="Core EPS" value={fmt(r.core_eps)} sub={r.core_pe != null ? `core P/E ${fmt(r.core_pe, 1)}` : undefined} />}
+            <Stat label="Current ratio" value={fmt(r.current_ratio ?? tv?.current_ratio, 4)} sub={r.current_ratio == null && tv?.current_ratio != null ? tvSub : undefined} />
+            <Stat label="CFO / profit" value={fmt(r.cfo_to_profit ?? tv?.cfo_to_profit, 4)} sub={r.cfo_to_profit == null && tv?.cfo_to_profit != null ? tvSub : undefined} />
+            <Stat label="NAV / share" value={fmt(r.bvps, 4)} sub={r.price_to_nav_discount_pct != null ? `price ${r.price_to_nav_discount_pct >= 0 ? '+' : ''}${fmt(r.price_to_nav_discount_pct, 0)}% vs NAV${meta.nav_as_of ? ' · as at ' + day(meta.nav_as_of) : ''}` : undefined} />
+            {r.core_eps != null && <Stat label="Core EPS" value={fmt(r.core_eps, 4)} sub={r.core_pe != null ? `core P/E ${fmt(r.core_pe, 4)}` : undefined} />}
             {r.one_off_share_pct != null && <Stat label="One-off share of profit" value={`${fmt(r.one_off_share_pct, 0)}%`} tone={r.one_off_share_pct > 50 ? 'bear' : undefined} />}
-            {f.relative?.pe_vs_market_pct != null && <Stat label="P/E vs market" value={`${f.relative.pe_vs_market_pct >= 0 ? '+' : ''}${fmt(f.relative.pe_vs_market_pct, 0)}%`} sub={`market P/E ${f.relative.market_pe}`} tone={f.relative.pe_vs_market_pct < 0 ? 'bull' : 'bear'} />}
-            {f.relative?.pbv_vs_market_pct != null && <Stat label="P/BV vs market" value={`${f.relative.pbv_vs_market_pct >= 0 ? '+' : ''}${fmt(f.relative.pbv_vs_market_pct, 0)}%`} sub={`market P/BV ${f.relative.market_pbv}`} tone={f.relative.pbv_vs_market_pct < 0 ? 'bull' : 'bear'} />}
+            {f.relative?.pe_vs_market_pct != null && <Stat label="P/E vs market" value={`${f.relative.pe_vs_market_pct >= 0 ? '+' : ''}${fmt(f.relative.pe_vs_market_pct, 0)}%`} sub={`market P/E ${f.relative.market_pe}${f.relative.market_as_of ? ' · ' + f.relative.market_as_of : ''}`} tone={f.relative.pe_vs_market_pct < 0 ? 'bull' : 'bear'} />}
+            {f.relative?.pbv_vs_market_pct != null && <Stat label="P/BV vs market" value={`${f.relative.pbv_vs_market_pct >= 0 ? '+' : ''}${fmt(f.relative.pbv_vs_market_pct, 0)}%`} sub={`market P/BV ${f.relative.market_pbv}${f.relative.market_as_of ? ' · ' + f.relative.market_as_of : ''}`} tone={f.relative.pbv_vs_market_pct < 0 ? 'bull' : 'bear'} />}
           </div>
+          {(meta.nav_note || meta.old_basis_note) && (
+            <ul className="mt-2 space-y-0.5 text-[11px] text-warn" aria-label="Data notes">{[meta.nav_note, meta.old_basis_note].filter(Boolean).map(x => <li key={x}>• {x}</li>)}</ul>
+          )}
           {f.valuation_band && (
             <div className="mt-3 bg-panel-2 p-3 text-sm">
               <b>Value range (low / mid / high):</b> {fmt(f.valuation_band.low)} / {fmt(f.valuation_band.mid)} / {fmt(f.valuation_band.high)} vs price {fmt(m.price)} ({m.price < f.valuation_band.low ? 'below the range' : m.price > f.valuation_band.high ? 'above the range' : m.price <= f.valuation_band.mid ? 'in the lower half: attractive for a value investor' : 'in the upper half'})
@@ -138,7 +154,38 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
           {reading === 'Reading…' ? 'Reading…' : 'Re-read statements'}</button>
         <button className="btn btn-primary !py-1 text-xs" onClick={() => setShowForm(s => !s)}>{showForm ? 'Close' : 'Add figures'}</button></span>}>
         {reading && reading !== 'Reading…' && <p className="mb-2 text-[12px] text-muted">{reading}</p>}
-        {(f.review?.length ?? 0) > 0 && (
+        {checked.length > 0 && (
+          <div className="mb-3">
+            <div className="scroll-thin overflow-x-auto">
+              <table className="bb-table w-full" aria-label="Quarterly figures">
+                <thead><tr><th className="text-left">Quarter</th><th>Revenue</th><th>Net profit (to shareholders)</th><th>EPS</th><th>NAV / share</th><th className="text-left">Source</th></tr></thead>
+                <tbody>
+                  {checked.map(q => (
+                    <tr key={q.period_end}>
+                      <td className="text-left num">{q.period_end}</td>
+                      <td className="num">{fmtBig(q.revenue)}</td>
+                      <td className="num">{fmtBig(q.net_profit)}</td>
+                      <td className="num">{fmt(q.eps, 4)}</td>
+                      <td className="num">{fmt(q.nav_per_share, 4)}</td>
+                      <td className="text-left">
+                        <span title={q.check ?? undefined}>{SRC[q.source] ?? q.source}</span>
+                        {q.url && <a className="ml-1.5 text-blue hover:underline" href={q.url} target="_blank" rel="noreferrer">PDF</a>}
+                        {q.status !== 'verified' && <span className="chip ml-1 bg-warn text-black" title={q.check ?? 'not confirmed yet'}>unconfirmed</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1 text-[11px] text-muted">The figures the app uses for the earnings card, the P/E and the chart: TradingView's quarterly history, and each new statement read the moment it is posted. Net profit is the part that belongs to the company's own shareholders (the figure EPS is worked out from).</p>
+          </div>
+        )}
+        {checked.length > 0 && oldRows > 0 && (
+          <button className="mb-2 text-left text-[11px] text-muted hover:text-fg" aria-expanded={oldShown} onClick={() => setOldShown(o => !o)}>
+            {oldShown ? '▾' : '▸'} Older statement reader: {oldRows} row{oldRows > 1 ? 's' : ''}{f.review?.length ? ` (${f.review.length} to check)` : ''}, kept for reference. The figures above are the ones the app uses.
+          </button>
+        )}
+        {oldOpen && (f.review?.length ?? 0) > 0 && (
           <p className="mb-2 border border-warn/60 px-2 py-1 text-[12px]"><b className="text-warn">{f.review!.length} auto-read row{f.review!.length > 1 ? 's' : ''} to check.</b> Their cross-checks didn't pass, so they are shown but not used in any score. Open a row to see the lines it was read from and the PDF, then <b>Confirm</b> it or correct it with Add figures.</p>
         )}
         {showForm && (
@@ -159,7 +206,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
             <button className="btn btn-primary mt-2" disabled={saving || !form.period_end} onClick={save}>{saving ? 'Saving…' : 'Save & re-analyse'}</button>
           </div>
         )}
-        {f.periods.length + (f.review?.length ?? 0) === 0 ? <p className="text-sm text-muted">No figures yet.</p> : (
+        {!oldOpen ? null : oldRows === 0 ? (checked.length ? null : <p className="text-sm text-muted">No figures yet.</p>) : (
           <div className="scroll-thin overflow-x-auto">
             <table className="bb-table w-full">
               <thead><tr><th className="text-left">Period</th><th>Revenue</th><th>Net profit</th><th>Equity</th><th>EPS</th><th className="text-left">Source</th><th /></tr></thead>
@@ -170,7 +217,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
                   return (<Fragment key={key}>
                     <tr className={p.needs_review ? 'opacity-70' : ''}>
                       <td className="text-left num">{p.period_end} {p.period_type}</td><td className="num">{fmtBig(p.revenue)}</td><td className="num">{fmtBig(p.net_profit)}</td>
-                      <td className="num">{fmtBig(p.total_equity)}</td><td className="num">{fmt(p.eps)}</td>
+                      <td className="num">{fmtBig(p.total_equity)}</td><td className="num">{fmt(p.eps, 4)}</td>
                       <td className="text-left">
                         <button className="text-blue hover:underline" onClick={() => setOpen(open === key ? null : key)} title="Show where the figures came from">
                           {p.source === 'pdf' ? 'PDF' : p.source === 'pdf_prior' ? 'comparative' : p.source ?? 'manual'}</button>
@@ -196,7 +243,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
             </table>
           </div>
         )}
-        <p className="mt-1 text-[11px] text-muted">Read by rules from the PDFs: the Group, current-quarter column; amounts in LKR. A row is used when EPS × shares matches its profit, NAV × shares matches equity, or a newer report's comparative column shows the same profit.</p>
+        {oldOpen && oldRows > 0 && <p className="mt-1 text-[11px] text-muted">Read by rules from the PDFs: the Group, current-quarter column; amounts in LKR. A row is used when EPS × shares matches its profit, NAV × shares matches equity, or a newer report's comparative column shows the same profit.</p>}
       </Section>
 
       <Section title="Financial reports (CSE)" className="lg:col-span-2">

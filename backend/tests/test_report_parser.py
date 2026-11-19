@@ -107,3 +107,47 @@ def test_mismatch_needs_review():
     c = cross_check(r, 2_000e6)            # wrong share count: EPS x shares no longer matches profit
     assert c["needs_review"] and any("mismatch" in x for x in c["checks"])
     assert cross_check(extract_figures("scanned page", "Quarter ended 30th June 2026"), 800e6)["needs_review"]
+
+
+def test_a_year_in_a_restated_note_is_not_read_as_eps():
+    """DOCK's June 2026 statement was stored with EPS 2025.0: its line reads 'Earnings per share (Rs) (Restated -2025) 0.22 ...'
+    (the real lines of that statement below)."""
+    from cse_advisor.analysis.report_parser import extract_figures
+    text = chr(10).join(DOCK_JUN26)
+    r = extract_figures(text, "Interim Financial Statements for the Quarter ended 30th June 2026")
+    assert r["fields"]["eps"] == 0.22 and r["prior"]["eps"] == -3.51
+
+
+DOCK_JUN26 = [
+    'CONSOLIDATED STATEMENT OF COMPREHENSIVE INCOME',
+    '2026 2025 Variance %',
+    "Rs,'000 Rs,'000 Rs,'000",
+    'Revenue 5,843,353        6,267,206       -6.76% 36,196,077',
+    'Cost of Sales (4,631,914)       (5,921,780)      21.78% (31,950,569)',
+    'Gross Profit 1,211,439        345,426           250.71% 4,245,508',
+    'Other Income 108,541            256,624           -57.70% 507,683',
+    'Distribution Expenses (20,724)            (19,079)           -8.62% (100,600)',
+    'Administrative Expenses (1,030,811)       (872,385)         -18.16% (4,838,587)',
+    'Other operating income / (expenses) -                    5,807               -100.00% (338,452)',
+    'Net Finance Income / (Expenses) (188,201)          (519,980)         63.81% (2,350,270)',
+    'Profit / (Loss) before Tax 80,244              (803,587)         109.99% (2,874,717)',
+    'Tax (Expense) / Income -                    (9,805)              100.00% (46,011)',
+    'Profit / (Loss) for the period 80,244              (813,392)         109.87% (2,920,728)',
+    'Other Comprehensive Income',
+    'Fair value Change of instruments valued at FVOCI -                    -                   (2,566)',
+    'Foreign currency translation differences - foreign operations 8,928                21,409             45,188',
+    'Defined benefit plan actuarial gains / (losses) -                    -                   (64,531)',
+    'Deferred Tax on Other Comprehensive income -                    -                   18,680',
+    'Other Comprehensive Income For The Period - Net of Taxes 8,928                21,409             (3,229)',
+    'Total Comprehensive Income for The Period 89,172              (791,983)         (2,923,957)',
+    'Profits Attributable to :',
+    'Owners of The Company 86,282              (808,357)         (2,909,286)',
+    'Non - Controlling Interest  (6,038)               (5,035)              (11,442)',
+    'Profit for the period 80,244              (813,392)         (2,920,728)',
+    'Total Comprehensive Income Attributable to :',
+    'Owners of The Company 90,835              (797,394)         (2,934,658)',
+    'Non - Controlling Interest  (1,663)               5,411               10,701',
+    'Total Comprehensive Income for The Period 89,172              (791,983)         (2,923,957)',
+    'Earnings per share (Rs) (Restated -2025) 0.22                  (3.51)                (11.34)',
+    'Note : Figures in brackets indicate deductions',
+]

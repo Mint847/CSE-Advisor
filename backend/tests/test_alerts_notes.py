@@ -260,3 +260,34 @@ def test_account_claim_and_delete_cover_alerts_and_notes(S):
     with S.begin() as s:
         out = accounts.delete_account_data(s, "uid-a")
     assert out["user_alerts"] == 1 and out["alert_events"] == 1 and out["notes"] == 1
+
+
+# ---------------------------------------------------------------- inbox categories and the My stocks / Market results split
+def test_every_alert_kind_has_a_heading():
+    for k in alerts.KINDS:
+        assert alerts.category(k) != "other", k
+    assert [alerts.category(k) for k in ("stop", "target", "position", "trigger_LVL", "zone_SMC", "signal_change", "new_pattern",
+                                         "results", "results_due", "announcement", "day_up", "something_new")] == \
+        ["positions", "positions", "positions", "signals", "signals", "signals", "signals", "results", "results", "news", "price", "other"]
+
+
+def test_inbox_splits_my_stocks_from_market_results(S, monkeypatch):
+    from cse_advisor import accounts
+    monkeypatch.setattr(accounts, "user_symbols", lambda s, uid: {"ASHO.N0000"} if uid == ME.uid else set())
+    with S.begin() as s:
+        alerts._emit(s, ME.uid, "ASHO.N0000", "results", "mine result", "res:1", data={"grade": "STRONG BEAT", "rank": 80, "needs_check": False})
+        alerts._emit(s, ME.uid, "CDB.N0000", "results", "market result", "res:2", data={"needs_check": True})
+        alerts._emit(s, ME.uid, "SIRA.N0000", "signal_change", "signal", "x3")
+        alerts._emit(s, ME.uid, None, "results_due", "due soon", "x4")
+        alerts._emit(s, ME.uid, "RIL.N0000", "new_pattern", "old entry without data", "x5")
+    box = alerts_api.inbox(60, False, ME)
+    assert (box["unread"], box["unread_mine"], box["unread_market"]) == (5, 4, 1)
+    mine, market = alerts_api.inbox(60, False, ME, "mine"), alerts_api.inbox(60, False, ME, "market")
+    assert {e["text"] for e in mine["events"]} == {"mine result", "signal", "due soon", "old entry without data"}
+    assert [e["text"] for e in market["events"]] == ["market result"] and market["events"][0]["mine"] is False
+    r = next(e for e in mine["events"] if e["text"] == "mine result")
+    assert r["category"] == "results" and r["mine"] and r["data"]["grade"] == "STRONG BEAT"
+    assert next(e for e in mine["events"] if e["text"] == "old entry without data")["data"] is None
+    alerts_api.mark_read(alerts_api.ReadIn(scope="market"), ME)                 # "mark these read" on the Market tab only
+    box = alerts_api.inbox(60, False, ME)
+    assert (box["unread_market"], box["unread_mine"]) == (0, 4)

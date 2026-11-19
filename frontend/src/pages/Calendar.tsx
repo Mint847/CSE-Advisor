@@ -20,6 +20,7 @@ const KIND: Record<string, { label: string; cls: string }> = {
   dividend_payment: { label: 'PAY', cls: 'bg-bull text-black' },
   agm: { label: 'AGM', cls: 'bg-blue text-black' },
   results_due: { label: 'RES', cls: 'bg-cyan text-black' },
+  world_results: { label: 'GLB', cls: 'bg-fuchsia-300 text-black' },
   corporate: { label: 'CORP', cls: 'bg-orange-400 text-black' },
   mine: { label: 'MINE', cls: 'bg-panel-3 text-yellow' },
 }
@@ -82,7 +83,7 @@ export default function Calendar() {
                             className={`min-h-[52px] bg-panel p-0.5 text-left align-top hover:bg-panel-3 sm:min-h-[70px] ${out ? 'opacity-40' : ''} ${sel === k ? 'outline outline-1 -outline-offset-1 outline-amber' : ''} ${d.getDay() % 6 === 0 ? 'bg-black' : ''}`}>
                       <span className={`block text-[10px] num ${k === today ? 'inline-block bg-amber px-1 font-bold text-black' : 'text-muted'}`}>{d.getDate()}</span>
                       <span className="mt-0.5 hidden flex-col gap-px sm:flex">
-                        {list.slice(0, 3).map((e, i) => <span key={i} className={`truncate px-0.5 text-[9px] font-semibold ${KIND[e.kind]?.cls ?? 'bg-panel-3'}`}>{e.symbol ? ticker(e.symbol) : ''} {KIND[e.kind]?.label}</span>)}
+                        {list.slice(0, 3).map((e, i) => <span key={i} className={`truncate px-0.5 text-[9px] font-semibold ${KIND[e.kind]?.cls ?? 'bg-panel-3'}`}>{e.symbol ? (e.symbol.includes(':') ? e.symbol.split(':')[1] : ticker(e.symbol)) : ''} {KIND[e.kind]?.label}</span>)}
                         {list.length > 3 && <span className="text-[9px] text-muted">+{list.length - 3} more</span>}
                       </span>
                       {list.length > 0 && <span className="mt-0.5 block text-[10px] font-bold text-amber sm:hidden">{list.length}</span>}
@@ -91,7 +92,7 @@ export default function Calendar() {
                 })}
               </div>
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
-                {Object.entries(KIND).map(([k, v]) => <span key={k}><span className={`chip !leading-[14px] ${v.cls}`}>{v.label}</span> {({ ex_dividend: 'ex-dividend', dividend_payment: 'dividend paid', agm: 'AGM', results_due: 'results (estimated)', corporate: 'corporate action', mine: 'your own' } as Record<string, string>)[k]}</span>)}
+                {Object.entries(KIND).map(([k, v]) => <span key={k}><span className={`chip !leading-[14px] ${v.cls}`}>{v.label}</span> {({ ex_dividend: 'ex-dividend', dividend_payment: 'dividend paid', agm: 'AGM', results_due: 'results (estimated)', world_results: 'world stock reports', corporate: 'corporate action', mine: 'your own' } as Record<string, string>)[k]}</span>)}
               </div>
             </div>
 
@@ -106,7 +107,9 @@ export default function Calendar() {
                           {(e.sessions ?? weekdaysUntil(e.date)) != null && <span className="block normal-case" title="Weekdays until then: the CSE’s future holidays are not known, so this can be a session or two too high">≈ {countdown(e.sessions ?? weekdaysUntil(e.date)!)}</span>}</span>
                         <span className="min-w-0 flex-1">
                           <span className={`chip mr-1 !leading-[14px] ${KIND[e.kind]?.cls ?? 'bg-panel-3'}`}>{KIND[e.kind]?.label ?? e.kind}</span>
-                          {e.symbol && <Link to={`/stock/${e.symbol}?tab=cn`} title={names[e.symbol]} className="mr-1 font-semibold text-amber">{ticker(e.symbol)}</Link>}
+                          {e.symbol && (e.symbol.includes(':')
+                            ? <Link to={`/global/${encodeURIComponent(e.symbol)}?tab=earn`} title={names[e.symbol]} className="mr-1 font-semibold text-amber">{e.symbol.split(':')[1]}</Link>
+                            : <Link to={`/stock/${e.symbol}?tab=cn`} title={names[e.symbol]} className="mr-1 font-semibold text-amber">{ticker(e.symbol)}</Link>)}
                           <span className="text-fg">{e.title}</span>
                           {e.detail && <span className="block text-[11px] text-muted">{e.detail}</span>}
                         </span>

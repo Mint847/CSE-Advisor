@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, fmt, fmtBig, type AllStock, type AllStocksData } from '../api'
 import ExportCsv from '../components/ExportCsv'
+import FundCells from '../components/FundCells'
 import QuantCells from '../components/QuantCells'
 import type { CsvColumn } from '../export/csv'
 import { ErrorBox, Spinner } from '../components/ui'
 
-type Key = 'ticker' | 'name' | 'sector' | 'last' | 'chg' | 'volume' | 'turnover' | 'vol' | 'sharpe' | 'beta' | 'mdd'
+type Key = 'ticker' | 'name' | 'sector' | 'last' | 'chg' | 'volume' | 'turnover' | 'vol' | 'sharpe' | 'beta' | 'mdd' | 'pe' | 'fpe' | 'eyoy' | 'grade'
 type Filter = 'all' | 'mine' | 'cand' | 'traded'
 /** JKH for an ordinary share; TKYO.X for the non-voting share (same company, another security). */
 const CSV: CsvColumn<AllStock>[] = [
@@ -15,6 +16,8 @@ const CSV: CsvColumn<AllStock>[] = [
   { header: 'Price', get: r => r.price }, { header: 'Change today %', get: r => r.change_pct }, { header: 'Volume', get: r => r.volume }, { header: 'Turnover (LKR)', get: r => r.turnover },
   { header: 'Market cap (LKR)', get: r => r.market_cap }, { header: 'Volatility 1Y %', get: r => (r.quant?.vol == null ? null : r.quant.vol * 100) }, { header: 'Sharpe 1Y', get: r => r.quant?.sharpe },
   { header: 'Beta 1Y', get: r => r.quant?.beta }, { header: 'Worst fall 1Y %', get: r => (r.quant?.mdd == null ? null : r.quant.mdd * 100) },
+  { header: 'P/E (TTM)', get: r => r.earn?.pe }, { header: 'Forward P/E', get: r => r.earn?.fwd_pe }, { header: 'EPS growth on a year ago %', get: r => (r.earn?.yoy_q == null ? null : r.earn.yoy_q * 100) },
+  { header: 'Results grade', get: r => r.earn?.grade }, { header: 'Latest quarter', get: r => r.earn?.label },
   { header: 'Meets the candidate rule', get: r => r.candidate?.qualifies }, { header: 'Held', get: r => r.held }, { header: 'On a list', get: r => r.lists.length > 0 },
 ]
 const label = (symbol: string) => { const [t, c] = symbol.split('.'); return c && c !== 'N0000' ? t + '.' + c[0] : t }
@@ -55,6 +58,10 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
         case 'sharpe': return r.quant?.sharpe ?? (sort.dir === 1 ? 1e9 : -1e9)
         case 'beta': return r.quant?.beta ?? (sort.dir === 1 ? 1e9 : -1e9)
         case 'mdd': return r.quant?.mdd ?? (sort.dir === 1 ? 1e9 : -1e9)
+        case 'pe': return r.earn?.pe ?? (sort.dir === 1 ? 1e9 : -1e9)
+        case 'fpe': return r.earn?.fwd_pe ?? (sort.dir === 1 ? 1e9 : -1e9)
+        case 'eyoy': return r.earn?.yoy_q ?? (sort.dir === 1 ? 1e9 : -1e9)
+        case 'grade': return r.earn?.rank ?? (sort.dir === 1 ? 1e9 : -1e9)
         default: return r.turnover ?? -1
       }
     }
@@ -115,6 +122,7 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
                 {th('volume', 'Volume', 'hidden text-right lg:table-cell')}
                 {th('turnover', 'Turnover', 'hidden text-right md:table-cell')}
                 {th('vol', '1Y vol', 'hidden text-right xl:table-cell')}{th('sharpe', 'Sharpe', 'hidden text-right xl:table-cell')}{th('beta', 'Beta', 'hidden text-right xl:table-cell')}{th('mdd', 'Worst fall', 'hidden text-right xl:table-cell')}
+                {th('pe', 'P/E', 'hidden text-right lg:table-cell')}{th('fpe', 'Fwd P/E', 'hidden text-right xl:table-cell')}{th('eyoy', 'EPS YoY', 'hidden text-right lg:table-cell')}{th('grade', 'Results', 'hidden text-right lg:table-cell')}
                 <th title="Meets the candidate rule on the CANDIDATES page">Cand</th>
                 <th>Lists</th>
               </tr>
@@ -135,6 +143,7 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
                     <td className="hidden text-right text-muted num lg:table-cell">{fmtBig(r.volume)}</td>
                     <td className="hidden text-right num md:table-cell">{fmtBig(r.turnover)}</td>
                     <QuantCells q={r.quant} cls="hidden text-right num xl:table-cell" />
+                    <FundCells e={r.earn} cls="hidden text-right num lg:table-cell" />
                     <td className="text-center" title={r.candidate ? (r.candidate.qualifies ? 'Meets the candidate rule' : `Meets ${r.candidate.hits} of 3 parts of the rule`) : 'Not ranked (not liquid enough)'}>
                       {r.candidate ? <span className={r.candidate.qualifies ? 'text-bull' : 'text-muted'}>{r.candidate.qualifies ? '●' : '○'}</span> : <span className="text-muted">–</span>}</td>
                     <td onClick={e => e.stopPropagation()}>

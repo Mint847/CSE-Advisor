@@ -178,3 +178,13 @@ class LiveQuotes:
 
 
 live = LiveQuotes()
+
+
+def today_price(symbol: str) -> float | None:
+    """The last traded price while it is today's (the live feed polls only while someone has a chart open in market hours);
+    None otherwise, so callers fall back to the stored close."""
+    try:
+        q = live.quotes.get(symbol)
+        return float(q["close"]) if q and q.get("time") == str(now_local().date()) and q.get("close") else None
+    except Exception:                                    # noqa: BLE001
+        return None

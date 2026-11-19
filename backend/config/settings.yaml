@@ -95,8 +95,8 @@ fibonacci:
   scale: log                     # log matches TradingView log charts (and the SLEG levels); or linear
 
 valuation:
-  market_pe: 11.0                 # CSE market P/E: update from the CSE daily market report
-  market_pbv: 1.2                 # CSE market P/BV
+  market_pe: 11.0                 # FALLBACK only: the live CSE market P/E (from the daily market summary) is used when the app has it
+  market_pbv: 1.2                 # FALLBACK only: the live CSE market P/BV is used when the app has it
   pe_band: [8, 11, 14]            # low / mid / high P/E applied to core EPS
   nav_band: [0.5, 0.75, 1.0]      # low / mid / high multiple of NAV (book value) per share
 
@@ -131,9 +131,46 @@ global_stocks:                    # GLB page: world stocks (NVIDIA, SK Hynix...)
   history_bars: 1500              # daily bars fetched the first time (about 6 years)
   quote_cache_seconds: 120        # the list's quotes are re-read at most this often (TradingView's free feed is delayed 15-20 min)
 
+world_earnings:                   # GLB stocks' quarterly results (world_earnings.py): TradingView + Finnhub + SEC filings
+  refresh_hours: 12               # the whole GLB list's figures are re-read at least this often
+  watch_every_minutes: 15         # around a due report, the figures are re-read this often until the new quarter shows
+  watch_hours_after: 30           # ... for up to this many hours after the expected time
+  heads_up_hour: 8                # the morning message: GLB stocks reporting in the next 24 hours (Colombo time)
+  surprise_beat_pct: 1.0          # EPS above the estimate by more than this % = BEAT (below -this = MISS, between = IN LINE)
+  surprise_strong_pct: 5.0        # ... and by at least this %, with revenue at or above its estimate and EPS up on a year ago = STRONG BEAT
+  peer_min_cap: 10000000000       # sector P/E medians: US companies worth at least this (USD 10 billion)
+
+ipo:                              # IPO pre-alerts (ipo_watch.py)
+  enabled: true
+  min_deal_usd: 500000000         # alert for any IPO raising at least this much (USD); names on your IPO watch list alert whatever the size
+  calendar_every_hours: 6         # Finnhub's IPO calendar (needs FINNHUB_API_KEY)
+  calendar_days_ahead: 60
+  sec_search_hour: 7              # the daily SEC search for S-1 / F-1 / 424B4 filings by watched names (needs SEC_CONTACT)
+  auto_add_glb: true              # on its first trading day, a followed IPO is added to the GLB list (group "New listings")
+  watch_names: ["OpenAI", "SpaceX", "Databricks", "Stripe", "Anduril", "xAI"]   # the first watch list; edit it on the GLB page
+
 quant:                            # QNT figures (gs-quant maths); measurements only, no engine uses them
   risk_free_manual_pct: null      # used only until the CBSL T-bill rate has been read once (e.g. 9.0)
   thin_trading_share: 0.20        # more than this share of sessions without a trade = "thinly traded"
   lab:                            # Quant Lab strategy backtester
     reshuffles: 100               # random reshuffles of each stock's days in the "is it luck?" test
     reshuffle_seconds: 120        # stop the reshuffle test after this long (it reports how many it finished)
+earnings:                         # earnings card, results alerts, Results page (display and alerts only; no engine uses them)
+  grade:                          # the latest quarter's EPS vs the same quarter a year earlier
+    strong_yoy: 0.30              # STRONG BEAT: up 30%+ YoY, not down on the previous quarter, TTM growing, a profit
+    beat_yoy: 0.10                # BEAT: up 10%+
+    miss_yoy: -0.10               # MISS: down 10% or more (in between: IN LINE)
+  valuation:                      # forward P/E vs the median of the company's sector (TradingView sectors)
+    cheap: 0.70                   # CHEAP: below 0.7x the sector median
+    rich: 1.30                    # RICH: above 1.3x
+    min_sector_peers: 5           # fewer companies with a usable P/E in the sector: compare with the whole market instead
+  reaction:                       # price since the results went up
+    not_priced: 0.05              # NOT YET PRICED: under +5%
+    moved: 0.15                   # ALREADY MOVED: +15% or more (in between: MOVING)
+  watch:                          # the results watcher (cse.lk's market-wide statement list)
+    every_minutes: 5
+    from_hour: 6                  # polls 06:00-23:00 Colombo, every day (statements go up evenings and weekends too)
+    to_hour: 23
+    late_minutes: 30              # an alert this long after the statement went up says it was caught up late
+    catch_up_days: 3              # after the app was off: alert statements from the last 3 days, not older ones
+  due_heads_up_hour: 8            # morning message: your stocks whose results are due within 7 days

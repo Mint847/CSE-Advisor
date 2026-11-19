@@ -1,0 +1,521 @@
+"""Quarterly earnings for every listed company: the data behind the earnings card, the results alerts and the Results page.
+
+Two sources, each doing what it is good at:
+- TradingView's public scanner (one request, ~1 s) gives up to 32 quarters of EPS, profit and revenue for ~277 of the
+  ~295 CSE securities. Its figures include later corrections (SMOT's Dec-2025 EPS erratum: 101.23 -> 89.43), but a new
+  statement reaches it 1-3 days late.
+- The statement itself, the moment cse.lk posts it: the EPS line is read and anchored on that history
+  (analysis/eps_reader.py), so the right column is known rather than guessed.
+When both have a quarter and disagree by more than 2%, TradingView's figure is used and the difference is noted.
+
+Display and alerts only: nothing here feeds an engine score (the engines keep using the `fundamentals` table).
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .analysis.eps_reader import q_back, read_quarter_eps
+from .analysis.report_parser import extract_figures, period_from_title
+from .cse_client import client, ms_to_local
+from .db import (EarningsCompany, EarningsQuarter, FinancialReport, ListedMeta, MarketClose, Preference, SessionLocal,
+                 Security)
+
+log = logging.getLogger(__name__)
+logging.getLogger("pypdf").setLevel(logging.ERROR)          # malformed-but-readable PDFs log hundreds of warnings
+
+TV_URL = "https://scanner.tradingview.com/srilanka/scan"
+TV_COLS = ["name", "description", "close", "earnings_per_share_diluted_fq_h", "net_income_fq_h", "total_revenue_fq_h",
+           "fiscal_period_end_current", "total_shares_outstanding_fundamental", "book_value_per_share_fq", "debt_to_equity_fq",
+           "current_ratio_fq", "cash_f_operating_activities_ttm", "net_income_ttm", "net_margin_ttm"]
+MAX_Q = 32
+TV_KEY = "earnings_tv_at"
+INTERIM = re.compile(r"interim|quarter|months\s+ended|period\s+ended", re.I)
+NOT_STATEMENT = re.compile(r"annual\s+report|trust\s+deed|prospectus|circular|errata|erratum|corrigendum", re.I)
+
+
+# ---------------------------------------------------------------- TradingView history
+def fetch_tv(timeout: float = 60) -> list[dict[str, Any]]:
+    r = httpx.post(TV_URL, json={"columns": TV_COLS, "range": [0, 600], "markets": ["srilanka"]}, timeout=timeout,
+                   headers={"User-Agent": "Mozilla/5.0 (CSE Advisor personal tool)"})
+    r.raise_for_status()
+    return [dict(zip(TV_COLS, x.get("d") or [])) for x in r.json().get("data", [])]
+
+
+def _differs(a: float, b: float) -> bool:
+    return abs(a - b) > max(0.02 * max(abs(a), abs(b)), 0.011)
+
+
+def _at(xs: list[Any] | None, i: int) -> float | None:
+    return float(xs[i]) if xs and i < len(xs) and xs[i] is not None else None
+
+
+def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Store TradingView's quarterly history. Typed-in quarters are never touched; a quarter read from a statement is kept
+    when TradingView agrees, and replaced (with a note) when TradingView later shows something else."""
+    rows = fetch_tv() if rows is None else rows
+    if not rows:
+        raise RuntimeError("TradingView returned no securities")
+    have = {(q.symbol, q.period_end): q for q in s.scalars(select(EarningsQuarter))}
+    comps = {c.symbol: c for c in s.scalars(select(EarningsCompany))}
+    now = datetime.utcnow()
+    out: dict[str, Any] = {"companies": 0, "added": 0, "changed": 0, "revised": []}
+    for r in rows:
+        sym, hist, end_ts = r.get("name"), r.get("earnings_per_share_diluted_fq_h"), r.get("fiscal_period_end_current")
+        if not sym:
+            continue
+        c = comps.get(sym)
+        if c is None:
+            c = comps[sym] = EarningsCompany(symbol=sym)
+            s.add(c)
+        c.name = r.get("description") or c.name
+        c.shares = r.get("total_shares_outstanding_fundamental") or c.shares
+        c.updated_at = now
+        end = datetime.fromtimestamp(end_ts, tz=timezone.utc).date() if end_ts else None
+        if end is not None:                                  # display-only ratios, as at the quarter TradingView has
+            c.debt_to_equity, c.current_ratio = r.get("debt_to_equity_fq"), r.get("current_ratio_fq")
+            c.cfo_ttm, c.net_income_ttm, c.ratios_at = r.get("cash_f_operating_activities_ttm"), r.get("net_income_ttm"), end
+            c.net_margin_ttm = r.get("net_margin_ttm")
+        if not hist or end is None:
+            continue
+        c.tv_latest = end
+        out["companies"] += 1
+        for i, eps in enumerate(hist[:MAX_Q]):
+            if eps is None:
+                continue
+            p = q_back(end, i)
+            ni, rev = _at(r.get("net_income_fq_h"), i), _at(r.get("total_revenue_fq_h"), i)
+            q = have.get((sym, p))
+            if q is None:
+                q = have[(sym, p)] = EarningsQuarter(symbol=sym, period_end=p, eps=float(eps), net_income=ni, revenue=rev, source="tv",
+                                                     status="verified", updated_at=now)
+                s.add(q)
+                out["added"] += 1
+            elif q.source == "manual":
+                continue
+            elif q.source == "pdf":
+                d = dict(q.detail or {})
+                d["tv_eps"] = float(eps)
+                if q.eps is not None and _differs(q.eps, float(eps)):
+                    d["pdf_eps"] = q.eps
+                    q.check = (f"TradingView now shows {float(eps):g}; the statement read {q.eps:g} "
+                               "(a correction or restatement, or a misread column)")[:300]
+                    out["revised"].append({"symbol": sym, "period": str(p), "was": q.eps, "now": float(eps)})
+                    q.eps, q.source, q.status = float(eps), "tv", "verified"
+                elif q.status != "verified":
+                    q.status, q.check = "verified", "matches TradingView ✓"
+                q.detail = d
+                q.net_income = q.net_income if q.net_income is not None else ni
+                q.revenue = q.revenue if q.revenue is not None else rev
+                q.updated_at = now
+                out["changed"] += 1
+            elif (q.eps, q.net_income, q.revenue) != (float(eps), ni, rev):
+                q.eps, q.net_income, q.revenue, q.updated_at = float(eps), ni, rev, now
+                out["changed"] += 1
+        nav, q_end = r.get("book_value_per_share_fq"), have.get((sym, end))
+        if nav is not None and q_end is not None and q_end.source != "manual":
+            set_nav(s, q_end, float(nav), "tv")
+    pref = s.get(Preference, TV_KEY) or Preference(key=TV_KEY, value=None)
+    pref.value = now.isoformat()
+    s.add(pref)
+    return out
+
+
+def tv_age_hours(s: Session) -> float | None:
+    p = s.get(Preference, TV_KEY)
+    try:
+        return (datetime.utcnow() - datetime.fromisoformat(p.value)).total_seconds() / 3600 if p and p.value else None
+    except ValueError:
+        return None
+
+
+def tv_top_up(max_age_hours: float = 12) -> dict[str, Any]:
+    with SessionLocal() as s:
+        age = tv_age_hours(s)
+        loaded = s.scalar(select(func.count()).select_from(EarningsCompany).where(EarningsCompany.ratios_at.is_not(None))) or 0
+    if age is not None and age < max_age_hours and loaded:           # recent, and it already holds the book values and ratios
+        return {"skipped": f"fresh ({age:.1f} h old)"}
+    with SessionLocal.begin() as s:
+        return refresh_tv(s)
+
+
+# ---------------------------------------------------------------- net assets (book value) per share
+NAV_JUMP = 0.5            # a statement NAV more than 50% from the previous quarter's is not used (rights / bonus / split, or a misread column)
+NAV_DIFF = 0.03           # a difference above 3% between the statement's and TradingView's NAV is noted
+
+
+def set_nav(s: Session, q: EarningsQuarter, nav: float, source: str) -> bool:
+    """Store a net-assets-per-share figure on a quarter. The statement's own printed figure wins over TradingView's for the
+    same quarter; a statement figure that jumps more than 50% from the previous quarter's is refused and says why."""
+    d = dict(q.detail or {})
+    if source == "tv" and q.nav_per_share is not None and q.nav_source == "pdf":
+        if q.nav_per_share and abs(nav / q.nav_per_share - 1) > NAV_DIFF:
+            d["tv_nav"] = nav
+            q.detail = d
+        return False
+    if source == "pdf":
+        prev = s.scalar(select(EarningsQuarter.nav_per_share).where(EarningsQuarter.symbol == q.symbol, EarningsQuarter.period_end < q.period_end,
+                                                                    EarningsQuarter.nav_per_share.is_not(None))
+                        .order_by(EarningsQuarter.period_end.desc()).limit(1))
+        if prev and prev > 0 and nav > 0 and abs(nav / prev - 1) > NAV_JUMP:
+            d["nav_note"] = (f"the statement's NAV per share {nav:g} is {abs(nav / prev - 1) * 100:.0f}% away from the previous quarter's {prev:g}: "
+                             "not used (a share issue, or a misread column)")
+            q.detail = d
+            return False
+        if q.nav_source == "tv" and q.nav_per_share and abs(nav / q.nav_per_share - 1) > NAV_DIFF:
+            d["tv_nav"] = q.nav_per_share
+    q.nav_per_share, q.nav_source = nav, source
+    q.detail = d
+    return True
+
+
+def latest_nav(s: Session, symbol: str) -> dict[str, Any] | None:
+    """The newest quarter's net assets per share, with its date and where it came from."""
+    q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol, EarningsQuarter.nav_per_share.is_not(None))
+                 .order_by(EarningsQuarter.period_end.desc()).limit(1))
+    if q is None:
+        return None
+    return {"value": q.nav_per_share, "period_end": q.period_end, "source": q.nav_source, "note": (q.detail or {}).get("nav_note"),
+            "tv_nav": (q.detail or {}).get("tv_nav")}
+
+
+NAV_READ_KEY = "nav_read"
+
+
+def backfill_nav(max_reads: int = 250, days: int = 75) -> dict[str, Any]:
+    """One-off and resumable. (1) Tracked stocks' older statement parses already hold the printed NAV: copy it onto the quarter.
+    (2) Re-read the statements posted in the last `days` (the window TradingView has not caught up with) for the NAV line only."""
+    from .db import Fundamental
+    out = {"copied": 0, "read": 0, "left": 0}
+    with SessionLocal.begin() as s:
+        for f in s.scalars(select(Fundamental).where(Fundamental.source == "pdf")):
+            nav = (f.detail or {}).get("nav_per_share")
+            if nav is None:
+                continue
+            q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == f.symbol, EarningsQuarter.period_end == f.period_end))
+            if q is not None and q.nav_source != "pdf" and q.source != "manual":
+                out["copied"] += int(set_nav(s, q, float(nav), "pdf"))
+    with SessionLocal() as s:
+        p = s.get(Preference, NAV_READ_KEY)
+        done = set((p.value or []) if p else [])
+        todo = [r.id for r in s.scalars(select(FinancialReport).where(FinancialReport.kind == "quarterly",
+                                                                      FinancialReport.uploaded >= datetime.now() - timedelta(days=days))
+                                        .order_by(FinancialReport.uploaded.desc())) if r.id not in done]
+    for rid in todo[:max_reads]:
+        try:
+            with SessionLocal.begin() as s:
+                rep = s.get(FinancialReport, rid)
+                period = report_period(rep)
+                text = client().document_text(rep.path, max_bytes=12_000_000, max_pages=24)
+                if period is not None and len(text) >= 2000:
+                    nav = extract_figures(text, rep.title or "")["fields"].get("nav_per_share")
+                    q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == rep.symbol, EarningsQuarter.period_end == period))
+                    if nav is not None and q is not None and q.source != "manual":
+                        out["read"] += int(set_nav(s, q, float(nav), "pdf"))
+                pp = s.get(Preference, NAV_READ_KEY) or Preference(key=NAV_READ_KEY, value=[])
+                pp.value = sorted(set(pp.value or []) | {rid})
+                s.add(pp)
+        except Exception as exc:                          # one bad download must not stop the rest
+            log.warning("NAV backfill %s failed: %s", rid, exc)
+    out["left"] = max(0, len(todo) - max_reads)
+    return out
+
+
+# ---------------------------------------------------------------- reading
+def history(s: Session, symbol: str, exclude: date | None = None) -> dict[date, float]:
+    """Known quarterly EPS by quarter-end (verified figures only)."""
+    rows = s.scalars(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol, EarningsQuarter.eps.is_not(None),
+                                                   EarningsQuarter.status == "verified"))
+    return {q.period_end: q.eps for q in rows if q.period_end != exclude}
+
+
+def quarters(s: Session, symbol: str) -> list[EarningsQuarter]:
+    return list(s.scalars(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol).order_by(EarningsQuarter.period_end)))
+
+
+def report_period(rep: FinancialReport) -> date | None:
+    d = period_from_title(rep.title or "")[0]
+    if d is None and rep.period_date:
+        d = rep.period_date.date()
+    if d is None:
+        return None
+    return q_back(d, 0) if d.day >= 28 else None        # quarter-ends only (a stray date in a title is not a period)
+
+
+def report_url(rep: FinancialReport) -> str:
+    return "https://cdn.cse.lk/" + (rep.path or "").lstrip("/")
+
+
+def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> dict[str, Any]:
+    """Read one interim statement's EPS (anchored on known history) into earnings_quarters. Returns what was found,
+    for the alert; `rep.eps_status` remembers it so the PDF is not downloaded twice."""
+    period = report_period(rep)
+    base = {"symbol": rep.symbol, "report_id": rep.id, "title": rep.title, "url": report_url(rep),
+            "released_at": rep.uploaded.isoformat(sep=" ", timespec="minutes") if rep.uploaded else None,
+            "period": str(period) if period else None}
+    if period is None:
+        rep.eps_status = "skipped"
+        return {**base, "status": "skipped", "eps": None, "note": "no quarter-end date in the title"}
+    if text is None:
+        text = client().document_text(rep.path, max_bytes=12_000_000, max_pages=24)
+    res = read_quarter_eps(text, period, history(s, rep.symbol, exclude=period))
+    rep.eps_status = res["status"]
+    figs = extract_figures(text, rep.title or "") if len(text) >= 2000 else {"fields": {}, "column": None}
+    quarter_col = bool(figs.get("column") and "Group" in figs["column"] and "quarter" in figs["column"])
+    ni = figs["fields"].get("net_profit") if quarter_col else None
+    rev = figs["fields"].get("revenue") if quarter_col else None
+    q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == rep.symbol, EarningsQuarter.period_end == period))
+    detail = {"basis": res.get("basis"), "evidence": res.get("evidence"), "agree": res.get("agree"), "note": res.get("note"),
+              "url": base["url"], "title": rep.title, "candidates": res.get("candidates")}
+    if res["eps"] is not None:
+        if q is None or q.source == "pdf":
+            q = q or EarningsQuarter(symbol=rep.symbol, period_end=period)
+            q.eps, q.source, q.status, q.report_id = res["eps"], "pdf", ("verified" if res["status"] == "verified" else "unverified"), rep.id
+            q.net_income = ni if ni is not None else q.net_income
+            q.revenue = rev if rev is not None else q.revenue
+            q.check = (res.get("note") or ("read from the statement, confirmed by " + (f"{res['agree']} columns" if res["agree"] > 1 else "the prior-year column"))
+                       if res["status"] == "verified" else res.get("note") or "no column matched known history: check against the PDF")[:300]
+            q.detail, q.updated_at = detail, datetime.utcnow()
+            s.add(q)
+        elif q.source == "tv" and q.eps is not None and _differs(q.eps, res["eps"]):
+            q.check = f"the statement reads {res['eps']:g}; TradingView {q.eps:g}"[:300]
+            q.detail = {**(q.detail or {}), "pdf_eps": res["eps"], **detail}
+    if q is not None and q.released_at is None:
+        q.released_at = rep.uploaded
+        q.report_id = q.report_id or rep.id
+    nav = figs["fields"].get("nav_per_share")
+    if nav is not None and q is not None and q.source != "manual":
+        set_nav(s, q, float(nav), "pdf")                   # the book value printed in this statement: instant, before TradingView has it
+    s.flush()
+    return {**base, "status": res["status"], "eps": (q.eps if q is not None and q.source != "pdf" else res["eps"]),
+            "eps_read": res["eps"], "prior": res.get("prior"), "basis": res.get("basis"), "note": res.get("note"),
+            "net_income": ni, "revenue": rev}
+
+
+# ---------------------------------------------------------------- statement lists
+def known_symbols(s: Session) -> set[str]:
+    out = {x for (x,) in s.execute(select(ListedMeta.symbol))}
+    out |= {x for (x,) in s.execute(select(EarningsCompany.symbol))}
+    out |= {x for (x,) in s.execute(select(Security.symbol))}
+    return out
+
+
+def full_symbol(short: str | None, known: set[str]) -> str | None:
+    """cse.lk's market-wide lists use the short code ('ASHO'); the app keys on 'ASHO.N0000'. Voting shares first."""
+    if not short:
+        return None
+    short = short.strip().upper()
+    if "." in short:
+        return short
+    hits = sorted((k for k in known if k.split(".")[0] == short), key=lambda k: (not k.endswith(".N0000"), k))
+    return hits[0] if hits else f"{short}.N0000"
+
+
+def statement_kind(title: str) -> str | None:
+    t = title or ""
+    if NOT_STATEMENT.search(t):
+        return "annual" if re.search(r"annual\s+report", t, re.I) else None
+    return "quarterly" if INTERIM.search(t) else None
+
+
+def _cse_time(v: Any) -> datetime | None:
+    if isinstance(v, (int, float)):
+        return ms_to_local(v).replace(tzinfo=None)
+    try:
+        return datetime.strptime(str(v), "%d %b %Y %I:%M:%S %p")
+    except (TypeError, ValueError):
+        return None
+
+
+def sync_market_reports(s: Session, rows: list[dict[str, Any]] | None = None) -> list[FinancialReport]:
+    """New statements in cse.lk's market-wide list (every company), stored once. Returns the new interim statements."""
+    rows = client().financial_announcements() if rows is None else rows
+    known = known_symbols(s)
+    new: list[FinancialReport] = []
+    for r in rows:
+        rid = r.get("id")
+        kind = statement_kind(r.get("fileText") or "")
+        if not rid or kind is None or not r.get("path") or s.get(FinancialReport, rid) is not None:
+            continue
+        sym = full_symbol(r.get("symbol"), known)
+        if not sym:
+            continue
+        md = r.get("manualDate")
+        rep = FinancialReport(id=rid, symbol=sym, kind=kind, title=(r.get("fileText") or kind)[:300], path=r["path"],
+                              period_date=ms_to_local(md).replace(tzinfo=None) if isinstance(md, (int, float)) else None,
+                              uploaded=_cse_time(r.get("authorizedDate")) or _cse_time(r.get("uploadedDate")))
+        s.add(rep)
+        if kind == "quarterly":
+            new.append(rep)
+    s.flush()
+    return new
+
+
+def list_reports(limit: int | None = None) -> dict[str, Any]:
+    """Store each listed company's statement list once (one cse.lk request per company), so every past quarter has its
+    release time. Resumable: companies already listed are skipped."""
+    from . import ingest
+    with SessionLocal() as s:
+        todo = [c.symbol for c in s.scalars(select(EarningsCompany).where(EarningsCompany.reports_listed.is_(False))
+                                            .order_by(EarningsCompany.symbol))]
+    done, failed = 0, {}
+    for sym in todo[:limit] if limit else todo:
+        try:
+            with SessionLocal.begin() as s:
+                ingest.sync_reports(s, sym)
+                c = s.get(EarningsCompany, sym)
+                if c is not None:
+                    c.reports_listed = True
+            done += 1
+        except Exception as exc:                  # a delisted code, a timeout: try again next time
+            failed[sym] = str(exc)[:120]
+    return {"listed": done, "left": max(0, len(todo) - done), "failed": failed}
+
+
+def link_release_dates(s: Session) -> int:
+    """Give every stored quarter the time its statement went up (the earliest interim statement for that quarter)."""
+    first: dict[tuple[str, date], tuple[datetime, int]] = {}
+    for rep in s.scalars(select(FinancialReport).where(FinancialReport.kind == "quarterly", FinancialReport.uploaded.is_not(None))):
+        p = report_period(rep)
+        if p is None:
+            continue
+        k = (rep.symbol, p)
+        if k not in first or rep.uploaded < first[k][0]:
+            first[k] = (rep.uploaded, rep.id)
+    n = 0
+    for q in s.scalars(select(EarningsQuarter).where(EarningsQuarter.released_at.is_(None))):
+        hit = first.get((q.symbol, q.period_end))
+        if hit:
+            q.released_at, q.report_id = hit[0], q.report_id or hit[1]
+            n += 1
+    return n
+
+
+# ---------------------------------------------------------------- prices
+def record_closes(s: Session, rows: list[dict[str, Any]] | None = None) -> int:
+    """Today's close for every listed security (cse.lk trade summary)."""
+    from .cse_client import ms_to_date
+    rows = client().trade_summary() if rows is None else rows
+    n = 0
+    for r in rows:
+        sym, px = r.get("symbol"), r.get("closingPrice") or r.get("price")
+        if not sym or not px or not r.get("lastTradedTime"):
+            continue
+        d = ms_to_date(r["lastTradedTime"])
+        row = s.scalar(select(MarketClose).where(MarketClose.symbol == sym, MarketClose.date == d)) or MarketClose(symbol=sym, date=d)
+        row.close, row.volume, row.turnover = float(px), float(r.get("sharevolume") or 0), r.get("turnover")
+        row.open, row.source = r.get("open") or None, "cse"
+        s.add(row)
+        n += 1
+    return n
+
+
+HIST_KEY = "earnings_prices_at"
+
+
+def store_bars(s: Session, symbol: str, bars: list[dict[str, Any]]) -> int:
+    """TradingView daily bars (adjusted) for one stock; a day already stored from the trade summary is replaced, so the
+    whole series is on one (adjusted) basis up to TradingView's last bar."""
+    have = {r.date: r for r in s.scalars(select(MarketClose).where(MarketClose.symbol == symbol))}
+    n = 0
+    for b in bars:
+        d = b["ts"].date()
+        row = have.get(d) or MarketClose(symbol=symbol, date=d)
+        row.open, row.close, row.volume, row.source = b.get("open"), float(b["close"]), float(b.get("volume") or 0), "tv"
+        s.add(row)
+        n += 1
+    return n
+
+
+def price_history(limit: int | None = None, bars: int = 3000) -> dict[str, Any]:
+    """Daily history for every listed stock (TradingView, back to ~2012), once per company; resumable. About 3 s each,
+    so the first run takes ~15 minutes in the background. Afterwards the daily trade summary keeps it current."""
+    from .tv_client import fetch_bars
+    with SessionLocal() as s:
+        p = s.get(Preference, HIST_KEY)
+        done = set((p.value or []) if p else [])
+        todo = sorted(c.symbol for c in s.scalars(select(EarningsCompany)) if c.symbol not in done and c.tv_latest is not None)
+    got, failed = 0, {}
+    for sym in todo[:limit] if limit else todo:
+        try:
+            b = fetch_bars(sym, "1D", bars)
+            with SessionLocal.begin() as s:
+                if b:
+                    store_bars(s, sym, b)
+                p = s.get(Preference, HIST_KEY) or Preference(key=HIST_KEY, value=[])
+                p.value = sorted(set(p.value or []) | {sym})
+                s.add(p)
+            got += 1
+        except Exception as exc:
+            failed[sym] = str(exc)[:120]
+    return {"fetched": got, "left": max(0, len(todo) - got), "failed": failed}
+
+
+def closes(s: Session, symbol: str):
+    """Daily closes (pandas Series by date): TradingView's adjusted history, then the trade summary's closes after it.
+    A tracked stock's own adjusted prices (prices_daily) are used when the market-wide table has nothing."""
+    import pandas as pd
+    rows = s.execute(select(MarketClose.date, MarketClose.close, MarketClose.volume, MarketClose.open, MarketClose.source)
+                     .where(MarketClose.symbol == symbol).order_by(MarketClose.date)).all()
+    if not rows:
+        from .db import PriceDaily
+        rows = [(d, c, v, o, "own") for d, c, v, o in s.execute(select(PriceDaily.date, PriceDaily.close, PriceDaily.volume, PriceDaily.open)
+                                                                   .where(PriceDaily.symbol == symbol).order_by(PriceDaily.date)).all()]
+    if not rows:
+        return pd.DataFrame(columns=["close", "volume", "open"])
+    df = pd.DataFrame(rows, columns=["date", "close", "volume", "open", "source"]).set_index("date")
+    df.index = pd.to_datetime(df.index)
+    # a split after TradingView's last bar would show as a jump in the raw trade-summary closes: rare, and the next
+    # TradingView top-up re-bases those days
+    return df[["close", "volume", "open"]]
+
+
+# ---------------------------------------------------------------- orchestration
+def catch_up(prices: bool = True) -> dict[str, Any]:
+    """Startup / evening: refresh the history if stale, store the market-wide statement list, read new statements,
+    then (slow, resumable) each company's full statement list and the release times."""
+    out: dict[str, Any] = {}
+    try:
+        out["tv"] = tv_top_up()
+    except Exception as exc:
+        log.warning("TradingView earnings history failed: %s", exc)
+        out["tv_error"] = str(exc)[:200]
+    out["read"] = read_new()
+    out["lists"] = list_reports()
+    out["read"] += read_new()                  # recent statements the per-company lists added
+    with SessionLocal.begin() as s:
+        out["release_dates"] = link_release_dates(s)
+    try:
+        out["nav"] = backfill_nav()            # once: the printed NAV of statements TradingView has not caught up with
+    except Exception as exc:
+        log.warning("NAV backfill failed: %s", exc)
+    if prices:
+        out["prices"] = price_history()        # slow the first time (~15 min), then nothing to do
+    return out
+
+
+def read_new(rows: list[dict[str, Any]] | None = None, max_reads: int = 150) -> list[dict[str, Any]]:
+    """Store new statements from the market-wide list and read each one's EPS (newest first, statements of the last two
+    weeks). Returns one result per statement."""
+    with SessionLocal.begin() as s:
+        new = [r.id for r in sync_market_reports(s, rows)]
+        pending = [r.id for r in s.scalars(select(FinancialReport).where(FinancialReport.kind == "quarterly",
+                                                                            FinancialReport.eps_status.is_(None),
+                                                                            FinancialReport.uploaded >= datetime.now() - timedelta(days=14))
+                                           .order_by(FinancialReport.uploaded.desc()))]
+    results = []
+    for rid in list(dict.fromkeys(new + pending))[:max_reads]:
+        try:
+            with SessionLocal.begin() as s:
+                rep = s.get(FinancialReport, rid)
+                results.append({**read_report(s, rep), "new": rid in new})
+        except Exception as exc:
+            log.warning("reading statement %s failed: %s", rid, exc)
+            results.append({"report_id": rid, "status": "error", "note": str(exc)[:200], "new": rid in new})
+    return results

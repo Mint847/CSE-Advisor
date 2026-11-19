@@ -221,7 +221,11 @@ def analyze_frame(s: Session | None, sec: Any, adj: pd.DataFrame, actions: list[
     if intraday and shared and shared.get("fundamentals") is not None:
         fundamentals = shared["fundamentals"]
     else:
-        fundamentals = summarize(fund_rows, close, sec.info, sec.shares_issued, market_valuation(s))
+        corrected = None
+        if s is not None:
+            from .analysis.valuation_inputs import inputs as corrected_inputs      # checked quarterly EPS and the newest NAV
+            corrected = corrected_inputs(s, symbol)
+        fundamentals = summarize(fund_rows, close, sec.info, sec.shares_issued, market_valuation(s), corrected)
     if anns is None:
         anns = [{"id": a.id, "title": a.title, "date": a.date, "category": a.category, "sentiment": a.sentiment,
                  "materiality": a.materiality, "event": a.event} for a in s.scalars(select(Announcement).where(Announcement.symbol == symbol))] if s is not None else []

@@ -46,7 +46,9 @@ def test_current_data_is_ok(S):
     run(S, FRI)
     h = get(S)
     assert h["status"] == "ok" and h["stale"] == [] and h["expected"] == FRI.isoformat()
-    assert {x["key"] for x in h["sources"]} == {"prices", "analysis", "market", "world", "headlines"}
+    assert {x["key"] for x in h["sources"]} == {"prices", "analysis", "market", "world", "headlines", "sec", "finnhub"}
+    off = {x["key"]: x for x in h["sources"] if x.get("optional")}           # optional sources: shown as off, never stale
+    assert all(not x["stale"] for x in off.values())
 
 
 def test_data_that_stops_at_thursday_is_stale_when_friday_was_missed(S):

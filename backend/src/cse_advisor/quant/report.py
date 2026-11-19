@@ -57,6 +57,20 @@ def load_benchmark(s: Session, bid: str) -> S.Bundle | None:
 
 
 # ------------------------------------------------------------------ charts
+def versus(x: pd.Series, bx: pd.Series | None) -> dict[str, Any]:
+    """The stock and its benchmark on one scale: each one's change since the first day both have a price, in the window.
+    Only days both have are used, so one missing day on either side cannot tilt the picture."""
+    if bx is None:
+        return {"available": False, "reason": "the benchmark has no prices"}
+    d = S.aligned(x.rename("x"), bx.rename("b"))
+    if len(d) < 20:
+        return {"available": False, "reason": "fewer than 20 shared trading days with the benchmark"}
+    g = d / d.iloc[0] - 1
+    return {"available": True, "start": str(d.index[0].date()), "end": str(d.index[-1].date()), "days": len(d),
+            "stock": _pts(g["x"], 5), "bench": _pts(g["b"], 5),
+            "stock_end": M._f(g["x"].iloc[-1]), "bench_end": M._f(g["b"].iloc[-1])}
+
+
 def histogram(r: pd.Series) -> dict[str, Any]:
     """Daily returns in equal-width bins (the outer 0.5% on each side folded into the end bins so one freak day
     doesn't squash the picture), with the 5% VaR line."""
@@ -216,7 +230,8 @@ def build(s: Session, symbol: str, window: str = "3y", basis: str = "total", ben
     f = M.single(x, rates if b.kind != "world" else pd.Series(dtype=float), af)
     rel = M.relative(x, bx, rates if b.kind != "world" else pd.Series(dtype=float), af) if bx is not None else {"missing": {"beta": "benchmark has no data"}}
     r = M.daily_returns(x)
-    charts: dict[str, Any] = {"drawdown": _pts(M.drawdown_series(x)),
+    charts: dict[str, Any] = {"versus": versus(x, bx),
+                              "drawdown": _pts(M.drawdown_series(x)),
                               "histogram": histogram(r),
                               "monthly": monthly_table(x)}
     if len(x) > ROLL_VOL + 5:

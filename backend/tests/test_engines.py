@@ -89,7 +89,7 @@ def test_value_note_survives_a_nav_with_no_discount_figure():
     f = {"has_data": True, "ratios": {"nav_per_share": 5.0, "price_to_nav_discount_pct": None}, "relative": {}}
     _explain_levels(expl, "WATCH", None, [], {}, 10.0, 0.5, f, {}, {})
     text = " ".join(x["text"] for x in expl["reasons_for"] + expl["reasons_against"])
-    assert "NAV per share 5.00 vs price 10.00" in text and "%" not in text.split("NAV per share")[1].split(".")[0]
+    assert "NAV per share 5.0000 vs price 10.00" in text and "%" not in text.split("NAV per share")[1].split(".")[0]
     f["ratios"]["price_to_nav_discount_pct"] = -35.0
     expl2 = {"reasons_for": [], "reasons_against": []}
     _explain_levels(expl2, "WATCH", None, [], {}, 10.0, 0.5, f, {}, {})

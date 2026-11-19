@@ -107,7 +107,7 @@ export default function CatalystsTab({ symbol }: { symbol: string }) {
                     <td className="text-left num">{r.period_end}</td>
                     <td className="num">{mn(r.revenue)}</td>
                     <td className={`num ${tone(r.net_profit)}`}>{mn(r.net_profit)}</td>
-                    <td className="num">{r.eps != null ? r.eps.toFixed(2) : '–'}</td>
+                    <td className="num">{r.eps != null ? r.eps.toFixed(4) : '–'}</td>
                     <td className={`num ${tone(r.profit_yoy_pct)}`}>{pct(r.profit_yoy_pct, 0)}</td>
                     <td className="text-left">
                       {r.url ? <a className="text-blue hover:underline" href={r.url} target="_blank" rel="noreferrer">{r.source === 'pdf_prior' ? 'comparative' : r.source}</a> : r.source}

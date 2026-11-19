@@ -30,6 +30,19 @@ def walk(n, seed, vol=0.012, drift=0.0003, start=100.0):
 
 
 # ---------------------------------------------------------------- chart pieces
+def test_versus_rebases_both_lines_on_the_days_they_share():
+    ix = bdays(40)
+    x = pd.Series(np.linspace(50, 100, 40), index=ix)                      # doubles: +100%
+    b = pd.Series(np.linspace(1000, 1200, 40), index=ix)                   # +20%
+    v = report.versus(x, b.drop(ix[10]))                                   # the benchmark misses a day: that day is dropped for both
+    assert v["available"] and v["days"] == 39 and v["start"] == str(ix[0].date())
+    assert v["stock"][0]["value"] == 0 and v["bench"][0]["value"] == 0
+    assert v["stock_end"] == pytest.approx(1.0) and v["bench_end"] == pytest.approx(0.2)
+    assert len(v["stock"]) == len(v["bench"]) == 39
+    assert report.versus(x, None)["available"] is False
+    assert report.versus(x.head(10), b.head(10))["available"] is False     # too little overlap to say anything
+
+
 def test_histogram_counts_every_day_and_marks_var():
     r = pd.Series(np.random.default_rng(1).normal(0, 0.01, 500))
     h = report.histogram(r)
@@ -136,7 +149,10 @@ def test_full_report_on_a_small_database(S, monkeypatch):
     assert f["volatility"] is not None and f["sharpe"] is not None and len(c["drawdown"]) == f["sessions"]
     assert c["histogram"]["bins"] and c["monthly"]["years"] and c["rolling_vol"] and c["rolling_beta"]
     assert any("ASPI" in line for line in r["summary"])
-    assert len(report._cache) == 1                                         # kept for the next view
+    v = c["versus"]                                                        # price = 0.2 x ASPI, so the two lines coincide
+    assert v["available"] and v["stock"][0]["value"] == 0 == v["bench"][0]["value"] and len(v["stock"]) == len(v["bench"]) == f["sessions"]
+    assert v["stock_end"] == pytest.approx(v["bench_end"], abs=1e-4)
+    assert len(report._cache) == 1                                        # kept for the next view
     with pytest.raises(HTTPException) as e:
         quant_api.stock_quant("NOPE.N0000", "1y", "total", None, ME)
     assert e.value.status_code == 404

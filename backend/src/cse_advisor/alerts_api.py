@@ -55,9 +55,19 @@ def add_alert(body: AlertIn, u: User = Depends(current_user)) -> dict[str, Any]:
         params = alerts.clean_params(body.kind, body.params)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
+    if body.kind in alerts.WORLD:                                   # world stocks / IPOs: "*" or one GLB stock
+        from .db import GlobalStock
+        with SessionLocal() as s:
+            if sym != alerts.MARKET and (body.kind == "ipo" or not s.get(GlobalStock, sym)):
+                raise HTTPException(400, "World alerts cover every GLB stock (*) or one stock on the GLB list; IPO alerts cover every IPO followed (*)")
+    elif body.kind != "results" and sym in (alerts.MARKET, alerts.MY_LISTS.upper()):
+        raise HTTPException(400, "Only the results alert can cover the whole market or your lists")
+    sym = alerts.MY_LISTS if sym == alerts.MY_LISTS.upper() else sym
     with SessionLocal.begin() as s:
-        if not s.get(Security, sym):
-            raise HTTPException(400, "Unknown stock")
+        if body.kind not in alerts.WORLD and sym not in (alerts.MARKET, alerts.MY_LISTS) and not s.get(Security, sym):
+            from .db import ListedMeta
+            if body.kind != "results" or not s.get(ListedMeta, sym):
+                raise HTTPException(400, "Unknown stock")
         n = s.scalar(select(func.count()).select_from(UserAlert).where(UserAlert.user_id == u.uid)) or 0
         if n >= _cap("max_alerts", 100, u):
             raise HTTPException(400, "You have too many alerts. Delete some first.")
@@ -104,29 +114,53 @@ def delete_alert(aid: int, u: User = Depends(current_user)) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ inbox
 class ReadIn(BaseModel):
-    ids: list[int] | None = None          # none = everything
+    ids: list[int] | None = None          # none = everything (in `scope`)
+    scope: str | None = Field(default=None, pattern="^(mine|market|all)$")
 
 
-def _event(e: AlertEvent) -> dict[str, Any]:
+def _event(e: AlertEvent, mine: set[str] | None = None) -> dict[str, Any]:
     return {"id": e.id, "symbol": e.symbol, "kind": e.kind, "text": e.text, "read": e.read, "alert_id": e.alert_id,
-            "at": e.at.isoformat(timespec="seconds") + "Z"}          # stored in UTC
+            "at": e.at.isoformat(timespec="seconds") + "Z",           # stored in UTC
+            "category": alerts.category(e.kind), "mine": _is_mine(e.kind, e.symbol, mine or set()), "data": e.data}
+
+
+def _is_mine(kind: str, symbol: str | None, mine: set[str]) -> bool:
+    """Every alert is about your own stocks or rules, except market-wide results for companies you don't follow."""
+    return kind != "results" or symbol in mine
+
+
+def _scope(q, scope: str | None, mine: set[str]):
+    if scope == "mine":
+        return q.where(or_(AlertEvent.kind != "results", AlertEvent.symbol.in_(mine)))
+    if scope == "market":
+        return q.where(AlertEvent.kind == "results", AlertEvent.symbol.not_in(mine))
+    return q
 
 
 @router.get("/api/alerts/inbox")
-def inbox(limit: int = Query(60, ge=1, le=300), unread: bool = False, u: User = Depends(current_user)) -> dict[str, Any]:
+def inbox(limit: int = Query(60, ge=1, le=300), unread: bool = False, u: User = Depends(current_user),
+          scope: str = Query("all", pattern="^(mine|market|all)$")) -> dict[str, Any]:
+    """The inbox. `scope`: mine = your stocks and your own rules; market = results for companies you don't follow."""
+    from . import accounts
     with SessionLocal() as s:
-        q = select(AlertEvent).where(AlertEvent.user_id == u.uid)
+        mine = set(accounts.user_symbols(s, u.uid))
+        q = _scope(select(AlertEvent).where(AlertEvent.user_id == u.uid), scope, mine)
         if unread:
             q = q.where(AlertEvent.read.is_(False))
         rows = s.scalars(q.order_by(AlertEvent.id.desc()).limit(limit)).all()
-        n = s.scalar(select(func.count()).select_from(AlertEvent).where(AlertEvent.user_id == u.uid, AlertEvent.read.is_(False))) or 0
-        return {"unread": n, "events": [_event(e) for e in rows]}
+        base = select(func.count()).select_from(AlertEvent).where(AlertEvent.user_id == u.uid, AlertEvent.read.is_(False))
+        n = s.scalar(base) or 0
+        n_mine = s.scalar(_scope(base, "mine", mine)) or 0
+        return {"unread": n, "unread_mine": n_mine, "unread_market": n - n_mine, "scope": scope, "events": [_event(e, mine) for e in rows]}
 
 
 @router.post("/api/alerts/read")
 def mark_read(body: ReadIn, u: User = Depends(current_user)) -> dict[str, Any]:
+    from . import accounts
     with SessionLocal.begin() as s:
         q = select(AlertEvent).where(AlertEvent.user_id == u.uid, AlertEvent.read.is_(False))
+        if body.scope in ("mine", "market"):
+            q = _scope(q, body.scope, set(accounts.user_symbols(s, u.uid)))
         if body.ids is not None:
             q = q.where(AlertEvent.id.in_(body.ids))
         rows = s.scalars(q).all()

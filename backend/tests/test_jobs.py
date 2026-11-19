@@ -146,6 +146,13 @@ def _stub_run(monkeypatch, failing=()):
     monkeypatch.setattr(jobs, "backup_db", ok("backup", {"file": "x.db"}))
     monkeypatch.setattr(jobs, "offsite_backup", ok("offsite", {"skipped": "test"}))     # never write into the real OneDrive
     monkeypatch.setattr(accounts, "telegram_owner", lambda s: "local")
+    monkeypatch.setattr(ingest, "sync_report_figures", ok("figures", {"parsed": [], "review": [], "unreadable": [], "skipped": 0}))
+    monkeypatch.setattr(ingest, "upsert_security", ok("info", None))                  # the nightly company-info refresh: no network
+    from cse_advisor import earnings_data                                              # no network, no real database
+    monkeypatch.setattr(earnings_data, "record_closes", ok("closes", 0))
+    monkeypatch.setattr(earnings_data, "tv_top_up", ok("tv", {"skipped": "test"}))
+    monkeypatch.setattr(earnings_data, "read_new", ok("read", []))
+    monkeypatch.setattr(earnings_data, "link_release_dates", ok("links", 0))
 
 
 def _last_record(S):
@@ -161,7 +168,7 @@ def test_a_clean_run_records_every_step(Session, monkeypatch):
     ok, rec = _last_record(Session)
     assert ok and rec["analysed"] == 1
     steps = rec["steps"]
-    for name in ("market extras", "headlines", "world series", "announcements", "analysis", "journal", "alerts & digest", "backup"):
+    for name in ("market extras", "headlines", "world series", "company info", "announcements", "analysis", "journal", "alerts & digest", "backup"):
         assert steps[name]["ok"], name
     assert steps["headlines"]["failed_feeds"] == ["Daily News"]               # information only: still ok
 
@@ -178,6 +185,20 @@ def test_one_broken_source_is_recorded_and_the_analysis_still_runs(Session, monk
     assert st["announcements"]["ok"] is False and set(st["announcements"]["failed"]) == {"JKH.N0000", "COMB.N0000"}
     assert st["analysis"]["ok"] and st["journal"]["ok"]
     assert rec["late"].startswith("recovered late")
+
+
+def test_a_statement_already_stored_by_the_market_wide_step_is_still_read(Session, monkeypatch):
+    """The bug that hid HAYC's and DIAL's September statements: the market-wide step stored the new report first, so the
+    per-stock `if sync_reports(...)` found nothing new and the statement was never read."""
+    _stub_run(monkeypatch)
+    from cse_advisor import ingest
+    seen = []
+    monkeypatch.setattr(ingest, "sync_report_figures",
+                        lambda s, sym, *a, **k: seen.append(sym) or {"parsed": ["2026-09-30"], "review": [], "unreadable": [], "skipped": 0})
+    out = jobs.run_eod(notify=False, only=["HAYC.N0000"])         # sync_reports is stubbed to report nothing new
+    assert seen == ["HAYC.N0000"] and out["figures"]["HAYC.N0000"]["parsed"] == ["2026-09-30"]
+    ok, rec = _last_record(Session)
+    assert rec["steps"]["earnings"]["ok"]
 
 
 def test_an_analysis_error_marks_the_run_for_a_retry(Session, monkeypatch):

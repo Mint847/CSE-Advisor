@@ -34,6 +34,14 @@ def _base(k: str) -> Callable[[dict[str, Any]], Any]:
     return lambda r: r.get(k)
 
 
+def _e(k: str, scale: float = 1.0) -> Callable[[dict[str, Any]], Any]:
+    def g(r: dict[str, Any]) -> Any:
+        v = (r.get("earn") or {}).get(k)
+        return None if v is None else (v if isinstance(v, str) else float(v) * scale)
+    return g
+
+
+EARN = "Earnings (latest quarter)"
 # id -> definition. `get` returns the value in the units shown to the user (percent as 12.5, not 0.125).
 FIELDS: dict[str, dict[str, Any]] = {
     "price": {"label": "Price", "kind": "num", "unit": "LKR", "group": "Market today", "get": _base("price"), "help": "Last traded or closing price."},
@@ -65,6 +73,17 @@ FIELDS: dict[str, dict[str, Any]] = {
     "sharpe": {"label": "Sharpe ratio, 1 year", "kind": "num", "unit": "", "group": "One-year risk (liquid or tracked stocks)", "get": _q("sharpe"), "help": "Return above T-bills per unit of volatility."},
     "beta": {"label": "Beta to the ASPI, 1 year", "kind": "num", "unit": "", "group": "One-year risk (liquid or tracked stocks)", "get": _q("beta"), "help": "How much it moves per 1% move of the ASPI."},
     "mdd": {"label": "Worst fall, 1 year", "kind": "num", "unit": "%", "group": "One-year risk (liquid or tracked stocks)", "get": _q("mdd", 100), "help": "Biggest drop from a high to a later low (a negative number)."},
+    "pe": {"label": "P/E (TTM)", "kind": "num", "unit": "x", "group": EARN, "get": _e("pe"), "help": "Price / the last four quarters' EPS. Empty for loss-makers."},
+    "fwd_pe": {"label": "Forward P/E", "kind": "num", "unit": "x", "group": EARN, "get": _e("fwd_pe"),
+               "help": "Price / forward TTM EPS (the next quarter assumed to repeat the latest)."},
+    "eps_yoy": {"label": "EPS growth on a year ago", "kind": "num", "unit": "%", "group": EARN, "get": _e("yoy_q", 100),
+                "help": "The latest quarter's EPS against the same quarter last year."},
+    "eps_qoq": {"label": "EPS growth on last quarter", "kind": "num", "unit": "%", "group": EARN, "get": _e("qoq", 100), "help": "The latest quarter against the one before."},
+    "ttm_growth": {"label": "TTM EPS growth", "kind": "num", "unit": "%", "group": EARN, "get": _e("yoy_ttm", 100), "help": "The last four quarters against the four before."},
+    "e_grade": {"label": "Results grade", "kind": "text", "unit": "", "group": EARN, "get": _e("grade"),
+                "help": "STRONG BEAT, TURNAROUND, BEAT, IN LINE, MISS or LOSS (the EPS card's grade; only confirmed figures are graded)."},
+    "e_valuation": {"label": "Valuation vs sector", "kind": "text", "unit": "", "group": EARN, "get": _e("valuation"),
+                    "help": "CHEAP, FAIR or RICH: forward P/E against the sector's median P/E."},
     "mine": {"label": "On one of my lists or held", "kind": "bool", "unit": "", "group": "Mine", "get": lambda r: bool(r.get("mine")), "help": "You follow or hold it."},
 }
 BASE_COLUMNS = ["price", "change_pct", "turnover"]
@@ -78,6 +97,8 @@ PRESETS: list[dict[str, Any]] = [
      "spec": {"filters": [{"field": "trendup", "op": "is", "value": True}, {"field": "dist52", "op": ">=", "value": -10}], "sort": {"field": "dist52", "dir": "desc"}}},
     {"id": "movers", "name": "Big movers on real volume", "blurb": "Up 5% or more today with at least LKR 5 million traded.",
      "spec": {"filters": [{"field": "change_pct", "op": ">=", "value": 5}, {"field": "turnover", "op": ">=", "value": 5_000_000}], "sort": {"field": "change_pct", "dir": "desc"}}},
+    {"id": "earn_strong", "name": "Strong results, cheap", "blurb": "Latest quarter graded STRONG BEAT and the forward P/E is CHEAP for its sector (the EPS card's signal).",
+     "spec": {"filters": [{"field": "e_grade", "op": "is", "value": "STRONG BEAT"}, {"field": "e_valuation", "op": "is", "value": "CHEAP"}], "sort": {"field": "eps_yoy", "dir": "desc"}}},
     {"id": "low_beta", "name": "Defensive: low beta", "blurb": "Moves less than the market (beta under 0.7) with a worst fall milder than -25%.",
      "spec": {"filters": [{"field": "beta", "op": "<", "value": 0.7}, {"field": "mdd", "op": ">", "value": -25}], "sort": {"field": "beta", "dir": "asc"}}},
 ]
@@ -87,6 +108,8 @@ def availability(field: str) -> str:
     g = FIELDS[field]["group"]
     if g.startswith("Trend"):
         return "this figure exists only for the liquid stocks in the evening candidate ranking"
+    if g.startswith("Earnings"):
+        return "no quarterly EPS is known for them (or the figures are not confirmed / they made a loss)"
     if g.startswith("One-year"):
         return "this figure exists only for the liquid stocks and the stocks you track"
     return "the CSE gave no value for them"

@@ -1,0 +1,808 @@
+FIREBASE AUTHENTICATION: EMAIL + GOOGLE SIGN-IN AND SIGN-UP
+Implementation brief for a web app (framework-agnostic)
+==========================================================================================
+
+HOW TO USE THIS FILE
+- Give this whole file to the AI assistant working on the new project and ask it to implement
+  everything in it. It describes BEHAVIOUR and LOGIC only. The look of every page (layout, colours,
+  fonts, components) is up to the new project and is deliberately not specified here.
+- It comes from a production app (Serendib, a Firebase-hosted web app) where all of this is live and
+  tested on computers, iPads and phones, including the iPhone/Safari edge cases.
+- Placeholders: <PROJECT_ID> (Firebase project id), <APP_DOMAIN> (the domain users open, e.g.
+  <PROJECT_ID>.web.app or your own domain), <APP_NAME>.
+- Code uses the Firebase JS SDK v10+ "modular" API (import { getAuth } from 'firebase/auth').
+  Install with: npm install firebase
+
+CONTENTS
+  1. What to build (checklist)
+  2. One-time setup in the consoles (do this first)
+  3. Firebase configuration in the app
+  4. Session model: the three app states
+  5. Sign-up with email and password
+  6. Log in with email and password
+  7. Google sign-in and sign-up (one flow), incl. iPhone/Safari handling
+  8. Coming back from a redirect sign-in
+  9. "Keep me signed in"
+ 10. Forgot password, and "forgot email"
+ 11. Email verification
+ 12. The user profile document (Firestore)
+ 13. Firestore security rules
+ 14. Account UI that must change (avatar, menu, account page, sign-out, delete account)
+ 15. Error messages (complete mapping)
+ 16. Password rules
+ 17. Security hardening (headers, CSP, API key, App Check)
+ 18. Things that are easy to miss
+ 19. Test checklist
+ 20. Reference code (complete auth module)
+
+==========================================================================================
+1. WHAT TO BUILD (CHECKLIST)
+==========================================================================================
+[ ] Firebase project with Email/Password and Google providers enabled (section 2)
+[ ] Google OAuth client configured with the app's domain and auth handler (section 2)
+[ ] App starts in a "starting" state, then shows either the signed-out pages or the app (section 4)
+[ ] Sign-up page: first name, last name, email, password, confirm password, "Keep me signed in",
+    "Continue with Google", link to Log in (section 5)
+[ ] Log-in page: email, password, "Keep me signed in", "Forgot password?", "Continue with Google",
+    link to Sign up (section 6)
+[ ] Forgot-password page: email field, sends a reset link, neutral confirmation (section 10)
+[ ] Google sign-in that works as a pop-up on computers and falls back to a full-page redirect where
+    pop-ups can't work (iPhone home-screen app, blocked pop-ups) (section 7)
+[ ] Message when a redirect sign-in comes back without finishing (section 8)
+[ ] Email verification: sent on sign-up, a dismissible "verify your email" banner with "Resend"
+    (60 s cooldown) and "I've verified" (section 11)
+[ ] A users/{uid} profile document created on first sign-in, never overwritten (section 12)
+[ ] Firestore rules: each user reads/writes only their own document (section 13)
+[ ] Profile picture (Google photo, initials fallback) wherever the user is shown (section 14)
+[ ] Account menu: name, email, sign-in method, settings, sign out (section 14)
+[ ] Account/settings page: profile, verification status, change password, sign out, delete account
+    (section 14)
+[ ] Sign-out that also clears any of the user's data cached on the device (section 14)
+[ ] Delete account with re-authentication; deletes the user's data, then the account (section 14)
+[ ] Friendly error messages that never reveal whether an email has an account (section 15)
+[ ] Password rules shown live while typing on sign-up (section 16)
+[ ] Security headers / CSP that don't break sign-in (section 17)
+
+==========================================================================================
+2. ONE-TIME SETUP IN THE CONSOLES (DO THIS FIRST)
+==========================================================================================
+Firebase Console (https://console.firebase.google.com), project <PROJECT_ID>:
+
+2.1  Register a Web app
+     Project settings > General > Your apps > Add app > Web. Copy the config object (apiKey,
+     authDomain, projectId, storageBucket, messagingSenderId, appId). These values are public by
+     design; they identify the project, they don't grant access. Security comes from the rules.
+
+2.2  Authentication > Sign-in method
+     - Enable "Email/Password". (Leave "Email link (passwordless)" off unless you want it.)
+     - Enable "Google". It asks for a "Project support email": pick one; it is shown to users on
+       Google's consent screen.
+     - Keep the default "One account per email address" setting (Settings > User account linking).
+
+2.3  Authentication > Settings
+     - Authorized domains: must list every domain the app is opened on: localhost (default),
+       <PROJECT_ID>.web.app and <PROJECT_ID>.firebaseapp.com (default), and any custom domain.
+       Missing domain = Google sign-in fails with auth/unauthorized-domain.
+     - User actions > "Email enumeration protection": ON (default for new projects). With it, wrong
+       email and wrong password both return auth/invalid-credential, and password-reset never
+       reveals whether an account exists. The app's messages are written for this (section 15).
+     - Password policy: turn it on, Enforcement "Require", minimum length 8, require uppercase,
+       lowercase, numeric and special character (match section 16). Leave "Force existing users to
+       update their password" OFF. (If the option isn't there, the console offers a free upgrade to
+       Identity Platform; accept it.)
+
+2.4  Authentication > Templates (emails)
+     - Set the sender name to <APP_NAME> and check the "Email address verification" and
+       "Password reset" templates. Optional: a custom sender domain (needs DNS records) so the
+       emails don't land in spam.
+     - "Customize action URL" is only needed if you build your own page to handle reset/verify links.
+       By default Firebase hosts that page; that is fine.
+
+2.5  Google Cloud Console (https://console.cloud.google.com, same project)
+     a) APIs & Services > OAuth consent screen (Google Auth Platform > Branding):
+        App name, support email, app logo (optional), app home page, privacy policy and terms
+        URLs, and the authorized domain (<APP_DOMAIN>'s root domain). Set publishing status to
+        "In production"; in "Testing" only listed test users can sign in. The basic scopes Firebase
+        uses (email, profile, openid) don't need Google's verification review.
+     b) APIs & Services > Credentials > OAuth 2.0 Client IDs > "Web client (auto created by Google
+        Service)":
+        - Authorized JavaScript origins: https://<APP_DOMAIN> (plus https://<PROJECT_ID>.firebaseapp.com
+          and http://localhost:<port> for development).
+        - Authorized redirect URIs:
+            https://<PROJECT_ID>.firebaseapp.com/__/auth/handler   (default, keep it)
+            https://<APP_DOMAIN>/__/auth/handler                    (REQUIRED for section 7's
+                                                                     own-domain sign-in)
+          Without the second one, Google blocks sign-in with "redirect_uri_mismatch".
+     c) APIs & Services > Credentials > the "Browser key (auto created by Firebase)":
+        Application restrictions > Websites: add https://<APP_DOMAIN>/*,
+        https://<PROJECT_ID>.firebaseapp.com/*, https://<PROJECT_ID>--*.web.app/* (preview links)
+        and http://localhost:<port>/* only if you develop against the real project. Leave "API
+        restrictions" alone. Test sign-in right after; a missing domain breaks it.
+
+2.6  Hosting the auth helper on your own domain (needed for section 7)
+     - On Firebase Hosting: nothing to do; every Hosting site serves /__/auth/handler and
+       /__/auth/iframe automatically, on <PROJECT_ID>.web.app and on custom domains.
+     - Not on Firebase Hosting (Vercel, Netlify, your own server): proxy /__/auth/* to
+       https://<PROJECT_ID>.firebaseapp.com/__/auth/* (a rewrite), or self-host the helper files as
+       described in Firebase's "Best practices for using signInWithRedirect on browsers that block
+       third-party storage access". Without this, iPhone/Safari sign-in is unreliable.
+
+==========================================================================================
+3. FIREBASE CONFIGURATION IN THE APP
+==========================================================================================
+- authDomain decides where the sign-in helper pages run. Use the app's OWN domain when the app is
+  served from it, so the sign-in happens first-party (Safari blocks the third-party storage the
+  default firebaseapp.com helper relies on, and home-screen apps can't receive results from another
+  domain). Fall back to the default for localhost and previews:
+
+    const OWN_DOMAINS = ['<APP_DOMAIN>', '<PROJECT_ID>.web.app', '<PROJECT_ID>.firebaseapp.com'];
+    const authDomain = OWN_DOMAINS.includes(location.hostname) ? location.hostname
+                                                                : '<PROJECT_ID>.firebaseapp.com';
+
+  Every domain used as authDomain needs its /__/auth/handler in the OAuth client (section 2.5b).
+- Initialise once, at app start, before anything else touches auth:
+    const app = initializeApp({ apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId });
+    export const auth = getAuth(app);
+    export const db = getFirestore(app);
+- Keep the config in one module. It is fine to commit it (public values). Never commit service
+  account keys or anything from Firebase Admin.
+
+==========================================================================================
+4. SESSION MODEL: THE THREE APP STATES
+==========================================================================================
+The app has exactly three states, driven only by onAuthStateChanged:
+  "starting"  : Firebase hasn't answered yet. Show a neutral loading screen (NOT the log-in page;
+                showing it for a split second and then jumping into the app looks broken).
+  "signedOut" : show the signed-out pages (log in / sign up / forgot password).
+  "ready"     : signed in and the profile is loaded. Show the app.
+
+Rules:
+- Subscribe once: onAuthStateChanged(auth, user => user ? onSignedIn(user) : onSignedOut()).
+- Safety timeout: if Firebase hasn't answered after ~12 s (offline, blocked scripts), switch to
+  "signedOut" instead of an endless spinner.
+- Protected routes: when signed out, any app URL shows the log-in page. Remember the URL the user
+  asked for and go there after sign-in; default to the home page.
+- When signed in, the log-in/sign-up URLs redirect to the home page.
+- onAuthStateChanged also fires when another tab signs out (with LOCAL persistence): the app must
+  react by going to "signedOut" and dropping in-memory user data.
+- Firebase refreshes ID tokens automatically. If the app calls its own backend, send
+  await user.getIdToken() as a Bearer token and verify it on the server with the Admin SDK.
+
+==========================================================================================
+5. SIGN-UP WITH EMAIL AND PASSWORD
+==========================================================================================
+Fields: first name, last name, email, password, confirm password, "Keep me signed in" (checked by
+default). Input attributes (behaviour, not design): autocomplete="given-name", "family-name",
+"email", "new-password" on both password fields; type="email" for the email field.
+
+Validation, in this order (one message at a time; field = which input to highlight):
+  1. first name, last name or email empty -> "Enter your first name, last name and email address."
+  2. password empty                       -> "Create a password to continue." (password)
+  3. confirm empty                        -> "Confirm your password." (confirm)
+  4. password !== confirm                 -> "Passwords don't match." (confirm)
+  5. password rules not met (section 16)  -> "Your password needs at least 8 characters, a symbol."
+                                             listing only what's missing (password)
+Trim names and email before use. Show the password rules as a live checklist while typing.
+
+Submit:
+  1. apply "Keep me signed in" (section 9)
+  2. remember the typed first/last name in memory as a "pending name" BEFORE creating the account
+     (onAuthStateChanged fires during createUser..., before you could write the profile yourself;
+     the profile code picks the pending name up, section 12)
+  3. const cred = await createUserWithEmailAndPassword(auth, email, password)
+  4. sendEmailVerification(cred.user) without awaiting; if it fails, log it, don't block sign-up
+  5. on error: clear the pending name and show the mapped message (section 15)
+"Soft verification": the user can use the app immediately; a banner asks them to verify (section 11).
+
+==========================================================================================
+6. LOG IN WITH EMAIL AND PASSWORD
+==========================================================================================
+Fields: email (autocomplete="email"), password (autocomplete="current-password"), "Keep me signed
+in", "Forgot password?" link.
+  - empty email or password -> "Enter your email and password."
+  - apply persistence (section 9), then signInWithEmailAndPassword(auth, email.trim(), password)
+  - errors: one message for wrong email AND wrong password: "Incorrect email or password."
+    (never "no account with this email")
+  - success needs no navigation code: onAuthStateChanged moves the app to "ready".
+
+==========================================================================================
+7. GOOGLE SIGN-IN AND SIGN-UP (ONE FLOW), INCL. IPHONE/SAFARI HANDLING
+==========================================================================================
+The same button on both pages ("Continue with Google"): Firebase creates the account the first time
+and signs in afterwards. There is no separate Google sign-up.
+
+Provider:
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });   // always show the account picker
+
+Decide pop-up vs redirect:
+  - Default: signInWithPopup(auth, provider).
+  - Home-screen (installed) web app on iPhone/iPad: use signInWithRedirect. A pop-up opens in Safari
+    outside the app and can never report back. Detect:
+        navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+  - If the pop-up fails with auth/popup-blocked or auth/operation-not-supported-in-this-environment,
+    fall back to signInWithRedirect.
+  - auth/popup-closed-by-user and auth/cancelled-popup-request: the user closed it; show nothing.
+Before redirecting, store the provider name in sessionStorage (key e.g. "app_redirect_signin") so
+the page can tell when the redirect came back without signing in (section 8).
+Apply "Keep me signed in" before either call (section 9).
+
+Name and photo for Google accounts come from the Google profile (section 12 and 14).
+
+Account linking to know about: with "one account per email", if someone signed up with email and
+password but never verified, then signs in with Google using the same Gmail address, Firebase makes
+it a Google account and removes the unverified password sign-in. That is Firebase's intended safety
+behaviour; it's one more reason to ask for email verification. If a Google sign-in returns
+auth/account-exists-with-different-credential, show: "This email already has an account. Log in
+with the method you used before."
+
+==========================================================================================
+8. COMING BACK FROM A REDIRECT SIGN-IN
+==========================================================================================
+On the signed-out pages' first load, call getRedirectResult(auth) once:
+  - error -> show its mapped message (section 15)
+  - no user AND the sessionStorage marker is set AND auth.currentUser is null ->
+      "Google sign-in didn't finish. Please try again."
+  - always remove the marker afterwards.
+Without this, a failed redirect silently lands the user back on the log-in page with no explanation.
+
+==========================================================================================
+9. "KEEP ME SIGNED IN"
+==========================================================================================
+- A checkbox on log-in and sign-up, checked by default, remembered on the device in localStorage
+  (e.g. "app_keep_signed_in" = "true"/"false"; missing = true).
+- Before EVERY sign-in call (email or Google):
+    await setPersistence(auth, keep ? browserLocalPersistence : browserSessionPersistence);
+  LOCAL survives closing the browser; SESSION ends when the tab closes. Ignore errors from
+  setPersistence (some private modes reject it).
+
+==========================================================================================
+10. FORGOT PASSWORD, AND "FORGOT EMAIL"
+==========================================================================================
+Forgot password (a page reached from the log-in page):
+  - field: email (prefill it if the user already typed it on the log-in page)
+  - empty -> "Enter your email address."
+  - await sendPasswordResetEmail(auth, email.trim())
+  - ALWAYS show the same neutral confirmation, whether or not an account exists:
+      "If an account exists for <email>, a reset link is on its way. Check your inbox and spam folder."
+  - offer "Resend", and a way back to log in.
+  - Firebase hosts the page the link opens (new password form). After resetting, the user logs in.
+
+"Forgot email": Firebase cannot look up or recover an account's email, and building a lookup would
+reveal who has an account. Instead, on the log-in page or the forgot-password page add a hint:
+  "Not sure which email you used? Try 'Continue with Google', or try your other email addresses.
+   Still stuck? Contact <support email>."
+
+Change password (signed in): don't build an in-app "old password / new password" form. Send a reset
+link to the account's own email:
+    await sendPasswordResetEmail(auth, auth.currentUser.email)
+    -> "We've sent a password reset link to <email>"
+Only show this for email-and-password accounts (section 14: sign-in method). For Google accounts
+show "Your password is managed by Google" instead.
+
+==========================================================================================
+11. EMAIL VERIFICATION
+==========================================================================================
+- Only email-and-password accounts need it (Google already verified the address):
+    needsVerification(user) = user && !user.emailVerified && primaryProvider(user) === 'password'
+- Sent automatically on sign-up (section 5).
+- While unverified: show a dismissible banner in the app: "Verify your email" with:
+    "Resend email": sendEmailVerification(user) -> "Verification email sent to <email>";
+                    then disable the button for 60 s ("Resend in 59s"...) to avoid
+                    auth/too-many-requests
+    "I've verified": await reload(user); then read auth.currentUser.emailVerified ->
+                    "Email verified. Thank you!" (banner disappears) or
+                    "Not verified yet. Open the link in the email we sent."
+  Dismissing hides it for the browser session only (sessionStorage keyed by uid).
+- The account page shows the status: "Email verified" / "Email not verified" with the same actions.
+- Decide per project whether unverified users may do sensitive things; the reference app allows
+  everything ("soft verification").
+
+==========================================================================================
+12. THE USER PROFILE DOCUMENT (FIRESTORE)
+==========================================================================================
+One document per user at users/{uid}. Fields (extend for your app):
+    uid, email (lowercased, trimmed), firstName, lastName, createdAt, lastUpdated,
+    plus app data. Never store passwords, tokens or card numbers.
+
+On every sign-in (onSignedIn):
+  1. read users/{uid}
+  2. if it doesn't exist (first sign-in), create it with:
+       firstName/lastName = the pending name from sign-up (section 5), else
+                            Google's displayName split at the first space (first word = first
+                            name, the rest = last name), else
+                            the part of the email before "@"
+       email = user.email.toLowerCase().trim(), uid = user.uid, createdAt = serverTimestamp()
+  3. if it exists, NEVER overwrite it with defaults. Only fill fields that are empty.
+  4. clear the pending name
+  5. only then switch the app to "ready"
+Use setDoc(ref, data, { merge: true }) or a transaction so a slow device can't clobber newer data.
+If the read fails (offline), keep going with a local copy if you have one and retry later; never
+write a blank profile over the cloud copy before you've managed to read it.
+
+Initials for the avatar: first letter of firstName + first letter of lastName, uppercased.
+
+==========================================================================================
+13. FIRESTORE SECURITY RULES
+==========================================================================================
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each account can read and write only its own document
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Everything else is closed until you add explicit rules
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+- Never trust a role/admin field written by the client. For admins, set a custom claim with the
+  Admin SDK (setCustomUserClaims(uid, { admin: true })) and check request.auth.token.admin == true
+  in rules. Hiding an admin page in the UI is not protection.
+- Deploy: firebase deploy --only firestore:rules
+- Verify: a signed-in user reading users/<someone-else> must get permission-denied.
+
+==========================================================================================
+14. ACCOUNT UI THAT MUST CHANGE (BEHAVIOUR, NOT DESIGN)
+==========================================================================================
+14.1 Profile picture / avatar (everywhere the user appears: header, sidebar, menus, account page)
+  - photo URL: user.photoURL; if empty, the photoURL of the providerData entry whose providerId is
+    'google.com'.
+  - Render Google photos with referrerPolicy="no-referrer" on the <img>; otherwise Google's image
+    server can refuse them (403) depending on the referrer.
+  - If there's no photo or it fails to load: the initials (section 12) in a circle.
+  - alt="" (decorative) when the name is shown next to it; otherwise alt="<name>".
+
+14.2 Account menu (opens from the avatar)
+  Shows: photo, full name, email. Items: "Profile & settings" (account page), "Sign out".
+  Add your app's own items. Close on Escape and on a click outside.
+
+14.3 Account / settings page
+  - Profile: photo, name (editable; save to users/{uid}), email (read-only), sign-in method label:
+      primaryProvider(user) = 'password' if any providerData has providerId 'password',
+                              else the first providerId
+      labels: 'password' -> "Email & password", 'google.com' -> "Google"
+    and verification status (section 11).
+  - Change password (email accounts only, section 10).
+  - Sign out (14.4).
+  - Delete account (14.5).
+
+14.4 Sign out (account menu and account page)
+  - If the app has unsaved/unsynced changes, confirm first: "Some changes haven't synced to your
+    account yet. If you sign out now they will be lost. Sign out anyway?"
+  - Remove everything about this user that the app cached on the device (localStorage /
+    IndexedDB keys you created, e.g. "app_cache_<uid>"), since the device may be shared.
+  - await signOut(auth); on failure: "Couldn't sign out. Please try again."
+  - onAuthStateChanged then moves the app to "signedOut" (no manual navigation needed).
+  - Unsubscribe any Firestore listeners for this user before or on sign-out (permission errors
+    otherwise appear in the console).
+
+14.5 Delete account (account page, "danger" section)
+  - Ask the user to type DELETE (and their password for email accounts).
+    typed !== 'DELETE' -> "Type DELETE to confirm."
+    email account with empty password -> "Enter your password to confirm."
+  - Re-authenticate FIRST (Firebase requires a recent sign-in, and this avoids deleting data while
+    the account survives):
+      email:  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password))
+      Google: await reauthenticateWithPopup(user, new GoogleAuthProvider())
+  - Stop any pending saves, then delete the user's data: await deleteDoc(doc(db, 'users', user.uid))
+    (and any other per-user data), clear the device cache (14.4), then await deleteUser(user).
+  - Errors:
+      re-auth pop-up closed -> "Confirm with Google to delete your account."
+      wrong password        -> "Incorrect password."
+      anything else         -> the mapped message (section 15); if the account still exists,
+                               resume saves.
+  - Success: "Your account has been deleted." The app goes to "signedOut" on its own.
+  - Optional (Blaze plan): a Cloud Function on user deletion that also deletes users/{uid}, so data
+    is removed even if the browser closes halfway.
+
+14.6 Sign-in pages (logic only)
+  - Log in <-> Sign up <-> Forgot password are three views/routes of the signed-out state.
+  - Disable submit buttons while a request is running (prevents double accounts / double emails).
+  - Show one error area per form; clear it when the user edits a field.
+
+==========================================================================================
+15. ERROR MESSAGES (COMPLETE MAPPING)
+==========================================================================================
+Map err.code -> message (provider = "Google" or "This" when unknown):
+  auth/invalid-credential, auth/invalid-login-credentials,
+  auth/wrong-password, auth/user-not-found      -> "Incorrect email or password."
+  auth/invalid-email                            -> "Enter a valid email address."
+  auth/missing-password                         -> "Enter your password."
+  auth/email-already-in-use                     -> "This email already has an account. Log in instead."
+  auth/weak-password,
+  auth/password-does-not-meet-requirements      -> "Choose a stronger password that meets the requirements below."
+  auth/too-many-requests                        -> "Too many attempts. Wait a few minutes and try again."
+  auth/network-request-failed                   -> "Can't reach the server. Check your connection and try again."
+  auth/user-disabled                            -> "This account has been disabled."
+  auth/operation-not-allowed,
+  auth/configuration-not-found,
+  auth/invalid-oauth-provider                   -> "<provider> sign-in isn't available yet. Use Google or email instead."
+  auth/account-exists-with-different-credential -> "This email already has an account. Log in with the method you used before."
+  auth/unauthorized-domain                      -> "Sign-in isn't allowed from this web address."
+  auth/popup-blocked                            -> "Your browser blocked the sign-in window. Allow pop-ups and try again."
+                                                   (but first try the redirect fallback, section 7)
+  auth/popup-closed-by-user,
+  auth/cancelled-popup-request                  -> (show nothing)
+  anything else                                 -> "Something went wrong. Please try again."
+Never show raw Firebase messages or codes to users. Log them to the console for debugging.
+
+==========================================================================================
+16. PASSWORD RULES
+==========================================================================================
+Valid when ALL are true (same as the server password policy in 2.3):
+  length >= 8; an uppercase letter [A-Z]; a lowercase letter [a-z]; a number [0-9];
+  a symbol from !@#$%^&*()_+-=[]{};':"\|,.<>/?`~ ; password === confirm.
+Show each rule as a live checklist while typing. Message for the first failing submit:
+  "Your password needs " + the missing items joined by ", " + "."
+  items: "at least 8 characters", "an uppercase letter", "a lowercase letter", "a number", "a symbol"
+No maximum length below 128; allow every character; don't block paste (password managers).
+
+==========================================================================================
+17. SECURITY HARDENING (WITHOUT BREAKING SIGN-IN)
+==========================================================================================
+Response headers for the app's pages (Firebase Hosting: "headers" in firebase.json). Apply them to
+the app's own pages only, not to /__/auth/** (Firebase's helper pages):
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN            (not DENY: the auth iframe is framed by your own page)
+  Content-Security-Policy: frame-ancestors 'self'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+Do NOT set Cross-Origin-Opener-Policy: same-origin; it breaks pop-up sign-in.
+  (same-origin-allow-popups is safe if you need COOP.)
+
+Content Security Policy (a <meta http-equiv="Content-Security-Policy"> in index.html works on any
+host). The sources sign-in needs:
+  script-src  'self' https://apis.google.com
+              (+ https://www.gstatic.com if you load Firebase from its CDN instead of bundling)
+  connect-src 'self' https://*.googleapis.com https://apis.google.com
+              (identitytoolkit, securetoken and firestore are all *.googleapis.com)
+  frame-src   'self' https://<PROJECT_ID>.firebaseapp.com https://<APP_DOMAIN>
+              https://apis.google.com https://accounts.google.com
+  img-src     'self' data: https:   (Google profile photos come from lh3.googleusercontent.com)
+  also: default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+Test after adding it: email sign-in, Google pop-up (computer), Google redirect (phone), and watch
+the browser console for "Refused to ..." CSP errors.
+
+Also recommended:
+  - API key restriction (2.5c) and the server password policy (2.3).
+  - App Check with reCAPTCHA Enterprise: register the web app in Firebase > App Check, add
+    initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider('<site key>'),
+    isTokenAutoRefreshEnabled: true }) right after initializeApp, allow https://www.google.com and
+    https://www.gstatic.com/recaptcha/ in script-src/frame-src, run it in monitoring mode for a few
+    days, then enforce for Firestore and Authentication once nearly all requests are verified.
+  - Firestore backups / point-in-time recovery and database delete protection (Blaze plan).
+
+==========================================================================================
+18. THINGS THAT ARE EASY TO MISS
+==========================================================================================
+- The /__/auth/handler redirect URI for every domain used as authDomain (2.5b). The #1 cause of
+  "Google sign-in works on my laptop but not on iPhone".
+- Authorized domains for every domain, incl. custom domains and preview/staging domains (2.3).
+- OAuth consent screen in "Testing" mode only lets test users sign in (2.5a).
+- Safari and Firefox block third-party storage: use the own-domain authDomain (section 3).
+- iPhone home-screen apps: redirect, never pop-up (section 7).
+- Call getRedirectResult once on load, or redirect errors vanish (section 8).
+- Write the sign-up name before/while the account is created (pending name), not after (section 5).
+- Never overwrite an existing profile on sign-in (section 12).
+- Clear the user's cached data on sign-out; shared devices (section 14.4).
+- Re-authenticate before deleting an account, and delete the data before the account (14.5).
+- Show a loading state while auth initialises; don't flash the log-in page (section 4).
+- Persistence must be set before each sign-in call (section 9).
+- One error message for wrong email or password; neutral password-reset confirmation (15, 10).
+- Disable buttons during requests; Firebase rate-limits sign-ups and emails per IP
+  (auth/too-many-requests).
+- Emails land in spam without a customised sender (2.4).
+- Google photo URLs need referrerPolicy="no-referrer" (14.1).
+- Unsubscribe Firestore listeners on sign-out (14.4).
+- Local development: http://localhost is authorized by default, but the own-domain authDomain
+  doesn't apply there; sign-in uses the firebaseapp.com helper (section 3). Optionally use the
+  Firebase Auth emulator (connectAuthEmulator(auth, 'http://127.0.0.1:9099')) for tests.
+- A privacy policy page is needed for the consent screen and for app stores; list what you store.
+
+==========================================================================================
+19. TEST CHECKLIST
+==========================================================================================
+Do each on a computer (Chrome, Safari/Firefox), an Android phone and an iPhone (Safari AND the
+home-screen app):
+[ ] Sign up with email: name appears in the app; verification email arrives; banner shows;
+    "Resend" disables for 60 s; after clicking the link, "I've verified" hides the banner.
+[ ] Sign-up validation: each message in section 5 in order; live password checklist.
+[ ] Sign up with an existing email -> "This email already has an account. Log in instead."
+[ ] Log in with a wrong password AND with an unknown email -> the same "Incorrect email or password."
+[ ] Log in with "Keep me signed in" off, close the browser: signed out on reopening. On: still in.
+[ ] Google on a computer: pop-up, account picker, signed in; first time creates the profile with the
+    Google name and photo; second time reuses it unchanged.
+[ ] Google with pop-ups blocked: falls back to redirect and signs in.
+[ ] Google on iPhone Safari and from the home-screen app: completes and returns signed in.
+[ ] Cancel the Google window: no error shown.
+[ ] Start a Google redirect and come back without finishing: "Google sign-in didn't finish..."
+[ ] Forgot password with a real and an unknown email: same confirmation; real one gets a link that
+    works; then log in with the new password.
+[ ] Change password from the account page (email account): link arrives. Google account: not offered.
+[ ] Avatar: Google photo shows; email accounts show initials.
+[ ] Sign out: app returns to log-in; the user's cached data is gone from storage; other tabs also
+    sign out.
+[ ] Delete account (email and Google): wrong password -> "Incorrect password."; success removes
+    users/{uid} and the auth user; signing in again creates a fresh account.
+[ ] Rules: reading users/<another uid> -> permission-denied. Signed-out reads -> denied.
+[ ] CSP/headers: no "Refused to..." errors during any of the above.
+[ ] Offline at start: loading state, then either the cached app or the log-in page within ~12 s.
+
+==========================================================================================
+20. REFERENCE CODE (COMPLETE AUTH MODULE, FIREBASE JS SDK v10+, MODULAR)
+==========================================================================================
+Framework-agnostic. Each action returns an error message string, or null on success, so the UI only
+has to display it. Adapt the storage keys, the profile fields and the cached-data clean-up to the
+new project.
+
+// ---------- firebase.ts ----------
+import { initializeApp } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
+
+const OWN_DOMAINS = ['<APP_DOMAIN>', '<PROJECT_ID>.web.app', '<PROJECT_ID>.firebaseapp.com'];
+export const app = initializeApp({
+  apiKey: '<apiKey>',
+  authDomain: OWN_DOMAINS.includes(location.hostname) ? location.hostname : '<PROJECT_ID>.firebaseapp.com',
+  projectId: '<PROJECT_ID>',
+  storageBucket: '<storageBucket>',
+  messagingSenderId: '<messagingSenderId>',
+  appId: '<appId>'
+});
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+// ---------- auth-rules.ts (pure functions, easy to unit-test) ----------
+export function authErrorMessage(err: any, provider = 'This'): string {
+  switch (err?.code || '') {
+    case 'auth/invalid-credential': case 'auth/invalid-login-credentials':
+    case 'auth/wrong-password': case 'auth/user-not-found': return 'Incorrect email or password.';
+    case 'auth/invalid-email': return 'Enter a valid email address.';
+    case 'auth/missing-password': return 'Enter your password.';
+    case 'auth/email-already-in-use': return 'This email already has an account. Log in instead.';
+    case 'auth/weak-password': case 'auth/password-does-not-meet-requirements':
+      return 'Choose a stronger password that meets the requirements below.';
+    case 'auth/too-many-requests': return 'Too many attempts. Wait a few minutes and try again.';
+    case 'auth/network-request-failed': return "Can't reach the server. Check your connection and try again.";
+    case 'auth/user-disabled': return 'This account has been disabled.';
+    case 'auth/operation-not-allowed': case 'auth/configuration-not-found': case 'auth/invalid-oauth-provider':
+      return provider + " sign-in isn't available yet. Use Google or email instead.";
+    case 'auth/account-exists-with-different-credential':
+      return 'This email already has an account. Log in with the method you used before.';
+    case 'auth/unauthorized-domain': return "Sign-in isn't allowed from this web address.";
+    case 'auth/popup-blocked': return 'Your browser blocked the sign-in window. Allow pop-ups and try again.';
+    default: return 'Something went wrong. Please try again.';
+  }
+}
+export const isQuietAuthError = (e: any) => e?.code === 'auth/popup-closed-by-user' || e?.code === 'auth/cancelled-popup-request';
+export const shouldRedirectAfter = (e: any) => e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment';
+
+export function checkPasswordRules(password = '', confirm = '') {
+  const r = {
+    len: password.length >= 8, upper: /[A-Z]/.test(password), lower: /[a-z]/.test(password),
+    num: /[0-9]/.test(password), special: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(password),
+    match: password.length > 0 && password === confirm
+  };
+  return { ...r, isValid: r.len && r.upper && r.lower && r.num && r.special && r.match };
+}
+export function passwordNeedsText(r: ReturnType<typeof checkPasswordRules>) {
+  const missing: string[] = [];
+  if (!r.len) missing.push('at least 8 characters');
+  if (!r.upper) missing.push('an uppercase letter');
+  if (!r.lower) missing.push('a lowercase letter');
+  if (!r.num) missing.push('a number');
+  if (!r.special) missing.push('a symbol');
+  return 'Your password needs ' + missing.join(', ') + '.';
+}
+export interface SignupForm { firstName: string; lastName: string; email: string; password: string; confirm: string }
+export function signupFormError(f: SignupForm): { field: string | null; message: string } | null {
+  if (!f.firstName || !f.lastName || !f.email) return { field: null, message: 'Enter your first name, last name and email address.' };
+  if (!f.password) return { field: 'password', message: 'Create a password to continue.' };
+  if (!f.confirm) return { field: 'confirm', message: 'Confirm your password.' };
+  if (f.password !== f.confirm) return { field: 'confirm', message: "Passwords don't match." };
+  const rules = checkPasswordRules(f.password, f.confirm);
+  if (!rules.isValid) return { field: 'password', message: passwordNeedsText(rules) };
+  return null;
+}
+export const PROVIDER_LABELS: Record<string, string> = { password: 'Email & password', 'google.com': 'Google' };
+export function primaryProvider(u: any): string {
+  const ids = (u?.providerData || []).map((p: any) => p.providerId);
+  return ids.includes('password') ? 'password' : ids[0] || 'password';
+}
+export const needsEmailVerification = (u: any) => !!(u && !u.emailVerified && primaryProvider(u) === 'password');
+export function photoOf(u: any): string {
+  if (!u) return '';
+  return u.photoURL || (u.providerData || []).find((p: any) => p.providerId === 'google.com' && p.photoURL)?.photoURL || '';
+}
+
+// ---------- auth.ts ----------
+import {
+  setPersistence, browserLocalPersistence, browserSessionPersistence,
+  GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification,
+  sendPasswordResetEmail, signOut as fbSignOut, reload, reauthenticateWithCredential,
+  reauthenticateWithPopup, EmailAuthProvider, deleteUser, onAuthStateChanged, type User
+} from 'firebase/auth';
+import { doc, getDoc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db } from './firebase';
+import { authErrorMessage, isQuietAuthError, shouldRedirectAfter, signupFormError, primaryProvider, PROVIDER_LABELS, type SignupForm } from './auth-rules';
+
+const KEEP_KEY = 'app_keep_signed_in';
+const REDIRECT_KEY = 'app_redirect_signin';
+const VERIFY_DISMISSED_KEY = 'app_verify_dismissed';
+
+// "Keep me signed in"
+export function keepSignedIn(): boolean { try { return localStorage.getItem(KEEP_KEY) !== 'false'; } catch { return true; } }
+export function setKeepSignedIn(on: boolean) { try { localStorage.setItem(KEEP_KEY, on ? 'true' : 'false'); } catch { /* storage blocked */ } }
+const applyPersistence = () => setPersistence(auth, keepSignedIn() ? browserLocalPersistence : browserSessionPersistence).catch(() => {});
+
+// Session: 'starting' | 'signedOut' | 'ready'. The UI renders from this.
+type Status = 'starting' | 'signedOut' | 'ready';
+let status: Status = 'starting';
+const listeners = new Set<(s: Status, u: User | null) => void>();
+export function onSession(f: (s: Status, u: User | null) => void) { listeners.add(f); f(status, auth.currentUser); return () => listeners.delete(f); }
+const emit = (s: Status) => { status = s; listeners.forEach((f) => f(s, auth.currentUser)); };
+
+let pendingName: { firstName: string; lastName: string } | null = null;
+
+// The profile: created on first sign-in, never overwritten
+async function ensureProfile(u: User) {
+  const ref = doc(db, 'users', u.uid);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) {
+    let firstName = pendingName?.firstName || '', lastName = pendingName?.lastName || '';
+    if (!firstName && u.displayName) { const parts = u.displayName.trim().split(' '); firstName = parts[0]; lastName = parts.slice(1).join(' '); }
+    if (!firstName && u.email) firstName = u.email.split('@')[0];
+    await setDoc(ref, { uid: u.uid, email: (u.email || '').toLowerCase().trim(), firstName: firstName || 'User', lastName, createdAt: serverTimestamp(), lastUpdated: serverTimestamp() });
+  }
+  pendingName = null;
+}
+
+onAuthStateChanged(auth, async (u) => {
+  if (!u) { pendingName = null; emit('signedOut'); return; }
+  try { await ensureProfile(u); } catch (e) { console.warn('Profile not loaded yet:', e); /* show cached data / retry */ }
+  if (auth.currentUser?.uid === u.uid) emit('ready');
+});
+// Don't spin forever if Firebase never answers
+setTimeout(() => { if (status === 'starting') emit('signedOut'); }, 12000);
+
+// Email sign-up. Returns null, or { field, message } to show.
+export async function emailSignup(f: SignupForm) {
+  const form = { ...f, firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim() };
+  const problem = signupFormError(form);
+  if (problem) return problem;
+  pendingName = { firstName: form.firstName, lastName: form.lastName };
+  try {
+    await applyPersistence();
+    const cred = await createUserWithEmailAndPassword(auth, form.email, form.password);
+    sendEmailVerification(cred.user).catch((e) => console.warn('Verification email not sent:', e?.message));
+    return null;
+  } catch (err) {
+    pendingName = null;
+    return { field: null, message: authErrorMessage(err) };
+  }
+}
+
+// Email log-in
+export async function emailLogin(email: string, password: string): Promise<string | null> {
+  if (!email.trim() || !password) return 'Enter your email and password.';
+  try { await applyPersistence(); await signInWithEmailAndPassword(auth, email.trim(), password); return null; }
+  catch (err) { return authErrorMessage(err); }
+}
+
+// Google: sign-in and sign-up in one
+const isHomeScreenApp = () => (navigator as any).standalone === true || matchMedia('(display-mode: standalone)').matches;
+async function redirectSignIn(provider: GoogleAuthProvider): Promise<string | null> {
+  try { sessionStorage.setItem(REDIRECT_KEY, 'Google'); } catch { /* storage blocked */ }
+  try { await signInWithRedirect(auth, provider); return null; }
+  catch (e) { try { sessionStorage.removeItem(REDIRECT_KEY); } catch { /* */ } return authErrorMessage(e, 'Google'); }
+}
+export async function googleSignIn(): Promise<string | null> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    await applyPersistence();
+    if (isHomeScreenApp()) return redirectSignIn(provider);   // a pop-up can't report back from a home-screen app
+    await signInWithPopup(auth, provider);
+    return null;
+  } catch (err) {
+    if (isQuietAuthError(err)) return null;
+    if (shouldRedirectAfter(err)) return redirectSignIn(provider);
+    return authErrorMessage(err, 'Google');
+  }
+}
+
+// Call once when the signed-out pages load
+export async function redirectError(): Promise<string | null> {
+  const pending = () => { let p: string | null = null; try { p = sessionStorage.getItem(REDIRECT_KEY); sessionStorage.removeItem(REDIRECT_KEY); } catch { /* */ } return p; };
+  try {
+    const res = await getRedirectResult(auth);
+    const p = pending();
+    return p && !res?.user && !auth.currentUser ? p + " sign-in didn't finish. Please try again." : null;
+  } catch (err) { return authErrorMessage(err, pending() || undefined); }
+}
+
+// Forgot password (neutral answer either way; the UI shows "If an account exists for <email>...")
+export async function sendReset(email: string): Promise<string | null> {
+  if (!email.trim()) return 'Enter your email address.';
+  try { await sendPasswordResetEmail(auth, email.trim()); return null; }
+  catch (err) { return authErrorMessage(err); }
+}
+
+// Account page: change password by email (email accounts only)
+export async function sendOwnPasswordReset(): Promise<string> {
+  const u = auth.currentUser;
+  if (!u?.email) return '';
+  try { await sendPasswordResetEmail(auth, u.email); return "We've sent a password reset link to " + u.email; }
+  catch (err) { return authErrorMessage(err); }
+}
+
+// Email verification
+export async function resendVerification(): Promise<string> {
+  const u = auth.currentUser;
+  if (!u) return '';
+  try { await sendEmailVerification(u); return 'Verification email sent to ' + u.email; }   // UI: 60 s cooldown
+  catch (err) { return authErrorMessage(err); }
+}
+export async function checkVerified(): Promise<{ text: string; verified: boolean }> {
+  const u = auth.currentUser;
+  if (!u) return { text: '', verified: false };
+  try {
+    await reload(u);
+    const ok = !!auth.currentUser?.emailVerified;
+    return { text: ok ? 'Email verified. Thank you!' : 'Not verified yet. Open the link in the email we sent.', verified: ok };
+  } catch (err) { return { text: authErrorMessage(err), verified: false }; }
+}
+export function dismissVerifyBanner() { try { sessionStorage.setItem(VERIFY_DISMISSED_KEY, auth.currentUser?.uid || ''); } catch { /* */ } }
+export function verifyBannerDismissed() { try { return !!auth.currentUser && sessionStorage.getItem(VERIFY_DISMISSED_KEY) === auth.currentUser.uid; } catch { return false; } }
+
+// Remove everything this app cached for the user on this device (adapt to your keys)
+function clearDeviceData(uid: string) {
+  try { localStorage.removeItem('app_cache_' + uid); } catch { /* storage blocked */ }
+}
+
+// Sign out
+export async function signOut(hasUnsyncedChanges = false): Promise<string | null> {
+  const u = auth.currentUser;
+  if (u && hasUnsyncedChanges && !confirm("Some changes haven't synced to your account yet. If you sign out now they will be lost. Sign out anyway?")) return null;
+  if (u) clearDeviceData(u.uid);
+  try { await fbSignOut(auth); return null; } catch { return "Couldn't sign out. Please try again."; }
+}
+
+// Delete account: confirm identity first, then the data, then the account
+export async function deleteAccount(typed: string, password: string): Promise<string | null> {
+  const u = auth.currentUser;
+  if (!u) return null;
+  if (typed.trim() !== 'DELETE') return 'Type DELETE to confirm.';
+  const prov = primaryProvider(u);
+  try {
+    if (prov === 'password') {
+      if (!password) return 'Enter your password to confirm.';
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email || '', password));
+    } else {
+      await reauthenticateWithPopup(u, new GoogleAuthProvider());
+    }
+    await deleteDoc(doc(db, 'users', u.uid));
+    clearDeviceData(u.uid);
+    await deleteUser(u);
+    return null;
+  } catch (e: any) {
+    if (isQuietAuthError(e)) return 'Confirm with ' + (PROVIDER_LABELS[prov] || 'your sign-in method') + ' to delete your account.';
+    if (['auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(e?.code)) return 'Incorrect password.';
+    return authErrorMessage(e);
+  }
+}
+
+Notes on the reference code
+- The reference production app uses the older "compat" SDK (firebase.auth(), firebase.firestore()
+  loaded from the gstatic CDN). The logic above is the same, translated to the modular API.
+- If the project uses React: subscribe to onSession in a context/provider or useSyncExternalStore,
+  render a loading screen for 'starting', the signed-out routes for 'signedOut' and the app for
+  'ready'.
+- If the new app also syncs app data to users/{uid} (not just the profile), never write it before
+  the first successful read after sign-in, and merge rather than replace.
+
+END OF FILE

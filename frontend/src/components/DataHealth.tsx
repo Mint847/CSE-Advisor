@@ -82,7 +82,8 @@ export function HealthPanel() {
             <tbody>{h.sources.map(s => (
               <tr key={s.key}>
                 <td>{s.label}</td><td className="num">{asOf(s)}{s.kind === 'session' && s.as_of ? ` · ${s.as_of}` : ''}</td>
-                <td className={s.stale ? 'text-amber' : 'text-bull'}>{s.stale ? 'behind' : 'current'}</td>
+                <td className={s.stale ? 'text-amber' : s.optional && s.note?.startsWith('off') ? 'text-muted' : 'text-bull'}>{s.stale ? (s.optional ? 'error' : 'behind') : s.optional && s.note?.startsWith('off') ? 'off' : 'current'}
+                  {s.note && <span className="block text-[10px] text-muted">{s.note}</span>}</td>
               </tr>
             ))}</tbody>
           </table>

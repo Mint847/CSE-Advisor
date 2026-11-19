@@ -31,11 +31,12 @@ function show(f: EqsField | undefined, v: number | string | boolean | null | und
   if (typeof v === 'boolean') return v ? '✓' : '✗'
   if (typeof v === 'string') return v
   if (f.id === 'price') return fmt(v)
-  if (f.unit === '%') return `${f.id === 'dist52' || f.id === 'mdd' || f.id.startsWith('ret') || f.id === 'change_pct' || f.id === 'ext20' ? (v > 0 ? '+' : '') : ''}${v.toFixed(1)}%`
+  if (f.unit === '%') return `${f.id === 'dist52' || f.id === 'mdd' || f.id.startsWith('ret') || f.id.startsWith('eps_') || f.id === 'ttm_growth' || f.id === 'change_pct' || f.id === 'ext20' ? (v > 0 ? '+' : '') : ''}${v.toFixed(1)}%`
   if (f.unit === 'LKR' || f.unit === 'shares') return fmtBig(v) ?? '–'
   if (f.unit === 'pts') return `${v > 0 ? '+' : ''}${v.toFixed(0)} pts`
   if (f.unit === 'percentile') return `${Math.round(v)}th`
   if (f.unit === 'of 3') return String(v)
+  if (f.unit === 'x') return v.toFixed(4)
   return v.toFixed(2)
 }
 

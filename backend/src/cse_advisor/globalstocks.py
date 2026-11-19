@@ -71,7 +71,12 @@ PRESETS: list[dict[str, Any]] = [
     {"symbol": "NASDAQ:WMT", "name": "Walmart", "group": "Other sectors", "aliases": ["Walmart"]},
     {"symbol": "NYSE:BRK.B", "name": "Berkshire Hathaway", "group": "Other sectors", "aliases": ["Berkshire Hathaway", "Warren Buffett", "Greg Abel"]},
 ]
-GROUP_ORDER = ["AI & chips", "Big tech", "Other sectors"]
+GROUP_ORDER = ["New listings", "AI & chips", "Big tech", "Other sectors"]
+NEW_LISTINGS = "New listings"
+# stocks added once after the first seed (each with its own key, so deleting one keeps it deleted)
+LATER: list[tuple[str, dict[str, Any]]] = [
+    ("glb_added_ant", {"symbol": "NASDAQ:ANT", "name": "Anthropic", "group": NEW_LISTINGS, "aliases": ["Anthropic", "Claude AI", "Dario Amodei"]}),
+]
 FINANCE_WORDS = re.compile(r"\b(stock|stocks|shares|share price|falls?|fell|drops?|dropped|slides?|slid|plunges?|plunged|tumbles?|tumbled|"
                            r"sinks?|sank|jumps?|jumped|soars?|soared|surges?|surged|rall(?:y|ies|ied)|climbs?|climbed|gains?|rises?|rose|"
                            r"slumps?|selloff|sell-off|earnings|results|guidance|forecast|outlook|revenue|profit|downgrade|upgrade|"
@@ -102,10 +107,17 @@ def tz_of(symbol: str) -> ZoneInfo:
 # ------------------------------------------------------------------ the list
 def seed(s: Session) -> int:
     """Add the preset groups the first time only, so a preset you delete stays deleted."""
-    if s.get(Preference, SEEDED_KEY) is not None:
-        return 0
     have = set(s.scalars(select(GlobalStock.symbol)))
     n = 0
+    for key, p in LATER:
+        if s.get(Preference, key) is None:
+            if p["symbol"] not in have:
+                s.add(GlobalStock(symbol=p["symbol"], name=p["name"], group=p["group"], aliases=p["aliases"], currency="USD"))
+                have.add(p["symbol"])
+                n += 1
+            s.merge(Preference(key=key, value=True))
+    if s.get(Preference, SEEDED_KEY) is not None:
+        return n
     for p in PRESETS:
         if p["symbol"] not in have:
             s.add(GlobalStock(symbol=p["symbol"], name=p["name"], group=p["group"], aliases=p["aliases"]))
@@ -533,7 +545,32 @@ def refresh_one(symbol: str, news: bool = True, move_news: int = 0) -> dict[str,
         gs = s.get(GlobalStock, symbol)
         r = analyze(s, gs) if gs else None
         out["verdicts"] = [r["verdict"], r["verdict_analyst"], r["verdict_smc"]] if r else None
+    try:
+        out["move_alerts"] = alert_moves(symbol)
+    except Exception as exc:  # noqa: BLE001 - an alert must never stop the run
+        log.warning("world move alert %s: %s", symbol, exc)
     return out
+
+
+def alert_moves(symbol: str, days: int = 3, today: date | None = None) -> int:
+    """A big move in the last few sessions -> the world_move alert (once per move), with the first headline around it.
+    Older moves (a stock's history when it is first added) never alert."""
+    from . import world_alerts
+    today = today or date.today()
+    with SessionLocal() as s:
+        gs = s.get(GlobalStock, symbol)
+        mvs = list(s.scalars(select(GlobalMove).where(GlobalMove.symbol == symbol, GlobalMove.date >= today - timedelta(days=days))
+                            .order_by(GlobalMove.date)))
+        items = []
+        for m in mvs:
+            h = move_headlines(s, symbol, m.date, 1)
+            t = split(symbol)[1]
+            txt = f"{'up' if m.pct > 0 else 'down'} {m.pct:+.1f}% on {m.date:%a %d %b}" + (f": “{h[0]['title']}” ({h[0].get('outlet') or 'news'})" if h else "")
+            import html as _h
+            items.append({"kind": "world_move", "symbol": symbol, "inbox": txt, "key": f"wmove:{symbol}:{m.date}",
+                          "data": {"pct": m.pct, "date": str(m.date), "link": h[0]["link"] if h else None},
+                          "telegram": f"{'📈' if m.pct > 0 else '📉'} <b>{_h.escape(t)}</b> {_h.escape(gs.name if gs else '')} {_h.escape(txt)}"})
+    return world_alerts.emit_many(items)["events"] if items else 0
 
 
 _run_lock = threading.Lock()
@@ -572,6 +609,11 @@ def run_all() -> dict[str, Any]:
                     res[sym] = {**res[sym], **refresh_one(sym, news=False, move_news=0), "second_try": True}
                 except Exception as exc:  # noqa: BLE001
                     log.warning("world stock %s (second try): %s", sym, exc)
+        try:                                            # quarterly figures, next report dates, estimates (and their alerts)
+            from . import world_earnings
+            world_earnings.poll(force=True)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("world earnings: %s", exc)
         ok = not any("error" in v for v in res.values())
         with SessionLocal.begin() as s:
             import json
@@ -604,7 +646,8 @@ def catch_up(max_age_hours: float = 26) -> None:
 
 
 def remove(s: Session, symbol: str) -> None:
-    for m in (GlobalPrice, GlobalAnalysis, GlobalMove, GlobalHeadline):
+    from .db import GlobalEarnings, GlobalFundamentals
+    for m in (GlobalPrice, GlobalAnalysis, GlobalMove, GlobalHeadline, GlobalEarnings, GlobalFundamentals):
         s.execute(delete(m).where(m.symbol == symbol))
     s.execute(delete(GlobalStock).where(GlobalStock.symbol == symbol))
 

@@ -153,6 +153,16 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
                                              for a in got["notices"]]
                 out["reports_synced"] = got["reports_synced"]
                 intraday.record_aspi(s)
+        with steps.step("earnings"):                    # every listed company's quarterly results (display and alerts only)
+            from . import earnings_data
+            with SessionLocal.begin() as s:
+                out["closes"] = earnings_data.record_closes(s)
+            out["earnings"] = {"tv": earnings_data.tv_top_up(), "read": earnings_data.read_new()}
+            with SessionLocal.begin() as s:
+                out["earnings"]["release_dates"] = earnings_data.link_release_dates(s)
+            if notify:                                     # the watcher normally got there first: this only catches what it missed
+                from . import results_watch
+                out["earnings"]["alerts"] = results_watch.notify(out["earnings"]["read"])
         with steps.step("headlines"):
             from . import news_feeds
             out["headlines"] = news_feeds.fetch(None, syms)
@@ -175,14 +185,21 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
                 raise RuntimeError("no data for " + ", ".join(empty))
         prev = _previous_snapshot(syms)
         for sym in syms:
+            with steps.each("company info", sym):             # these were fetched once, when the stock was added, and never again
+                with SessionLocal.begin() as s:
+                    ingest.upsert_security(s, sym)
             with steps.each("announcements", sym):
                 with SessionLocal.begin() as s:
                     new = ingest.sync_announcements(s, sym)
                     s.flush()
                     out.setdefault("enriched", {})[sym] = ingest.enrich_announcements(s, sym, max_requests=40)
-                    if ingest.sync_reports(s, sym):
-                        s.flush()
-                        out.setdefault("figures", {})[sym] = ingest.sync_report_figures(s, sym)
+                    # the market-wide step above may already have stored today's statement (its row exists, so
+                    # sync_reports finds nothing new): read whatever stored statement has not been read yet
+                    ingest.sync_reports(s, sym)
+                    s.flush()
+                    fig = ingest.sync_report_figures(s, sym)
+                    if fig["parsed"] or fig["review"] or fig["unreadable"]:
+                        out.setdefault("figures", {})[sym] = fig
                     out["new_announcements"] += [{"symbol": sym, "id": a.id, "title": a.title, "category": a.category,
                                                   "materiality": a.materiality, "date": a.date.isoformat() if a.date else None}
                                                  for a in new if a.date and (started.replace(tzinfo=None) - a.date).days <= 7]
@@ -406,7 +423,7 @@ def build_alerts(syms: list[str], prev: dict[str, dict[str, Any]], new_anns: lis
                     y = lr.get("profit_yoy_pct")
                     alerts.append({"symbol": sym, "kind": "results",
                                    "text": f"New results, quarter to {lr['period_end']}: profit LKR {lr['net_profit'] / 1e6:,.0f}M"
-                                           + (f" ({y:+.0f}% YoY)" if y is not None else "") + (f", EPS {lr['eps']:.2f}" if lr.get("eps") is not None else "")})
+                                           + (f" ({y:+.0f}% YoY)" if y is not None else "") + (f", EPS {lr['eps']:.4f}" if lr.get("eps") is not None else "")})
             pos = accounts.open_position(s, uid, sym)
             if pos:
                 try:
@@ -443,6 +460,7 @@ def startup_catch_up() -> None:
         log.info("sectors: %s", listed_meta.top_up())
     except Exception as exc:  # noqa: BLE001
         log.warning("sector refresh failed: %s", exc)
+    company_info_catch_up()
     history_catch_up()
     fundamentals_catch_up()
     catalysts_catch_up()
@@ -453,6 +471,16 @@ def startup_catch_up() -> None:
         screener.catch_up()
     except Exception as exc:
         log.warning("screener catch-up failed: %s", exc)
+    try:                                   # last: the first run lists ~290 companies' statements (about 5 minutes)
+        from . import earnings_data, results_watch
+        log.info("inbox details filled in for %d older results alerts", results_watch.backfill_event_data())
+        r = earnings_data.catch_up(prices=False)
+        sent = results_watch.notify(r["read"])               # statements posted while the app was off (last few days only)
+        log.info("earnings catch-up: tv=%s read=%d lists=%s release_dates=%s alerts=%s", r.get("tv") or r.get("tv_error"), len(r["read"]),
+                 {k: v for k, v in r["lists"].items() if k != "failed"}, r["release_dates"], sent)
+        log.info("earnings prices: %s", {k: v for k, v in earnings_data.price_history().items() if k != "failed"})
+    except Exception as exc:
+        log.warning("earnings catch-up failed: %s", exc)
 
 
 def read_headlines(syms: list[str]) -> dict[str, Any]:
@@ -507,6 +535,30 @@ def history_catch_up(force: bool = False) -> dict[str, Any]:
             log.info("history catch-up: %s", out)
     except Exception as exc:
         log.warning("history catch-up failed: %s", exc)
+    return out
+
+
+def company_info_catch_up(max_age_hours: float = 20) -> dict[str, Any]:
+    """Market cap inputs, 52-week range, shares and beta for tracked stocks: refreshed when older than `max_age_hours`
+    (the evening run does it every night; this covers a PC that was off)."""
+    from sqlalchemy import select
+    from .db import Security
+    out: dict[str, Any] = {}
+    try:
+        with SessionLocal() as s:
+            cut = datetime.utcnow() - timedelta(hours=max_age_hours)
+            todo = [x for x in ingest.watchlist_symbols(s) if (sec := s.get(Security, x)) is None or sec.updated_at is None or sec.updated_at < cut]
+        for sym in todo:
+            try:
+                with SessionLocal.begin() as s:
+                    ingest.upsert_security(s, sym)
+                out[sym] = "refreshed"
+            except Exception as exc:  # noqa: BLE001 - one stock failing must not stop the others
+                out[sym] = f"failed: {str(exc)[:80]}"
+        if todo:
+            log.info("company info catch-up: %s", out)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("company info catch-up failed: %s", exc)
     return out
 
 

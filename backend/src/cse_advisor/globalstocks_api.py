@@ -11,10 +11,22 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from . import globalstocks as gx
+from . import ipo_watch, world_earnings
 from .auth import User, current_user, require_admin
 from .db import GlobalHeadline, GlobalMove, GlobalPrice, GlobalStock, SessionLocal
 
 router = APIRouter()
+_fill_tried: dict[str, float] = {}
+
+
+def _fill_new_listing(symbol: str) -> None:
+    """A stock that has a quote but no stored bars (a new listing on its first days): fetch its history in the background,
+    at most every 30 minutes, instead of waiting for the nightly run."""
+    import time
+    if time.monotonic() - _fill_tried.get(symbol, -1e9) < 1800 or gx._run_lock.locked():
+        return
+    _fill_tried[symbol] = time.monotonic()
+    threading.Thread(target=gx.refresh_one, args=(symbol,), kwargs={"news": True}, daemon=True, name=f"world-fill-{symbol}").start()
 
 
 def _jsonable(o: Any) -> Any:
@@ -60,6 +72,8 @@ def world_list(_: User = Depends(current_user)) -> dict[str, Any]:
             mv_head = gx.move_headlines(s, g.symbol, mv.date, 1) if mv else []
             last_h = s.scalar(select(GlobalHeadline).where(GlobalHeadline.symbol == g.symbol).order_by(GlobalHeadline.published.desc()))
             q = _quote_row(qs.get(g.symbol))
+            if q and q.get("close") is not None and len(closes) < 2:
+                _fill_new_listing(g.symbol)
             if q is None and len(closes) >= 2:              # the scanner is down: the stored close
                 q = {"close": closes[-1], "change_pct": (closes[-1] / closes[-2] - 1) * 100, "currency": g.currency, "stored": True}
             out.append({"symbol": g.symbol, "ticker": gx.split(g.symbol)[1], "exchange": gx.split(g.symbol)[0], "name": g.name, "group": g.group,
@@ -67,11 +81,15 @@ def world_list(_: User = Depends(current_user)) -> dict[str, Any]:
                         "analysis": {"date": str(a.date), "verdict": a.verdict, "score": a.score, "verdict_analyst": a.verdict_analyst,
                                      "score_analyst": a.score_analyst, "verdict_smc": a.verdict_smc, "score_smc": a.score_smc} if a else None,
                         "move": {"date": str(mv.date), "pct": mv.pct, "headline": mv_head[0] if mv_head else None} if mv else None,
-                        "headline": gx.headline_row(last_h) if last_h else None})
+                        "headline": gx.headline_row(last_h) if last_h else None, "earn": world_earnings.compact(s, g.symbol)})
         run = gx.last_run(s)
+        try:
+            ipos = ipo_watch.listing(s)["upcoming"][:3]
+        except Exception:  # noqa: BLE001
+            ipos = []
         groups = list(dict.fromkeys([*gx.GROUP_ORDER, *(g.group for g in rows)]))
         return _jsonable({"rows": out, "groups": groups, "move_pct": gx.cfg()["move_pct"],
-                          "run": {"at": run.started_at.isoformat(timespec="seconds") + "Z", "ok": run.ok} if run else None,
+                          "run": {"at": run.started_at.isoformat(timespec="seconds") + "Z", "ok": run.ok} if run else None, "ipos": ipos,
                           "running": gx._run_lock.locked()})
 
 
@@ -99,6 +117,10 @@ def world_add(body: AddIn, _: User = Depends(require_admin)) -> dict[str, Any]:
         s.add(GlobalStock(symbol=found["symbol"], name=found["name"][:200], group=(body.group or "Other").strip()[:60] or "Other",
                           aliases=aliases[:8], currency=found.get("currency")))
     res = gx.refresh_one(found["symbol"], news=True, move_news=0)
+    try:                                                # its quarterly figures and next report date straight away
+        world_earnings.refresh([found["symbol"]])
+    except Exception:  # noqa: BLE001
+        pass
     gx.backfill_move_news_async(found["symbol"])
     if not res.get("bars"):
         raise HTTPException(502, f"Added {found['symbol']}, but TradingView returned no price history yet. It is tried again tonight.")

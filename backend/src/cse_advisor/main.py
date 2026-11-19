@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from .strategy.recommend import plan_summary, split_engines
 from . import engine as eng
-from . import accounts, alerts_api, auth, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, screener, telegram_bot
+from . import accounts, alerts_api, auth, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, screener, telegram_bot, world_api
 from .auth import User, current_user, require_admin
 from .config import FRONTEND_DIST, env, pattern_catalog, settings
 from .cse_client import CDN
@@ -57,6 +57,30 @@ async def lifespan(_: FastAPI):
     sched.add_job(globalstocks.run_all, CronTrigger(hour=gh, minute=gm, timezone=tz), id="world", misfire_grace_time=6 * 3600, coalesce=True)
     sched.add_job(globalstocks.catch_up, IntervalTrigger(minutes=60, timezone=tz), id="world_watchdog", coalesce=True, max_instances=1,
                   misfire_grace_time=None)
+    # the results watcher: cse.lk's new financial statements, every few minutes, alerting as soon as one is read
+    from . import results_watch
+    ew = settings().get("earnings") or {}
+    sched.add_job(results_watch.poll, IntervalTrigger(minutes=int((ew.get("watch") or {}).get("every_minutes", 5)), timezone=tz), id="results_watch",
+                  coalesce=True, max_instances=1, misfire_grace_time=None)
+    sched.add_job(results_watch.due_heads_up, CronTrigger(hour=int(ew.get("due_heads_up_hour", 8)), minute=5, timezone=tz), id="results_due",
+                  misfire_grace_time=4 * 3600, coalesce=True)
+    # world stocks' results (around each due report, and the whole list every few hours) and IPO pre-alerts
+    from . import ipo_watch, world_earnings
+    we = world_earnings.cfg()
+    sched.add_job(world_earnings.poll, IntervalTrigger(minutes=int(we["watch_every_minutes"]), timezone=tz), id="world_results",
+                  coalesce=True, max_instances=1, misfire_grace_time=None)
+    sched.add_job(world_earnings.heads_up, CronTrigger(hour=int(we["heads_up_hour"]), minute=5, timezone=tz), id="world_due",
+                  misfire_grace_time=4 * 3600, coalesce=True)
+    sched.add_job(ipo_watch.poll, IntervalTrigger(minutes=15, timezone=tz), id="ipo_watch", coalesce=True, max_instances=1, misfire_grace_time=None)
+    try:                                        # the owner's world / IPO alert rules, so the ALERTS page shows them from the start
+        from . import world_alerts
+        world_alerts.ensure_default_rules()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("world alert rules: %s", exc)
+    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll)):     # at start-up too (catches up when the figures are old)
+        t = threading.Timer(delay, fn)
+        t.daemon = True
+        t.start()
     sched.start()
     threading.Thread(target=jobs.startup_catch_up, daemon=True, name="catch-up").start()
     globalstocks.catch_up_later()
@@ -72,8 +96,10 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CSE Advisor", lifespan=lifespan)
 app.include_router(alerts_api.router)         # alerts, inbox, notes
 app.include_router(market_api.router)         # heatmap, news feed, calendar, key stats, quote card
+app.include_router(world_api.router)          # GLB extras: world earnings, filings, report calendar, IPOs (before the /{symbol} routes)
 app.include_router(globalstocks_api.router)   # world stocks (GLB)
 app.include_router(quant_api.router)          # quant figures (QNT, gs-quant maths)
+app.include_router(earnings_api.router)       # earnings card, typed-in EPS, Results page (RES)
 
 PUBLIC_API = {"/api/auth/config"}
 
@@ -337,6 +363,17 @@ def _all_listed() -> list[dict[str, Any]]:
     return rows
 
 
+def _earnings_bulk() -> dict[str, dict[str, Any]]:
+    """Every company's latest earnings figures and grade (the EPS card's, in one pass); empty if anything goes wrong."""
+    try:
+        from .analysis import earnings
+        with SessionLocal() as s:
+            return earnings.bulk(s)
+    except Exception as exc:  # noqa: BLE001 - tables load without it
+        log.warning("earnings columns: %s", exc)
+        return {}
+
+
 def _stock_rows(u: User) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Every listed security with its latest price and where it sits for this account; each row also carries `scr` (its row in the
     latest candidate ranking, if it is liquid enough to be in it) and `quant` (its one-year risk figures, when known)."""
@@ -359,7 +396,8 @@ def _stock_rows(u: User) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         stored = qcols.for_symbols(s, list(ingest.watchlist_symbols(s)))      # the tracked stocks, from stored prices (exactly the QNT figures)
     quant = {k: r["quant"] for k, r in cand.items() if r.get("quant")}        # the liquid ones, from the last candidate run
     quant.update(stored)
-    rows = [{**r, "quant": quant.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
+    earn = _earnings_bulk()
+    rows = [{**r, "quant": quant.get(r["symbol"]), "earn": earn.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
              "lists": lists.get(r["symbol"], []), "held": r["symbol"] in held, "mine": bool(lists.get(r["symbol"])) or r["symbol"] in held, "scr": cand.get(r["symbol"]),
              "candidate": ({"qualifies": cand[r["symbol"]]["qualifies"], "hits": cand[r["symbol"]]["hits"], "rs_rank": cand[r["symbol"]]["rs_rank"]}
                            if r["symbol"] in cand else None)} for r in listed]
@@ -657,7 +695,16 @@ def fundamentals(symbol: str) -> dict[str, Any]:
                     for r in s.scalars(select(Fundamental).where(Fundamental.symbol == symbol).order_by(Fundamental.period_end))]
         rows = [r for r in all_rows if not r.get("needs_review")]
         last = s.scalar(select(PriceDaily.close).where(PriceDaily.symbol == symbol).order_by(PriceDaily.date.desc()))
-        summ = summarize(rows, last or 0, sec.info, sec.shares_issued, eng.market_valuation(s))
+        from .analysis import valuation_inputs
+        from .live import today_price
+        live_px = today_price(symbol)                                   # today's last trade when the live feed has it, else the stored close
+        corrected = valuation_inputs.inputs(s, symbol)
+        summ = summarize(rows, live_px or last or 0, sec.info, sec.shares_issued, eng.market_valuation(s), corrected)
+        summ["price_live"] = bool(live_px)
+        tv = (corrected or {}).get("tv")                                # TradingView's ratios the statements never gave (display only)
+        summ["tv_ratios"] = ({**tv, "as_of": str(tv["as_of"])} if tv else None)
+        summ["quarterly_series"] = valuation_inputs.quarterly_series(s, symbol)
+        summ["checked_quarters"] = valuation_inputs.quarterly_table(s, symbol)   # the Figures table: the figures the app actually uses
         # auto-extracted rows: their evidence, and the ones waiting for a check (not used in any score)
         summ["review"] = [r for r in all_rows if r.get("needs_review")][-12:]
         summ["auto"] = {str(r["period_end"]): {"source": r["source"], "detail": r.get("detail")} for r in all_rows if r["source"] != "manual"}
@@ -863,7 +910,11 @@ def world(u: User = Depends(current_user)) -> dict[str, Any]:
 
 @app.get("/api/screener")
 def screener_view(u: User = Depends(current_user)) -> dict[str, Any]:
-    return eng._jsonable({"run": screener.latest(u.uid), "progress": dict(screener.progress), "enabled": screener.cfg().get("enabled", True)})
+    run = screener.latest(u.uid)
+    if run and run.get("rows"):
+        earn = _earnings_bulk()
+        run = {**run, "rows": [{**r, "earn": earn.get(r["symbol"])} for r in run["rows"]]}
+    return eng._jsonable({"run": run, "progress": dict(screener.progress), "enabled": screener.cfg().get("enabled", True)})
 
 
 @app.post("/api/screener/run")

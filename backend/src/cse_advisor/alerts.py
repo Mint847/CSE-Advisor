@@ -34,8 +34,32 @@ KINDS: dict[str, dict[str, Any]] = {
     "announcement": {"label": "A new announcement", "when": "eod", "fields": {"min_materiality": "1-5"}},
     "verdict_change": {"label": "An engine changes its verdict", "when": "eod", "fields": {"engine": "any|original|analyst|smc"}},
     "rsi_cross": {"label": "RSI(14) crosses", "when": "eod", "fields": {"level": "number", "dir": "above|below"}},
+    # checked by the results watcher every few minutes; symbol "*" = every listed company, "@lists" = your lists and portfolio
+    "results": {"label": "New quarterly results", "when": "instant", "fields": {"min_grade": "any|beat|strong"}},
+    # world stocks (GLB) and IPOs: symbol "*" = every GLB stock / every IPO the app follows; `telegram` = also to Telegram
+    "world_results": {"label": "World stock results (and the day before)", "when": "world", "fields": {"telegram": "yes|no"}},
+    "world_move": {"label": "World stock big move", "when": "world", "fields": {"telegram": "yes|no"}},
+    "ipo": {"label": "IPO news (filed, priced, first trade)", "when": "world", "fields": {"telegram": "yes|no"}},
 }
+WORLD = {k for k, v in KINDS.items() if v["when"] == "world"}
+MARKET, MY_LISTS = "*", "@lists"
+GRADE_MIN = {"any": None, "beat": ("STRONG BEAT", "TURNAROUND", "BEAT"), "strong": ("STRONG BEAT",)}
 LIVE = {k for k, v in KINDS.items() if v["when"] == "live"}
+# the inbox's headings, in display order, and which alert kinds sit under each (engine kinds included)
+CATEGORIES = ("positions", "signals", "price", "results", "world", "news", "other")
+_CATEGORY = {"stop": "positions", "target": "positions", "position": "positions",
+             "signal_change": "signals", "verdict_change": "signals", "new_pattern": "signals", "pattern": "signals", "rsi_cross": "signals",
+             "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
+             "results": "results", "results_due": "results", "announcement": "news",
+             "world_results": "world", "world_move": "world", "ipo": "world"}
+
+
+def category(kind: str | None) -> str:
+    """Which inbox heading an alert sits under; unknown kinds go to 'other' so nothing is ever lost."""
+    k = kind or ""
+    if k.startswith(("trigger_", "zone_")):
+        return "signals"
+    return _CATEGORY.get(k, "other")
 EOD = {k for k, v in KINDS.items() if v["when"] == "eod"}
 ENGINES = {"original": "CLS", "analyst": "LVL", "smc": "SMC"}
 KEEP_DAYS = 90                      # inbox history
@@ -77,6 +101,14 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if e != "any" and e not in ENGINES:
             raise ValueError("engine must be any, original, analyst or smc")
         return {"engine": e}
+    if kind in WORLD:
+        tg = p.get("telegram", True)
+        return {"telegram": tg if isinstance(tg, bool) else str(tg).lower() in ("yes", "true", "1")}
+    if kind == "results":
+        g = p.get("min_grade", "any")
+        if g not in GRADE_MIN:
+            raise ValueError("min_grade must be any, beat or strong")
+        return {"min_grade": g}
     d = p.get("dir", "below")                                   # rsi_cross
     if d not in ("above", "below"):
         raise ValueError("dir must be above or below")
@@ -106,6 +138,13 @@ def describe(kind: str, params: dict[str, Any]) -> str:
     if kind == "verdict_change":
         e = p.get("engine", "any")
         return "any engine changes its verdict" if e == "any" else f"{ENGINES[e]} changes its verdict"
+    if kind in WORLD:
+        what = {"world_results": "a world stock reports results (and the day before)", "world_move": "a world stock moves 4% or more in a session",
+                "ipo": "an IPO the app follows is filed, priced or starts trading"}[kind]
+        return what + ("" if p.get("telegram", True) else " (inbox only)")
+    if kind == "results":
+        g = p.get("min_grade", "any")
+        return "new quarterly results" + {"any": "", "beat": " graded BEAT or better", "strong": " graded STRONG BEAT"}[g]
     return f"RSI(14) crosses {p['dir']} {p['level']:g}"
 
 
@@ -126,11 +165,12 @@ def forget_cache() -> None:
 
 
 # ------------------------------------------------------------------ the inbox
-def _emit(s, uid: str, symbol: str | None, kind: str, text: str, key: str, alert_id: int | None = None) -> dict[str, Any] | None:
+def _emit(s, uid: str, symbol: str | None, kind: str, text: str, key: str, alert_id: int | None = None,
+          data: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Write one inbox entry unless this key already exists (the same thing today). Returns it, or None."""
     if s.scalar(select(AlertEvent.id).where(AlertEvent.user_id == uid, AlertEvent.key == key)) is not None:
         return None
-    ev = AlertEvent(user_id=uid, alert_id=alert_id, symbol=symbol, kind=kind, text=text, key=key)
+    ev = AlertEvent(user_id=uid, alert_id=alert_id, symbol=symbol, kind=kind, text=text, key=key, data=data)
     s.add(ev)
     s.flush()
     return {"id": ev.id, "user_id": uid, "symbol": symbol, "kind": kind, "text": text}

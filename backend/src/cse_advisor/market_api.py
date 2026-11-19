@@ -156,6 +156,37 @@ def calendar(scope: str = Query("mine", pattern="^(mine|all)$"), days: int = Que
     # sessions until the event: weekdays from today to then (the CSE's future holidays are not known, so it is approximate)
     shown = [{**r, "mine": r["symbol"] in mine, "sessions": int(_np.busday_count(today, date.fromisoformat(r["date"]))) if r["date"] >= today.isoformat() else None}
              for r in rows if r["date"] <= end and (scope == "all" or r["symbol"] in mine)]
+    if scope == "all":                       # results due for every listed company (from the earnings history), not only tracked ones
+        try:
+            from . import results_watch
+            from .db import EarningsCompany
+            have = {r["symbol"] for r in shown if r.get("kind") == "results_due"}
+            with SessionLocal() as s:
+                due = results_watch.market_due(s, today, days=min(days, 60))
+                names.update({c.symbol: c.name for c in s.scalars(select(EarningsCompany).where(EarningsCompany.symbol.in_([d["symbol"] for d in due])))
+                              if c.symbol not in names})
+            for d in due:
+                if d["symbol"] in have or d["expected"] < today.isoformat():
+                    continue
+                shown.append({"symbol": d["symbol"], "date": d["expected"], "kind": "results_due", "title": f"{d['label']} results (estimated)",
+                              "detail": f"{d['basis']}; CSE deadline {d['deadline']}", "mine": d["symbol"] in mine,
+                              "sessions": int(_np.busday_count(today, date.fromisoformat(d["expected"])))})
+            shown.sort(key=lambda e: (e["date"], e["symbol"]))
+        except Exception as exc:  # noqa: BLE001 - the calendar loads without it
+            log.warning("market-wide results due: %s", exc)
+    try:                                     # GLB stocks' report dates (shared, so in both scopes; times in Colombo)
+        from . import world_earnings
+        with SessionLocal() as s:
+            for w in world_earnings.calendar(s, days):
+                if w["date"] < today.isoformat():
+                    continue
+                est = f"EPS estimate {w['eps_est']:.4f} {w['est_currency']}" if w.get("eps_est") is not None else ""
+                shown.append({"symbol": w["symbol"], "date": w["date"], "kind": "world_results", "title": f"{w['ticker']} results ({w['when']})",
+                              "detail": " · ".join(x for x in (f"about {w['colombo']} Colombo" if w.get("colombo") else "", est) if x), "mine": True, "sessions": None})
+                names[w["symbol"]] = w["name"]
+        shown.sort(key=lambda e: (e["date"], e["symbol"]))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("world report dates: %s", exc)
     return {"today": date.today().isoformat(), "events": shown, "names": {r["symbol"]: names.get(r["symbol"]) for r in shown}}
 
 

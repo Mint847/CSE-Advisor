@@ -202,6 +202,67 @@ class FinancialReport(Base):
     period_date: Mapped[datetime | None] = mapped_column(DateTime)
     uploaded: Mapped[datetime | None] = mapped_column(DateTime)
     path: Mapped[str] = mapped_column(String(300))
+    # the earnings reader's result for this statement: verified | unverified | no_eps | unreadable | skipped (None = not read)
+    eps_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
+
+
+class EarningsQuarter(Base):
+    """Quarterly EPS (and profit, revenue) for every listed company, used by the earnings card, the results alerts and the
+    Results page. Kept apart from `fundamentals` so the engines' scores do not change. Sources: 'tv' (TradingView's
+    quarterly history, refreshed daily), 'pdf' (read from the statement the moment it is posted, anchored on that
+    history), 'manual' (typed in; never overwritten)."""
+    __tablename__ = "earnings_quarters"
+    __table_args__ = (UniqueConstraint("symbol", "period_end"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    period_end: Mapped[date] = mapped_column(Date)
+    eps: Mapped[float | None] = mapped_column(Float)
+    net_income: Mapped[float | None] = mapped_column(Float)
+    revenue: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12), default="verified")     # verified | unverified (never graded)
+    report_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # when the statement went up on cse.lk
+    check: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # net assets (book value) per share as at this quarter end: 'pdf' = printed in the statement, 'tv' = TradingView
+    nav_per_share: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nav_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+
+class EarningsCompany(Base):
+    """Per listed company: name, shares in issue and how far TradingView's quarterly history reaches."""
+    __tablename__ = "earnings_companies"
+    symbol: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    shares: Mapped[float | None] = mapped_column(Float, nullable=True)
+    tv_latest: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reports_listed: Mapped[bool] = mapped_column(Boolean, default=False)    # its cse.lk statement list was stored once
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # TradingView's latest-quarter ratios (display only; they lag a new statement by 1-3 days), as at `ratios_at`
+    debt_to_equity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    current_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cfo_ttm: Mapped[float | None] = mapped_column(Float, nullable=True)           # operating cash flow, last 12 months (LKR)
+    net_income_ttm: Mapped[float | None] = mapped_column(Float, nullable=True)    # LKR
+    ratios_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    net_margin_ttm: Mapped[float | None] = mapped_column(Float, nullable=True)    # percent
+
+
+class MarketClose(Base):
+    """Every listed security's daily close and volume (cse.lk trade summary), tracked or not: the price before and after
+    each company's results. Separate from `prices_daily` so untracked stocks don't show up as one-day histories."""
+    __tablename__ = "market_closes"
+    __table_args__ = (UniqueConstraint("symbol", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float | None] = mapped_column(Float)
+    turnover: Mapped[float | None] = mapped_column(Float)
+    open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # cse: the day's trade summary (as traded) | tv: TradingView's daily bar (adjusted for splits / rights / bonus)
+    source: Mapped[str | None] = mapped_column(String(4), nullable=True, default="cse")
 
 
 class Fundamental(Base):
@@ -429,6 +490,83 @@ class GlobalHeadline(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class GlobalEarnings(Base):
+    """A world stock's quarter (world_earnings.py). Kept apart from earnings_quarters so the CSE's sector medians, the
+    results study and the CSE screens never see a world stock. eps / revenue / net_income are TradingView's history (the
+    company's reporting currency); the *_actual / *_estimate pair is the reported figure against analysts' consensus as the
+    data provider compares them (often adjusted EPS; US dollars for non-US stocks: est_currency). sec_eps: the same quarter's
+    diluted EPS as filed with the SEC, when it confirms."""
+    __tablename__ = "global_earnings"
+    symbol: Mapped[str] = mapped_column(String(40), primary_key=True)
+    period_end: Mapped[date] = mapped_column(Date, primary_key=True)
+    eps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revenue: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_income: Mapped[float | None] = mapped_column(Float, nullable=True)
+    eps_actual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    eps_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revenue_actual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    revenue_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    est_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)        # UTC
+    report_time: Mapped[str | None] = mapped_column(String(8), nullable=True)            # bmo | amc | None
+    sec_eps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sec_form: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="tv")                         # tv | finnhub
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class GlobalFundamentals(Base):
+    """A world stock's latest TradingView figures (the scanner row as it came) and its next report date."""
+    __tablename__ = "global_fundamentals"
+    symbol: Mapped[str] = mapped_column(String(40), primary_key=True)
+    tv: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    next_date: Mapped[date | None] = mapped_column(Date, nullable=True)                   # the exchange's own date
+    next_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)             # UTC, when the time is known
+    next_time: Mapped[str | None] = mapped_column(String(8), nullable=True)               # bmo | amc | None (not announced)
+    next_eps_est: Mapped[float | None] = mapped_column(Float, nullable=True)
+    next_rev_est: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_release: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)        # UTC
+    cik: Mapped[int | None] = mapped_column(Integer, nullable=True)                       # SEC id, US filers only
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class IpoEvent(Base):
+    """An IPO the app follows (ipo_watch.py): from Finnhub's IPO calendar, SEC filings found for a watched name, or both.
+    `alerted` lists the stages already announced (filed, range, week, priced, trading), so each is said once."""
+    __tablename__ = "ipo_events"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)                        # cik:<n> or name:<normalised name>
+    name: Mapped[str] = mapped_column(String(200))
+    symbol: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    exchange: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cik: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="filed")                      # filed | expected | priced | trading | withdrawn
+    ipo_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    price_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)                     # the final IPO price
+    shares: Mapped[float | None] = mapped_column(Float, nullable=True)
+    deal_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_filed: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_filing: Mapped[str | None] = mapped_column(String(40), nullable=True)            # newest SEC form seen (S-1/A, 424B4...)
+    last_filing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    first_open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_close: Mapped[float | None] = mapped_column(Float, nullable=True)
+    watched: Mapped[bool] = mapped_column(Boolean, default=False)                         # matches a name on the IPO watch list
+    alerted: Mapped[list[str]] = mapped_column(JSON, default=list)
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    glb_symbol: Mapped[str | None] = mapped_column(String(40), nullable=True)             # added to the GLB list on its first trade
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class IpoWatch(Base):
+    """A company name to watch for an IPO (OpenAI, SpaceX...): its SEC filings are searched daily, and any IPO calendar
+    entry with this name alerts whatever its size."""
+    __tablename__ = "ipo_watch"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class UserAlert(Base):
     """One account's own alert rule on a stock (price crosses a level, big day move, volume spike, a new pattern...).
     `params` depends on `kind` (alerts.KINDS). It fires at most once a day; `once` rules switch themselves off after firing."""
@@ -458,6 +596,8 @@ class AlertEvent(Base):
     text: Mapped[str] = mapped_column(Text)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     key: Mapped[str | None] = mapped_column(String(120), index=True, nullable=True)
+    # structured details for the inbox to sort, chip and fold without reading the text (results: grade, rank, needs_check...)
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class Note(Base):

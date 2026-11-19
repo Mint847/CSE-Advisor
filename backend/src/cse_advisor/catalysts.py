@@ -192,8 +192,19 @@ def scorecard(c: dict[str, Any], rec: dict[str, Any], fundamentals: dict[str, An
     if rr.get("pe"):
         pv = rel.get("pe_vs_market_pct")
         d = 0 if pv is None else 1 if pv <= -25 else -1 if pv >= 40 else 0
-        add("Valuation", f"P/E {rr['pe']:.1f}" + (f" ({pv:+.0f}% vs market)" if pv is not None else "") + (f", P/BV {rr['pbv']:.2f}" if rr.get("pbv") else ""),
+        add("Valuation", f"P/E {rr['pe']:.4f}" + (f" ({pv:+.0f}% vs market)" if pv is not None else "") + (f", P/BV {rr['pbv']:.4f}" if rr.get("pbv") else ""),
             d, "cheap against the market" if d > 0 else "expensive against the market" if d < 0 else "")
+    # the earnings signal (EPS card on the Fundamentals tab): shown here for confluence, never counted
+    try:
+        from .analysis import earnings
+        from .db import SessionLocal
+        with SessionLocal() as s:
+            e = earnings.compact(s, c["symbol"])
+        if e and e.get("grade"):
+            d = 1 if e["grade"] in ("STRONG BEAT", "TURNAROUND", "BEAT") else -1 if e["grade"] in ("MISS", "LOSS") else 0
+            add("Earnings signal", f"{e['label']}: {e['signal']}", d, "EPS card (Fundamentals tab); shown, not counted", 0)
+    except Exception:                                    # the scorecard never fails because of the card
+        pass
     # results timing
     due = c.get("results_due")
     if due:
@@ -244,7 +255,7 @@ def scorecard(c: dict[str, Any], rec: dict[str, Any], fundamentals: dict[str, An
 
     total = sum(r["direction"] * r["weight"] for r in rows)
     overall = "Cautious" if flags or total <= -2 else "Supportive" if total >= 2 else "Neutral"
-    reasons = [r for r in sorted(rows, key=lambda r: -abs(r["direction"] * r["weight"])) if r["direction"]][:3]
+    reasons = [r for r in sorted(rows, key=lambda r: -abs(r["direction"] * r["weight"])) if r["direction"] and r["weight"]][:3]
     return {"overall": overall, "total": total, "rows": rows,
             "reasons": [f"{r['signal']}: {r['reading']}" for r in reasons],
             "note": "Evidence beside the engines, not part of their scores. Supportive ≥ +2, Cautious ≤ −2 or any hard red flag."}

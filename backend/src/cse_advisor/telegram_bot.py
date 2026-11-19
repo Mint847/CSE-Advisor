@@ -43,10 +43,24 @@ def enabled() -> bool:
     return bool(settings()["telegram"]["enabled"] and _token() and _chat())
 
 
-def _api(method: str, data: dict | None = None, files: dict | None = None, timeout: float = 30) -> Any:
-    r = httpx.post(f"https://api.telegram.org/bot{_token()}/{method}", data=data, files=files, timeout=timeout)
-    r.raise_for_status()
-    return r.json()
+def _api(method: str, data: dict | None = None, files: dict | None = None, timeout: float = 30, tries: int = 4) -> Any:
+    """One Bot API call. A connection that is cut before it is made (seen on this PC's network, about one try in three:
+    "connection forcibly closed" during the TLS handshake) is tried again after a pause: nothing was sent, so a retry
+    can't send an alert twice. Other errors (a bad token, a 4xx) are raised at once."""
+    for attempt in range(tries):
+        try:
+            if files:                                     # a photo's bytes are read once per attempt
+                for f in files.values():
+                    seek = getattr(f[1] if isinstance(f, tuple) else f, "seek", None)
+                    if seek:
+                        seek(0)
+            r = httpx.post(f"https://api.telegram.org/bot{_token()}/{method}", data=data, files=files, timeout=timeout)
+            r.raise_for_status()
+            return r.json()
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if attempt == tries - 1:
+                raise
+            time.sleep(1.5 * (attempt + 1))
 
 
 def send_text(text: str, chat: str | None = None) -> None:

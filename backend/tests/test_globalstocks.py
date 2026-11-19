@@ -30,6 +30,11 @@ def S(monkeypatch):
     monkeypatch.setattr(gx, "_ia", {})
     monkeypatch.setattr(gx, "_get", lambda url: (_ for _ in ()).throw(AssertionError("network in a test: " + url)))
     monkeypatch.setattr(gx.httpx, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network in a test")))
+    monkeypatch.setattr(gx, "LATER", [])                              # the one-off additions (ANT) are tested in test_world
+    from cse_advisor import world_alerts, world_earnings
+    monkeypatch.setattr(world_earnings, "poll", lambda **k: {})
+    monkeypatch.setattr(world_earnings, "compact", lambda s, sym: None)
+    monkeypatch.setattr(world_alerts, "emit_many", lambda items, head=None: {"events": len(items), "telegram": 0})
     return Sess
 
 
@@ -56,16 +61,17 @@ def add_stock(S, symbol=NVDA, **kw):
 
 
 # ---------------------------------------------------------------- the list
-def test_presets_are_added_once_and_a_deleted_one_stays_deleted(S):
+def test_presets_are_added_once_and_a_deleted_one_stays_deleted(S, monkeypatch):
+    monkeypatch.setattr(gx, "LATER", [("glb_added_ant", {"symbol": "NASDAQ:ANT", "name": "Anthropic", "group": gx.NEW_LISTINGS, "aliases": ["Anthropic"]})])
     with S.begin() as s:
-        assert gx.seed(s) == len(gx.PRESETS)
+        assert gx.seed(s) == len(gx.PRESETS) + len(gx.LATER)      # the presets, then ANT ("New listings")
     with S.begin() as s:
         gx.remove(s, NVDA)
     with S.begin() as s:
         assert gx.seed(s) == 0
         syms = [g.symbol for g in gx.stocks(s)]
     assert NVDA not in syms and "KRX:000660" in syms and "NASDAQ:MU" in syms
-    groups = [g for g in dict.fromkeys(p["group"] for p in gx.PRESETS)]
+    groups = [g for g in dict.fromkeys(p["group"] for _, p in gx.LATER)] + [g for g in dict.fromkeys(p["group"] for p in gx.PRESETS)]
     assert groups == gx.GROUP_ORDER
 
 
