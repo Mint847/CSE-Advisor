@@ -8,6 +8,7 @@ import { AlertDialog } from '../components/AlertForm'
 import WorldNews, { WorldStats } from '../components/WorldNews'
 import WorldEarnings from '../components/WorldEarnings'
 import WorldFilings from '../components/WorldFilings'
+import { MarketChip } from '../components/MarketClock'
 import { StockStats } from '../components/KeyStats'
 import CorporatePanel from '../components/CorporatePanel'
 import NotesPanel from '../components/NotesPanel'
@@ -287,6 +288,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
           {world && <Link to="/global" className="text-[11px] text-muted hover:text-amber">GLB ›</Link>}
           <h1 className="text-[15px] font-semibold tracking-wide text-amber">{title}</h1>
           {world && <span className="chip bg-panel-3 text-muted">{symbol.split(':')[0]}{wq?.currency ? ` · ${wq.currency}` : ''}</span>}
+          {world && <MarketChip exchange={symbol.split(':')[0]} />}
           <span className="truncate text-[12px] text-muted">{daily?.name}</span>
           {daily?.sector && <span className="chip bg-panel-3 text-muted" title={`${daily.sector.name} sector index, ${daily.sector.date ?? ''}`}>
             {daily.sector.code}{daily.sector.change_pct != null && <b className={`ml-1 ${daily.sector.change_pct >= 0 ? 'text-bull' : 'text-bear'}`}>{daily.sector.change_pct >= 0 ? '+' : ''}{daily.sector.change_pct.toFixed(2)}%</b>}

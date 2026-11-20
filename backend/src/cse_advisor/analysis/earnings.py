@@ -25,6 +25,7 @@ from .eps_reader import q_back
 
 MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 MARKET_CLOSE = dtime(14, 30)
+CSE_CURRENCY = "LKR"      # every CSE company's figures (TradingView lists all 295 in LKR; statements are read as Rs/LKR)
 GRADES = ("STRONG BEAT", "TURNAROUND", "BEAT", "IN LINE", "MISS", "LOSS")
 _lock = threading.Lock()
 _peers: dict[str, Any] = {"at": 0.0, "key": None, "data": None}
@@ -316,7 +317,7 @@ def snapshot(s: Session, symbol: str, price: float | None = None, extra_pes: lis
                 "check": r.check, "released_at": r.released_at.isoformat(sep=" ", timespec="minutes") if r.released_at else None,
                 "url": report_url(rep) if rep else (r.detail or {}).get("url"), "net_income": r.net_income, "revenue": r.revenue,
                 "yoy": growth(r.eps, usable.get(q_back(r.period_end, 4)))}
-    out = {**base, "available": True, "fy_end_month": fy_m, "fy_assumed": not fy_found, "price": px,
+    out = {**base, "available": True, "currency": CSE_CURRENCY, "fy_end_month": fy_m, "fy_assumed": not fy_found, "price": px,
            "latest": qrow(latest_row), "quarters": [qrow(r) for r in rows[-12:]], "card": c}
     if c.get("complete"):
         out["card_quarters"] = [qrow(next(r for r in rows if r.period_end == date.fromisoformat(p))) for p in c["periods"]]
@@ -433,7 +434,7 @@ def compact(s: Session, symbol: str) -> dict[str, Any] | None:
     if not o.get("available"):
         return None
     c, sig = o["card"], o["signal"]
-    return {"period": o["latest"]["period"], "label": o["latest"]["label"], "eps": o["latest"]["eps"], "ttm": c.get("ttm"), "fwd_ttm": c.get("fwd_ttm"),
+    return {"currency": CSE_CURRENCY, "period": o["latest"]["period"], "label": o["latest"]["label"], "eps": o["latest"]["eps"], "ttm": c.get("ttm"), "fwd_ttm": c.get("fwd_ttm"),
             "pe": c.get("pe"), "fwd_pe": c.get("fwd_pe"), "yoy_q": c.get("yoy_q"), "qoq": c.get("qoq"), "yoy_ttm": c.get("yoy_ttm"),
             "grade": sig.get("grade"), "valuation": sig.get("valuation"), "reaction": sig.get("reaction"), "signal": sig.get("label"),
             "rank": sig.get("rank"), "released_at": o["latest"]["released_at"], "status": o["latest"]["status"],

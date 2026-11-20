@@ -6,7 +6,7 @@ import { api, type WorldEarnings as WE, type WorldQuarter } from '../api'
 import { Explain } from './QuantFigures'
 import { pctf } from './QuantCharts'
 import { EpsBars, SignalChips, f2, f4, growthText } from './EarningsCard'
-import { ErrorBox, Section, Spinner } from './ui'
+import { Ccy, ErrorBox, Section, Spinner } from './ui'
 import { big } from '../pages/Global'
 
 const tone = (g: number | null | undefined) => g == null ? 'text-fg' : g > 0 ? 'text-bull' : g < 0 ? 'text-bear' : 'text-fg'
@@ -36,8 +36,8 @@ function QuarterTable({ qs, ccy }: { qs: WorldQuarter[]; ccy: string | null | un
     <div className="scroll-thin overflow-x-auto">
       <table className="bb-table num w-full text-[12px]" aria-label="Quarters against the estimates">
         <thead><tr>
-          <th className="text-left">Quarter</th><th className="text-right"><Explain k="eps_q">EPS</Explain> <span className="font-normal text-muted">{ccy}</span></th><th className="text-right">vs year ago</th>
-          <th className="text-right">Reported vs estimate</th><th className="text-right">EPS surprise</th><th className="text-right">Revenue</th><th className="text-right">Revenue surprise</th><th className="text-left">Reported</th>
+          <th className="text-left">Quarter<Ccy c={ccy} what="EPS and revenue" /></th><th className="text-right"><Explain k="eps_q">EPS</Explain></th><th className="text-right">vs year ago</th>
+          <th className="text-right">Reported vs estimate<Ccy c={qs.find(q => q.est_currency)?.est_currency ?? 'USD'} what="The reported figure and the estimate" /></th><th className="text-right">EPS surprise</th><th className="text-right">Revenue</th><th className="text-right">Revenue surprise</th><th className="text-left">Reported</th>
         </tr></thead>
         <tbody>{rows.map(q => (
           <tr key={q.period}>
@@ -84,11 +84,11 @@ export default function WorldEarnings({ symbol }: { symbol: string }) {
           {lat.eps_estimate != null && (
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="border border-line px-2.5 py-2">
-                <div className="label">EPS vs the analysts' estimate</div>
+                <div className="label">EPS vs the analysts' estimate<Ccy c={lat.est_currency ?? 'USD'} what="EPS and its estimate" /></div>
                 <div className="mt-0.5 text-[15px] num"><b className="text-fg">{f4(lat.eps_actual)}</b> <span className="text-muted">vs {f4(lat.eps_estimate)}</span> <Surprise v={lat.eps_surprise} /></div>
               </div>
               <div className="border border-line px-2.5 py-2">
-                <div className="label">Revenue vs the estimate</div>
+                <div className="label">Revenue vs the estimate<Ccy c={lat.est_currency ?? 'USD'} what="Revenue and its estimate" /></div>
                 <div className="mt-0.5 text-[15px] num">{lat.revenue_actual != null ? <><b className="text-fg">{big(lat.revenue_actual)}</b> <span className="text-muted">vs {big(lat.revenue_estimate)}</span> <Surprise v={lat.rev_surprise} /></> : <span className="text-muted">–</span>}</div>
               </div>
             </div>
@@ -107,7 +107,7 @@ export default function WorldEarnings({ symbol }: { symbol: string }) {
       </Section>
 
       <div className="grid gap-2 lg:grid-cols-2 [&>*]:min-w-0">
-        <Section title="TTM, forward TTM and P/E">
+        <Section title={<>TTM, forward TTM and P/E<Ccy c={ccy} what="EPS and the price" /></>}>
           {c.complete ? (
             <div className="space-y-2">
               <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]">
@@ -125,7 +125,7 @@ export default function WorldEarnings({ symbol }: { symbol: string }) {
             </div>
           ) : <p className="text-[12px] text-muted">The card needs four quarters in a row: {c.reason}.</p>}
         </Section>
-        <Section title="Values at several P/Es">
+        <Section title={<>Values at several P/Es<Ccy c={d.trade_currency ?? ccy} what="Values (share prices)" /></>}>
           {d.grid!.length > 0 ? (
             <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]" aria-label="Values at several P/E ratios">
               <thead><tr><th><Explain k="value_at_pe">Value at a P/E</Explain></th><th className="text-right">P/E</th><th className="text-right">Value</th><th className="text-right">Increase</th></tr></thead>
@@ -144,16 +144,16 @@ export default function WorldEarnings({ symbol }: { symbol: string }) {
         </Section>
       </div>
 
-      <Section title="Ratios (TradingView)">
+      <Section title={<>Ratios (TradingView)<Ccy c={d.figures_currency ?? ccy} what="Market cap, revenue and net income" /></>}>
         <div className="flex flex-wrap gap-1.5 text-[12px]">
-          {([['P/E (TTM)', f2(r.pe)], ['Forward P/E (next year, analysts)', f2(r.fwd_pe)], ['Price / sales', f2(r.ps)], ['Net margin', r.net_margin != null ? `${r.net_margin.toFixed(1)}%` : '–'],
-             ['Return on equity', r.roe != null ? `${r.roe.toFixed(1)}%` : '–'], ['Debt / equity', f2(r.debt_to_equity)], ['Market cap', big(r.market_cap)],
+          {([['P/E (TTM)', f4(r.pe)], ['Forward P/E (next year, analysts)', f4(r.fwd_pe)], ['Price / sales', f4(r.ps)], ['Net margin', r.net_margin != null ? `${r.net_margin.toFixed(1)}%` : '–'],
+             ['Return on equity', r.roe != null ? `${r.roe.toFixed(1)}%` : '–'], ['Debt / equity', f4(r.debt_to_equity)], ['Market cap', big(r.market_cap)],
              ['Revenue (TTM)', big(r.revenue_ttm)], ['Net income (TTM)', big(r.net_income_ttm)], ['Dividend yield', r.dividend_yield != null ? `${r.dividend_yield.toFixed(2)}%` : '–']] as [string, string][])
             .map(([k, v]) => <span key={k} className="chip bg-panel-3 !h-auto !normal-case !font-normal">{k}&nbsp;<b className="text-fg num">{v}</b></span>)}
         </div>
       </Section>
 
-      <div className="card max-w-[760px] p-2"><EpsBars quarters={d.quarters!} /></div>
+      <div className="card max-w-[760px] p-2"><EpsBars quarters={d.quarters!} currency={ccy} /></div>
       {(d.notes?.length ?? 0) > 0 && <ul className="space-y-0.5 text-[11px] text-warn">{d.notes!.map(n => <li key={n}>• {n}</li>)}</ul>}
       <p className="text-[11px] text-muted">Quarterly EPS, revenue and profit from TradingView ({ccy}); the reported-vs-estimate pair is the data provider's (often adjusted EPS, which can differ from the diluted figure in the first column){d.sec ? '; "SEC ✓" = the same EPS is in the company’s 10-Q / 10-K' : ''}. Grade: the EPS surprise first (more than +1% = BEAT, +5% with revenue at or above its estimate and EPS up on a year ago = STRONG BEAT, below −1% = MISS). A what-if and a record, not advice; nothing here was tested for an edge.</p>
     </div>

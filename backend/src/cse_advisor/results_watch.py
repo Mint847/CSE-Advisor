@@ -143,7 +143,7 @@ def describe(r: dict[str, Any], snap: dict[str, Any] | None, now: datetime) -> d
         return {"symbol": sym, "rank": -1, "telegram": tg, "inbox": f"{label or ''} results out{late_txt}: figures need a check ({why}).",
                 "grade": None, "late": late, "data": data}
     rows = [f"{GRADE_ICON.get(sig.get('grade') or '', '📊')} {head}",
-            f"EPS {_f4(lat.get('eps'))} (YoY {_pct(c.get('yoy_q'))}, QoQ {_pct(c.get('qoq'))})"]
+            f"EPS (LKR) {_f4(lat.get('eps'))} (YoY {_pct(c.get('yoy_q'))}, QoQ {_pct(c.get('qoq'))})"]
     if c.get("complete"):
         rows.append(f"TTM {_f4(c['ttm'])} → fwd {_f4(c['fwd_ttm'])} · CMP {_f2((snap.get('price') or {}).get('price'))} · P/E {_f4(c.get('pe'))}"
                     + (f" (fwd {_f4(c.get('fwd_pe'))})" if c.get("fwd_pe") else ""))
@@ -161,7 +161,7 @@ def describe(r: dict[str, Any], snap: dict[str, Any] | None, now: datetime) -> d
     if late:
         rows.append(f"(caught up late: the app was not watching when it was posted)")
     rows.append(link)
-    inbox = (f"{label} results{late_txt}: EPS {_f2(lat.get('eps'))} (YoY {_pct(c.get('yoy_q'))}, QoQ {_pct(c.get('qoq'))})"
+    inbox = (f"{label} results{late_txt}: EPS (LKR) {_f4(lat.get('eps'))} (YoY {_pct(c.get('yoy_q'))}, QoQ {_pct(c.get('qoq'))})"
              + (f", P/E {_f4(c.get('pe'))}" if c.get("pe") else "") + (f" · {sig['label']}" if sig.get("label") else " · not graded"))
     data = {"label": label, "period": r.get("period"), "needs_check": False, "eps": lat.get("eps"), "yoy_q": c.get("yoy_q"),
             "qoq": c.get("qoq"), "pe": c.get("pe"), "grade": sig.get("grade"), "valuation": sig.get("valuation"),

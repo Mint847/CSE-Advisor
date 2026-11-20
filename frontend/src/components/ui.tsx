@@ -70,6 +70,12 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
   )
 }
 
+/** Which currency a chart's or table's amounts are in, said once beside its title (ratios and % have none). */
+export function Ccy({ c, what = 'Amounts' }: { c: string | null | undefined; what?: string }) {
+  if (!c) return null
+  return <span className="ml-1.5 whitespace-nowrap text-[10px] font-normal normal-case tracking-normal text-muted" title={`${what} in ${c}. Ratios (P/E, P/BV…) and percentages have no currency.`}>in {c}</span>
+}
+
 export function Section({ title, children, right, className = '' }: { title: ReactNode; children: ReactNode; right?: ReactNode; className?: string }) {
   return (
     <section className={`card ${className}`}>

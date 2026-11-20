@@ -20,7 +20,7 @@ DEAL = {"dType": "DealingsByDirectors", "dircetorsName": "Mr.D A De Vas Gunaseka
 def test_typed_records():
     d = parse_typed(DIV)
     assert d["kind"] == "cash_dividend" and d["dps"] == 10.3 and d["xd"] == "2026-03-31" and d["payment"] == "2026-04-23"
-    assert "Rs 10.3 per share" in event_text(d)
+    assert "LKR 10.3 per share" in event_text(d)
     x = parse_typed(DEAL)
     assert x["kind"] == "dealing" and x["net_value"] == 1_610_000 and x["trades"][0]["side"] == "buy"
     assert event_text(x).startswith("Acquisition by Mr.D A De Vas Gunasekara")

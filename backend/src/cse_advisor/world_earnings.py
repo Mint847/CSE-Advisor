@@ -73,7 +73,8 @@ def surprise(actual: float | None, estimate: float | None) -> float | None:
 
 def est_currency(row: dict[str, Any]) -> str | None:
     """TradingView gives a non-US stock's reported-vs-estimate pair in US dollars, its per-share history in the listing's
-    own currency (its fundamental_currency_code is not reliable: SK Hynix says USD for a history in won)."""
+    own currency. (fundamental_currency_code is the currency of TradingView's single figures, not of the history: SK Hynix
+    says USD, and its market cap and estimates are in USD while its quarterly history is in won.)"""
     home = row.get("currency")
     hist = row.get("earnings_per_share_diluted_fq_h") or []
     act = row.get("earnings_per_share_fq")
@@ -396,7 +397,7 @@ def snapshot(s: Session, symbol: str, price: float | None = None, extra_pes: lis
     target = tv.get("price_target_average")
     notes = []
     if mismatch:
-        notes.append(f"The quarterly EPS and the price look to be on different bases (an ADR, or another currency): the card's P/E and values are left out; TradingView's own P/E ({tv_pe:.2f}) is shown.")
+        notes.append(f"The quarterly EPS and the price look to be on different bases (an ADR, or another currency): the card's P/E and values are left out; TradingView's own P/E ({tv_pe:.4f}) is shown.")
     if latest.est_currency and latest.est_currency != home_ccy:
         notes.append(f"The estimate and the reported figure it is compared with are in {latest.est_currency}, as TradingView gives them; the quarters are in {home_ccy}.")
     return {"available": True, "symbol": symbol, "name": gs.name if gs else symbol, "currency": home_ccy, "trade_currency": trade_ccy,
@@ -413,6 +414,9 @@ def snapshot(s: Session, symbol: str, price: float | None = None, extra_pes: lis
             # is worked out only for a stock priced in dollars
             "analysts": {"rating": _rec(tv.get("recommendation_mark")), "mark": tv.get("recommendation_mark"), "target": target, "target_currency": "USD",
                          "upside": (target / price - 1) if target and price and not mismatch and trade_ccy == "USD" else None},
+            # the listing currency for the quarterly history, TTM, P/E values and price; TradingView's single figures
+            # (market cap, TTM revenue / profit, estimates, target) are in its fundamental currency: USD for Korean stocks
+            "figures_currency": tv.get("fundamental_currency_code") or home_ccy,
             "notes": notes, "sec": bool(latest.sec_eps is not None or any(q["sec_eps"] is not None for q in quarters)),
             "updated_at": gf.updated_at.isoformat(timespec="seconds") + "Z" if gf and gf.updated_at else None}
 
@@ -430,7 +434,8 @@ def compact(s: Session, symbol: str) -> dict[str, Any] | None:
     rs = surprise(last.revenue_actual, last.revenue_estimate) if last else None
     yoy = E.growth(last.eps, ya.eps if ya else None) if last else None
     nr = next_report(symbol, gf)
-    return {"next": nr["date"] if nr else None, "next_time": nr["time"] if nr else None, "next_colombo": nr["colombo"] if nr else None,
+    return {"currency": tv.get("currency"), "figures_currency": tv.get("fundamental_currency_code") or tv.get("currency"),
+            "next": nr["date"] if nr else None, "next_time": nr["time"] if nr else None, "next_colombo": nr["colombo"] if nr else None,
             "days": nr["days"] if nr else None, "pe": tv.get("price_earnings_ttm"), "fwd_pe": tv.get("non_gaap_price_to_earnings_per_share_forecast_next_fy"),
             "surprise": es, "rev_surprise": rs, "grade": surprise_grade(es, rs, yoy), "period": _label(last.period_end) if last else None,
             "reported": str(last.reported_at.date()) if last and last.reported_at else None}
@@ -561,24 +566,24 @@ def describe(snap: dict[str, Any]) -> dict[str, Any]:
     cur = lat.get("est_currency") or snap.get("currency") or ""
     parts = [f"{lat['label']} results"]
     if lat.get("eps_actual") is not None and lat.get("eps_estimate") is not None:
-        parts.append(f"EPS {lat['eps_actual']:,.4f} vs {lat['eps_estimate']:,.4f} est ({lat['eps_surprise']:+.1f}%)")
+        parts.append(f"EPS ({cur or 'USD'}) {lat['eps_actual']:,.4f} vs {lat['eps_estimate']:,.4f} est ({lat['eps_surprise']:+.1f}%)")
     else:
-        parts.append(f"EPS {lat['eps']:,.4f} (YoY {E.pct_text(lat.get('yoy'))})")
+        parts.append(f"EPS ({snap.get('currency') or '?'}) {lat['eps']:,.4f} (YoY {E.pct_text(lat.get('yoy'))})")
     if lat.get("revenue_actual") is not None and lat.get("revenue_estimate") is not None:
-        parts.append(f"revenue {_money(lat['revenue_actual'])} vs {_money(lat['revenue_estimate'])} est ({lat['rev_surprise']:+.1f}%)")
+        parts.append(f"revenue ({cur or 'USD'}) {_money(lat['revenue_actual'])} vs {_money(lat['revenue_estimate'])} est ({lat['rev_surprise']:+.1f}%)")
     elif lat.get("revenue") is not None:
-        parts.append(f"revenue {_money(lat['revenue'])}")
-    inbox = ": ".join([parts[0], ", ".join(parts[1:])]) + (f" {cur}" if cur and cur != "USD" else "") + (f" · {sig['label']}" if sig.get("label") else "")
+        parts.append(f"revenue ({snap.get('currency') or '?'}) {_money(lat['revenue'])}")
+    inbox = ": ".join([parts[0], ", ".join(parts[1:])]) + (f" · {sig['label']}" if sig.get("label") else "")
     rows = [f"{'🟢' if sig.get('grade') in ('STRONG BEAT', 'BEAT', 'TURNAROUND') else '🔴' if sig.get('grade') in ('MISS', 'LOSS') else '🌍'} "
             f"<b>{t}</b> {snap['name']} · {lat['label']} results" + (f" · {lat['reported_colombo']} Colombo" if lat.get("reported_colombo") else "")]
     rows += [", ".join(parts[1:])]
     if c.get("complete"):
-        rows.append(f"TTM EPS {c['ttm']:,.4f} → fwd {c['fwd_ttm']:,.4f}" + (f" · P/E {c['pe']:,.2f}" if c.get("pe") else ""))
+        rows.append(f"TTM EPS ({snap.get('currency') or '?'}) {c['ttm']:,.4f} → fwd {c['fwd_ttm']:,.4f}" + (f" · P/E {c['pe']:,.4f}" if c.get("pe") else ""))
     nx = snap.get("next")
     if sig.get("label"):
         rows.append(f"<b>{sig['label']}</b>")
     if nx and nx.get("eps_est") is not None:
-        rows.append(f"Next quarter's EPS estimate {nx['eps_est']:,.4f}")
+        rows.append(f"Next quarter's EPS estimate ({nx.get('est_currency') or 'USD'}) {nx['eps_est']:,.4f}")
     data = {"label": lat["label"], "period": lat["period"], "eps": lat["eps"], "eps_actual": lat.get("eps_actual"), "eps_estimate": lat.get("eps_estimate"),
             "surprise": lat.get("eps_surprise"), "rev_surprise": lat.get("rev_surprise"), "grade": sig.get("grade"), "rank": sig.get("rank"),
             "signal": sig.get("label"), "world": True}

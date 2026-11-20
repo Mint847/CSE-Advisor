@@ -204,7 +204,7 @@ def phases(actions: list[dict[str, Any]], asof: date, close: float) -> dict[str,
             if rn and ro and s:
                 t = terp(close, rn, ro, s)
                 res["terp_today"] = round(t, 3)
-                txt += (f": {rn:g} new for every {ro:g} at Rs {s:g}. Theoretical ex-rights price at today's close = "
+                txt += (f": {rn:g} new for every {ro:g} at LKR {s:g}. Theoretical ex-rights price at today's close = "
                         f"({close:.2f} + {rn / ro:g} × {s:g}) / {1 + rn / ro:g} = {t:.2f}. Expect the price to open near it")
             res["notes"].append(txt + ".")
             res["score_adjustment"] -= 5
@@ -220,6 +220,6 @@ def phases(actions: list[dict[str, Any]], asof: date, close: float) -> dict[str,
             if ex <= asof and (asof - ex).days <= 180 and rn and ro and s:
                 res["pre_rights_equivalent"] = round(pre_rights_equivalent(close, rn, ro, s), 2)
                 res["notes"].append(
-                    f"In pre-rights terms today's {close:.2f} equals Rs {res['pre_rights_equivalent']:.2f} per original share "
+                    f"In pre-rights terms today's {close:.2f} equals LKR {res['pre_rights_equivalent']:.2f} per original share "
                     f"((1 + {rn / ro:g}) × {close:.2f} − {rn / ro:g} × {s:g}) for holders who subscribed.")
     return res

@@ -84,7 +84,7 @@ export function WorldStats({ q }: { q: GlobalQuote }) {
       <Cell label="From 52-wk high">{q.close && q.hi_52w ? <span className={gtone(q.close / q.hi_52w - 1 + 0.05)}>{gpct((q.close / q.hi_52w - 1) * 100)}</span> : '–'}</Cell>
       <Cell label="1W · 1M · 3M"><span className={gtone(q.perf_w)}>{gpct(q.perf_w)}</span> · <span className={gtone(q.perf_1m)}>{gpct(q.perf_1m)}</span> · <span className={gtone(q.perf_3m)}>{gpct(q.perf_3m)}</span></Cell>
       <Cell label="YTD · 1 year"><span className={gtone(q.perf_ytd)}>{gpct(q.perf_ytd)}</span> · <span className={gtone(q.perf_1y)}>{gpct(q.perf_1y)}</span></Cell>
-      <Cell label="Market cap">{q.market_cap == null ? '–' : `${big(q.market_cap)} ${q.currency ?? ''}`}</Cell>
+      <Cell label="Market cap">{q.market_cap == null ? '–' : `${big(q.market_cap)} ${q.figures_currency ?? q.currency ?? ''}`}</Cell>
       <Cell label="P/E (12m)">{q.pe == null ? '–' : q.pe.toFixed(4)}</Cell>
       <Cell label="Dividend yield">{q.div_yield == null ? '–' : `${q.div_yield.toFixed(2)}%`}</Cell>
       <Cell label="Volume · 30d avg">{big(q.volume)} · {big(q.avg_volume_30d)}</Cell>

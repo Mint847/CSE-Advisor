@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, fmt, fmtBig, type FundRow, type Fundamentals } from '../api'
 import EarningsCard from './EarningsCard'
-import { ErrorBox, ScoreBar, Section, Spinner, Stat } from './ui'
+import { Ccy, ErrorBox, ScoreBar, Section, Spinner, Stat } from './ui'
 
 const FIELDS: [keyof FundRow, string][] = [
   ['revenue', 'Revenue'], ['gross_profit', 'Gross profit'], ['operating_profit', 'Operating profit (EBIT)'],
@@ -98,7 +98,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
       </Section>
 
       {f.has_data && (
-        <Section title="Key ratios">
+        <Section title={<>Key ratios<Ccy c={f.currency ?? 'LKR'} what="EPS, NAV and the value range" /></>}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="P/E" value={fmt(r.pe, 4)} sub={epsSub} />
             <Stat label="P/BV" value={fmt(r.pbv, 4)} sub={navSub} />
@@ -130,7 +130,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
       )}
 
       {chartData.length >= 2 && (
-        <Section title="Quarterly revenue & net profit (LKR)">
+        <Section title={<>Quarterly revenue &amp; net profit<Ccy c={f.currency ?? 'LKR'} /></>}>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} barGap={2} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
@@ -158,7 +158,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
           <div className="mb-3">
             <div className="scroll-thin overflow-x-auto">
               <table className="bb-table w-full" aria-label="Quarterly figures">
-                <thead><tr><th className="text-left">Quarter</th><th>Revenue</th><th>Net profit (to shareholders)</th><th>EPS</th><th>NAV / share</th><th className="text-left">Source</th></tr></thead>
+                <thead><tr><th className="text-left">Quarter<Ccy c={f.currency ?? 'LKR'} /></th><th>Revenue</th><th>Net profit (to shareholders)</th><th>EPS</th><th>NAV / share</th><th className="text-left">Source</th></tr></thead>
                 <tbody>
                   {checked.map(q => (
                     <tr key={q.period_end}>
@@ -209,7 +209,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
         {!oldOpen ? null : oldRows === 0 ? (checked.length ? null : <p className="text-sm text-muted">No figures yet.</p>) : (
           <div className="scroll-thin overflow-x-auto">
             <table className="bb-table w-full">
-              <thead><tr><th className="text-left">Period</th><th>Revenue</th><th>Net profit</th><th>Equity</th><th>EPS</th><th className="text-left">Source</th><th /></tr></thead>
+              <thead><tr><th className="text-left">Period<Ccy c={f.currency ?? 'LKR'} /></th><th>Revenue</th><th>Net profit</th><th>Equity</th><th>EPS</th><th className="text-left">Source</th><th /></tr></thead>
               <tbody>
                 {[...f.periods, ...(f.review ?? [])].sort((x, y) => y.period_end.localeCompare(x.period_end)).map(p => {
                   const d = p.detail
@@ -243,7 +243,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
             </table>
           </div>
         )}
-        {oldOpen && oldRows > 0 && <p className="mt-1 text-[11px] text-muted">Read by rules from the PDFs: the Group, current-quarter column; amounts in LKR. A row is used when EPS × shares matches its profit, NAV × shares matches equity, or a newer report's comparative column shows the same profit.</p>}
+        {oldOpen && oldRows > 0 && <p className="mt-1 text-[11px] text-muted">Read by rules from the PDFs: the Group, current-quarter column. A row is used when EPS × shares matches its profit, NAV × shares matches equity, or a newer report's comparative column shows the same profit.</p>}
       </Section>
 
       <Section title="Financial reports (CSE)" className="lg:col-span-2">

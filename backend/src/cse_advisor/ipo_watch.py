@@ -115,8 +115,9 @@ def apply_calendar(s: Session, rows: list[dict[str, Any]], watched: list[str], t
         ev.watched = ev.watched or is_watched(name, watched)
         ev.symbol = (r.get("symbol") or ev.symbol or None)
         ev.exchange = (r.get("exchange") or ev.exchange or None)
-        try:
-            ev.ipo_date = date.fromisoformat(str(r.get("date"))[:10]) if r.get("date") else ev.ipo_date
+        try:                                            # once it trades, the first-trade date is known: the calendar never moves it
+            if ev.status != "trading" and r.get("date"):
+                ev.ipo_date = date.fromisoformat(str(r.get("date"))[:10])
         except ValueError:
             pass
         lo, hi = parse_price(r.get("price"))

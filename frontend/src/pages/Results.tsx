@@ -6,7 +6,7 @@ import { api, ticker, type ResultDue, type StatementRow } from '../api'
 import { SignalChips } from '../components/EarningsCard'
 import ExportCsv from '../components/ExportCsv'
 import { growthCell } from '../components/FundCells'
-import { ErrorBox, Spinner } from '../components/ui'
+import { Ccy, ErrorBox, Spinner } from '../components/ui'
 import type { CsvColumn } from '../export/csv'
 
 type Key = 'time' | 'ticker' | 'eps' | 'yoy' | 'qoq' | 'pe' | 'fpe' | 'since' | 'rank'
@@ -17,8 +17,8 @@ const tone = (v: number | null | undefined) => v == null ? '' : v > 0 ? 'text-bu
 
 const CSV: CsvColumn<StatementRow>[] = [
   { header: 'Posted', get: r => r.released_at }, { header: 'Ticker', get: r => ticker(r.symbol) }, { header: 'Name', get: r => r.name }, { header: 'Sector', get: r => r.sector },
-  { header: 'Quarter', get: r => r.label }, { header: 'EPS', get: r => r.eps }, { header: 'EPS vs year ago %', get: r => (r.yoy_q == null ? null : r.yoy_q * 100) },
-  { header: 'EPS vs last quarter %', get: r => (r.qoq == null ? null : r.qoq * 100) }, { header: 'TTM EPS', get: r => r.ttm }, { header: 'Forward TTM EPS', get: r => r.fwd_ttm },
+  { header: 'Quarter', get: r => r.label }, { header: 'EPS (LKR)', get: r => r.eps }, { header: 'EPS vs year ago %', get: r => (r.yoy_q == null ? null : r.yoy_q * 100) },
+  { header: 'EPS vs last quarter %', get: r => (r.qoq == null ? null : r.qoq * 100) }, { header: 'TTM EPS (LKR)', get: r => r.ttm }, { header: 'Forward TTM EPS (LKR)', get: r => r.fwd_ttm },
   { header: 'P/E', get: r => r.pe }, { header: 'Forward P/E', get: r => r.fwd_pe }, { header: 'Grade', get: r => r.grade }, { header: 'Valuation', get: r => r.valuation },
   { header: 'Reaction', get: r => r.reaction }, { header: 'Price since %', get: r => (r.change_since == null ? null : r.change_since * 100) },
   { header: 'Figure', get: r => r.status ?? r.note }, { header: 'Statement', get: r => r.url },
@@ -27,7 +27,7 @@ const CSV: CsvColumn<StatementRow>[] = [
 export default function Results() {
   const nav = useNavigate()
   const [days, setDays] = useState(14)
-  const [data, setData] = useState<{ rows: StatementRow[]; due: ResultDue[] } | null>(null)
+  const [data, setData] = useState<{ currency?: string; rows: StatementRow[]; due: ResultDue[] } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [mineOnly, setMineOnly] = useState(false)
   const [grade, setGrade] = useState<string>('any')
@@ -101,7 +101,7 @@ export default function Results() {
       {data && (
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
           <section className="card" aria-label="Statements">
-            <div className="panel-title"><h2 className="flex-1">Statements <span className="font-normal normal-case text-muted">{rows.length} of {data.rows.length}</span></h2></div>
+            <div className="panel-title"><h2 className="flex-1">Statements <span className="font-normal normal-case text-muted">{rows.length} of {data.rows.length}</span><Ccy c={data.currency ?? 'LKR'} what="EPS" /></h2></div>
             <div className="scroll-thin overflow-x-auto">
               <table className="bb-table num w-full text-[12px]">
                 <thead><tr>

@@ -41,7 +41,8 @@ SEEDED_KEY = "global_stocks_seeded"
 SCAN_URL = "https://scanner.tradingview.com/global/scan"
 SCAN_COLS = ["description", "close", "change", "change_abs", "volume", "market_cap_basic", "currency", "sector", "industry",
              "price_52_week_high", "price_52_week_low", "Perf.W", "Perf.1M", "Perf.3M", "Perf.YTD", "Perf.Y", "price_earnings_ttm",
-             "dividend_yield_recent", "average_volume_30d_calc", "update_mode", "exchange", "high", "low", "open"]
+             "dividend_yield_recent", "average_volume_30d_calc", "update_mode", "exchange", "high", "low", "open",
+             "fundamental_currency_code"]   # the currency of market cap and the other single figures (USD for Korean stocks)
 # how a bare ticker typed by the user is looked up (US first, then the main Asian exchanges)
 TRY_EXCHANGES = ["NASDAQ", "NYSE", "AMEX", "KRX", "TSE", "TWSE", "HKEX", "NSE", "LSE", "XETR", "EURONEXT"]
 

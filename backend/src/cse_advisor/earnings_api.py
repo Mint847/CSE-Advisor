@@ -129,7 +129,7 @@ def results(days: int = Query(14, ge=1, le=120), u: User = Depends(current_user)
             due = results_watch.market_due(s, date.today())
             _res_cache["v"] = (key, time.time(), rows, due)
         mine = set(accounts.user_symbols(s, u.uid))
-    return _jsonable({"days": days, "rows": [{**r, "mine": r["symbol"] in mine} for r in rows],
+    return _jsonable({"days": days, "currency": "LKR", "rows": [{**r, "mine": r["symbol"] in mine} for r in rows],
                       "due": [{**d, "mine": d["symbol"] in mine} for d in due]})
 
 

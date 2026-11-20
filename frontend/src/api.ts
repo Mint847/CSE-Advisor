@@ -103,7 +103,7 @@ export interface ResultRow { period_end: string; revenue: number | null; net_pro
 export interface Reaction { session: string; r0: number; r5: number; x0?: number; x5?: number; complete: boolean }
 export interface CatalystsCompact { overall: Overall; total: number; reasons: string[]; risk_lines: string[]; next: CalendarRow[]; results_due: ResultsDue | null; latest_results: ResultRow | null }
 export interface Catalysts {
-  symbol: string; asof: string; close: number | null
+  currency?: string; symbol: string; asof: string; close: number | null
   scorecard: { overall: Overall; total: number; rows: ScoreRow[]; reasons: string[]; note: string }
   calendar: CalendarRow[]; results_due: ResultsDue | null; risk_lines: string[]; results: ResultRow[]
   dividends: { ttm_dps: number | null; ttm_yield_pct: number | null; history: { dps: number; xd: string | null; payment: string | null; fy: string | null; final: boolean }[]
@@ -194,7 +194,7 @@ export interface PlanSummary { ideal: number; stop: number; actionable: boolean;
 export interface Quote { symbol: string; time: string; last_trade: string; open: number; high: number; low: number; close: number; prev_close: number | null; change: number | null; change_pct: number | null; volume: number | null; turnover: number | null; trades: number | null }
 export interface FundRow { id?: number; period_end: string; period_type: 'Q' | 'FY'; source?: string; needs_review?: boolean; detail?: FundDetail | null; revenue?: number | null; gross_profit?: number | null; operating_profit?: number | null; net_profit?: number | null; eps?: number | null; total_assets?: number | null; total_liabilities?: number | null; total_equity?: number | null; current_assets?: number | null; current_liabilities?: number | null; total_debt?: number | null; finance_cost?: number | null; operating_cash_flow?: number | null; dividend_per_share?: number | null; shares_outstanding?: number | null; one_off_income?: number | null }
 export interface Fundamentals {
-  name: string; has_data: boolean; detail?: string; basis: string | null; score: number | null
+  currency?: string; name: string; has_data: boolean; detail?: string; basis: string | null; score: number | null
   market: { price: number; market_cap: number | null; shares: number | null; high_52w: number | null; low_52w: number | null; ytd_high: number | null; ytd_low: number | null; all_time_high: number | null; ytd_turnover: number | null; foreign_pct: number | null }
   ratios: Record<string, number | null>; components?: { name: string; score: number; reason: string }[]; flags: string[]
   periods: FundRow[]; valuation_band?: { low: number; mid: number; high: number; method: string }
@@ -267,6 +267,8 @@ export interface GlobalQuote {
   volume?: number | null; avg_volume_30d?: number | null; market_cap?: number | null; currency?: string | null; sector?: string | null; industry?: string | null
   hi_52w?: number | null; lo_52w?: number | null; perf_w?: number | null; perf_1m?: number | null; perf_3m?: number | null; perf_ytd?: number | null; perf_1y?: number | null
   pe?: number | null; div_yield?: number | null; delay_min?: number | null; name?: string | null; stored?: boolean
+  /** The currency of market cap and TradingView's other single figures (USD for Korean stocks, whose prices are in KRW). */
+  figures_currency?: string | null
 }
 export interface GlobalHeadline { title: string; link: string; outlet: string | null; published: string | null; tone: number | null; market: boolean }
 export interface GlobalRow {
@@ -278,7 +280,7 @@ export interface GlobalRow {
 }
 /** The GLB list's earnings columns (no network: from the stored TradingView figures). */
 export interface WorldEarnBrief {
-  next: string | null; next_time: 'amc' | 'bmo' | null; next_colombo: string | null; days: number | null; pe: number | null; fwd_pe: number | null
+  currency?: string | null; figures_currency?: string | null; next: string | null; next_time: 'amc' | 'bmo' | null; next_colombo: string | null; days: number | null; pe: number | null; fwd_pe: number | null
   surprise: number | null; rev_surprise: number | null; grade: string | null; period: string | null; reported: string | null
 }
 export interface GlobalList { rows: GlobalRow[]; groups: string[]; move_pct: number; run: { at: string; ok: boolean } | null; running: boolean; ipos?: IpoRow[] }
@@ -301,6 +303,12 @@ export interface WorldEarnings {
   ratios?: { pe: number | null; fwd_pe: number | null; ps: number | null; net_margin: number | null; roe: number | null; debt_to_equity: number | null; market_cap: number | null; dividend_yield: number | null; eps_ttm: number | null; revenue_ttm: number | null; net_income_ttm: number | null }
   analysts?: { rating: string | null; mark: number | null; target: number | null; target_currency?: string; upside: number | null }
   notes?: string[]; sec?: boolean; updated_at?: string | null
+  /** TradingView's single figures (market cap, TTM revenue / profit, estimates, target): USD for Korean stocks. */
+  figures_currency?: string | null
+}
+export interface WorldMarket {
+  market: string; label: string; status: 'open' | 'lunch' | 'pre' | 'post' | 'closed' | 'holiday'; open: boolean; local_time: string
+  next_change: string | null; next_what: 'opens' | 'closes' | 'reopens' | null; next_colombo: string | null; early_close: string | null; holidays_known: boolean
 }
 export interface WorldFiling { form: string; label: string; date: string; report_date: string | null; items: string[]; results: boolean; url: string; insider: boolean }
 export interface WorldFundRow { period_end: string; revenue?: number; net_income?: number; eps?: number; cfo?: number; cash?: number; debt?: number; equity?: number; assets?: number; _derived?: string[] }
@@ -430,7 +438,7 @@ export interface EarnCard {
   qoq: number | null; yoy_q: number | null; yoy_ttm: number | null; year_ago: number | null; previous: number; pe: number | null; fwd_pe: number | null
 }
 export interface Earnings {
-  symbol: string; name: string; sector: string | null; available: boolean; reason?: string
+  currency?: string; symbol: string; name: string; sector: string | null; available: boolean; reason?: string
   fy_end_month?: number; fy_assumed?: boolean; price?: { price: number; as_of: string; source: string } | null
   latest?: EarnQuarter; quarters?: EarnQuarter[]; card?: EarnCard; card_quarters?: EarnQuarter[]
   peers?: { sector: string | null; sector_median: number | null; sector_n: number; market_median: number | null; market_pe: number | null; ref_pe: number | null; ref_label: string }
@@ -445,7 +453,7 @@ export interface Earnings {
 }
 /** The few earnings figures tables show (All stocks, candidates, Results, EQS). */
 export interface EarnCompact {
-  period: string; label: string; eps: number; ttm: number | null; fwd_ttm: number | null; pe: number | null; fwd_pe: number | null
+  currency?: string; period: string; label: string; eps: number; ttm: number | null; fwd_ttm: number | null; pe: number | null; fwd_pe: number | null
   yoy_q: number | null; qoq: number | null; yoy_ttm: number | null; grade: string | null; valuation: string | null; reaction: string | null
   signal: string | null; rank: number | null; released_at: string | null; status: string; change_since: number | null
 }
@@ -575,7 +583,7 @@ export const api = {
   fundamentals: (s: string) => req<Fundamentals>(`/api/stocks/${s}/fundamentals`),
   earningsStudy: () => req<{ result: EarningsStudy | null; running: boolean; progress: string | null; error: string | null }>('/api/lab/earnings-study'),
   runEarningsStudy: () => req<{ started: boolean; message?: string }>('/api/lab/earnings-study/run', { method: 'POST' }),
-  results: (days = 14) => req<{ days: number; rows: StatementRow[]; due: ResultDue[] }>(`/api/results?days=${days}`),
+  results: (days = 14) => req<{ days: number; currency?: string; rows: StatementRow[]; due: ResultDue[] }>(`/api/results?days=${days}`),
   earnings: (s: string, pes: number[] = []) => req<Earnings>(`/api/stocks/${s}/earnings${pes.length ? '?' + pes.map(x => `pe=${x}`).join('&') : ''}`),
   setEarningsQuarter: (s: string, period_end: string, eps: number, note?: string) => req(`/api/stocks/${s}/earnings/quarter`, { method: 'PUT', body: JSON.stringify({ period_end, eps, note }) }),
   clearEarningsQuarter: (s: string, period_end: string) => req(`/api/stocks/${s}/earnings/quarter?period_end=${period_end}`, { method: 'DELETE' }),
@@ -617,6 +625,7 @@ export const api = {
   worldFilings: (s: string) => req<WorldFilings>(`/api/global/${encodeURIComponent(s)}/filings`),
   worldCalendar: (days = 14) => req<{ rows: WorldCalRow[] }>(`/api/global/calendar?days=${days}`),
   ipos: () => req<IpoList>('/api/global/ipos'),
+  worldMarkets: () => req<{ markets: WorldMarket[] }>('/api/global/markets'),
   ipoWatchAdd: (name: string) => req('/api/global/ipos/watch', { method: 'POST', body: JSON.stringify({ name }) }),
   ipoWatchDelete: (id: number) => req(`/api/global/ipos/watch/${id}`, { method: 'DELETE' }),
   ipoRun: () => req<Record<string, unknown>>('/api/global/ipos/run', { method: 'POST' }),

@@ -53,7 +53,7 @@ def build(s: Session, symbol: str, closes: pd.Series, aspi: pd.Series | None, to
         f = fig_by_report.get(r.id)
         yoy = _yoy(funds, f) if f else None
         events.append({"kind": "results", "when": r.uploaded, "title": r.title, "period_end": str(pe) if pe else None,
-                       "detail": (f"profit {f['net_profit'] / 1e6:,.0f}M" + (f" ({yoy:+.0f}% YoY)" if yoy is not None else "")) if f and f.get("net_profit") is not None else ""})
+                       "detail": (f"profit LKR {f['net_profit'] / 1e6:,.0f}M" + (f" ({yoy:+.0f}% YoY)" if yoy is not None else "")) if f and f.get("net_profit") is not None else ""})
     for a in anns:
         ev = a.event or {}
         if not a.date:
@@ -147,7 +147,7 @@ def build(s: Session, symbol: str, closes: pd.Series, aspi: pd.Series | None, to
                       "summary": event_text(ev) or None, "category": a.category, "sentiment": a.sentiment, "materiality": a.materiality,
                       "reaction": react.get(a.id)})
 
-    out = {"symbol": symbol, "asof": today.isoformat(), "close": close, "calendar": cal, "results_due": due, "risk_lines": risks,
+    out = {"symbol": symbol, "currency": "LKR", "asof": today.isoformat(), "close": close, "calendar": cal, "results_due": due, "risk_lines": risks,
            "results": results, "dividends": dividends, "insiders": insiders, "headlines": headlines, "announcements": alist,
            "reaction_stats": rstats, "events": sorted(events, key=lambda e: e["when"], reverse=True)[:40],
            "corporate": {"phase": corp.get("phase"), "notes": corp.get("notes", [])}}
@@ -182,7 +182,7 @@ def scorecard(c: dict[str, Any], rec: dict[str, Any], fundamentals: dict[str, An
     if res and res.get("net_profit") is not None:
         y = res.get("profit_yoy_pct")
         d = 0 if y is None else 1 if y >= 10 else -1 if y <= -10 else 0
-        add("Latest results", f"quarter to {res['period_end']}: profit {res['net_profit'] / 1e6:,.0f}M" + (f", {y:+.0f}% YoY" if y is not None else ""),
+        add("Latest results", f"quarter to {res['period_end']}: profit LKR {res['net_profit'] / 1e6:,.0f}M" + (f", {y:+.0f}% YoY" if y is not None else ""),
             d, "growing profits support the price" if d > 0 else "falling profits weigh on it" if d < 0 else "", 2)
     else:
         add("Latest results", "no checked figures yet", 0)

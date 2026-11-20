@@ -704,6 +704,7 @@ def fundamentals(symbol: str) -> dict[str, Any]:
         tv = (corrected or {}).get("tv")                                # TradingView's ratios the statements never gave (display only)
         summ["tv_ratios"] = ({**tv, "as_of": str(tv["as_of"])} if tv else None)
         summ["quarterly_series"] = valuation_inputs.quarterly_series(s, symbol)
+        summ["currency"] = "LKR"                                         # every amount on the Fundamentals tab
         summ["checked_quarters"] = valuation_inputs.quarterly_table(s, symbol)   # the Figures table: the figures the app actually uses
         # auto-extracted rows: their evidence, and the ones waiting for a check (not used in any score)
         summ["review"] = [r for r in all_rows if r.get("needs_review")][-12:]

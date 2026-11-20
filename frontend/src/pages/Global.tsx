@@ -6,6 +6,7 @@ import { when } from '../components/Inbox'
 import { useSort } from '../components/sort'
 import { ErrorBox, Sparkline, Spinner, VerdictBadge } from '../components/ui'
 import IpoSection, { IpoStrip, WorldCalendar } from '../components/IpoSection'
+import MarketClock from '../components/MarketClock'
 
 /** Prices as each market writes them: no decimals once a price is in the thousands (KRW, JPY). */
 export const gpx = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '–'
@@ -89,6 +90,7 @@ export default function Global() {
           {d?.run && <span className="text-[11px] font-normal normal-case text-muted">nightly run {when(d.run.at)}{d.run.ok ? '' : ' (some failed)'}</span>}
           {admin && <button className="btn !py-0.5" disabled={d?.running} onClick={async () => { await api.worldRun(); load() }} title="Fetch prices and news for every world stock now (a minute or two)">{d?.running ? 'Updating…' : 'Update now'}</button>}
         </div>
+        <MarketClock />
         <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1" role="radiogroup" aria-label="Group">
           {groups.map(g => <button key={g} role="radio" aria-checked={group === g} aria-pressed={group === g} className="btn !py-0 text-[11px]" onClick={() => setGroup(g)}>{g}</button>)}
           <span className="mx-1 h-4 border-l border-line" aria-hidden="true" />
@@ -132,10 +134,10 @@ export default function Global() {
                         <td className={`hidden text-right num md:table-cell ${gtone(qq?.perf_1m)}`}>{gpct(qq?.perf_1m)}</td>
                         <td className={`hidden text-right num lg:table-cell ${gtone(qq?.perf_ytd)}`}>{gpct(qq?.perf_ytd)}</td>
                         <td className="hidden text-right num lg:table-cell">{qq?.close && qq?.hi_52w ? gpct((qq.close / qq.hi_52w - 1) * 100) : '–'}</td>
-                        <td className="hidden text-right num xl:table-cell">{big(qq?.market_cap)}</td>
+                        <td className="hidden text-right num xl:table-cell">{big(qq?.market_cap)}{qq?.market_cap != null && <span className="ml-0.5 text-[10px] text-muted">{qq.figures_currency ?? r.currency ?? ''}</span>}</td>
                         <td className="hidden md:table-cell">{r.spark.length > 1 ? <Sparkline data={r.spark} w={80} h={22} /> : <span className="text-[10px] text-muted">{notTrading(r) ? 'not trading yet' : 'loading…'}</span>}</td>
                         <td className="hidden md:table-cell"><NextCell r={r} /></td>
-                        <td className="hidden text-right num xl:table-cell">{r.earn?.pe != null ? r.earn.pe.toFixed(1) : '–'}</td>
+                        <td className="hidden text-right num xl:table-cell">{r.earn?.pe != null ? r.earn.pe.toFixed(4) : '–'}</td>
                         <td className="hidden lg:table-cell"><LastSurprise r={r} /></td>
                         <td className="hidden whitespace-nowrap sm:table-cell">{r.analysis ? <span className="inline-flex gap-0.5"><VerdictBadge v={r.analysis.verdict} /><VerdictBadge v={r.analysis.verdict_analyst} /><VerdictBadge v={r.analysis.verdict_smc} /></span> : <span className="text-[10px] text-muted">–</span>}</td>
                         <td className="hidden max-w-[300px] lg:table-cell">{r.move ? <span className="flex min-w-0 items-baseline gap-1.5"><b className={`shrink-0 num ${gtone(r.move.pct)}`}>{gpct(r.move.pct)}</b><span className="shrink-0 text-[10px] text-muted num">{r.move.date.slice(5)}</span><span className="min-w-0 flex-1 text-[11px]"><Head h={r.move.headline} /></span></span> : <span className="text-muted">–</span>}</td>

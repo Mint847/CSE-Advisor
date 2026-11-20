@@ -125,7 +125,7 @@ def event_text(ev: dict[str, Any]) -> str:
     """Words for the classifier and the UI."""
     k = ev.get("kind")
     if k == "cash_dividend" and ev.get("dps"):
-        return f"Cash dividend Rs {ev['dps']:g} per share, XD {ev.get('xd') or '?'}, payment {ev.get('payment') or '?'}"
+        return f"Cash dividend LKR {ev['dps']:g} per share, XD {ev.get('xd') or '?'}, payment {ev.get('payment') or '?'}"
     if k == "dealing":
         parts = [f"{t['side']} {t['qty']:,.0f} @ {t['price']:g}" for t in ev.get("trades", [])]
         sides = {t["side"] for t in ev.get("trades", [])}

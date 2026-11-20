@@ -63,7 +63,7 @@ def test_a_new_statement_alerts_once_with_the_card(W):
     out = run([fa(53486, "ASHO", 16)])
     assert out == {"events": 1, "telegram": 1}
     msg = W["sent"][0]
-    assert "<b>ASHO</b> JUL-SEP 26 results" in msg and "EPS 281.0200" in msg and "TTM 1,061.3755 → fwd 1,145.2072" in msg and "STRONG BEAT" in msg
+    assert "<b>ASHO</b> JUL-SEP 26 results" in msg and "EPS (LKR) 281.0200" in msg and "TTM 1,061.3755 → fwd 1,145.2072" in msg and "STRONG BEAT" in msg
     assert "cmt/53486.pdf" in msg and "caught up late" not in msg
     with W["S"]() as s:
         ev = s.scalars(select(AlertEvent)).all()

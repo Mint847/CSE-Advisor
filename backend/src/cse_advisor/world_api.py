@@ -27,6 +27,16 @@ def world_calendar(days: int = Query(14, ge=1, le=90), _: User = Depends(current
         return _jsonable({"rows": world_earnings.calendar(s, days)})
 
 
+@router.get("/api/global/markets")
+def world_markets_board(_: User = Depends(current_user)) -> dict[str, Any]:
+    """Open / closed for each market behind the GLB list (worked out from trading hours; no network call)."""
+    from . import world_markets
+    from .globalstocks import split
+    with SessionLocal() as s:
+        exchanges = [split(g.symbol)[0] for g in s.scalars(select(GlobalStock))]
+    return {"markets": world_markets.board(exchanges or ["NASDAQ"])}
+
+
 @router.get("/api/global/ipos")
 def ipos(_: User = Depends(current_user)) -> dict[str, Any]:
     with SessionLocal.begin() as s:

@@ -483,7 +483,7 @@ def sync_corporate_actions(s: Session, symbol: str, max_age_days: int = 420) -> 
                 a.listing_date = a.listing_date or ann.date.date()
                 if got and not a.price:
                     a.price = round(got[1], 2)
-                    a.detail = {**(a.detail or {}), "price_source": f"listing notice: {got[0]:,.0f} shares, Rs {got[0] * got[1]:,.0f} raised"}
+                    a.detail = {**(a.detail or {}), "price_source": f"listing notice: {got[0]:,.0f} shares, LKR {got[0] * got[1]:,.0f} raised"}
         else:  # split / bonus
             ex = _ms_date(base.get("xd")) or _ms_date(base.get("xr")) or _ms_date(base.get("tradingCommencement"))
             if kind == "split":

@@ -52,6 +52,18 @@ def _differs(a: float, b: float) -> bool:
     return abs(a - b) > max(0.02 * max(abs(a), abs(b)), 0.011)
 
 
+def _decimals(x: float) -> int:
+    s = f"{x:.6f}".rstrip("0")
+    return len(s.split(".")[1]) if "." in s else 0
+
+
+def _rounds_to(exact: float, printed: float) -> bool:
+    """Is `exact` (TradingView's figure) the statement's `printed` figure before rounding? Statements print EPS and NAV
+    to 2 decimals (RIL 0.53), TradingView carries 4 (0.5342): within half a unit of the printed last decimal."""
+    dp = min(max(_decimals(printed), 1), 3)
+    return abs(exact - printed) <= 0.5 * 10 ** -dp + 1e-9 and _decimals(exact) > _decimals(printed)
+
+
 def _at(xs: list[Any] | None, i: int) -> float | None:
     return float(xs[i]) if xs and i < len(xs) and xs[i] is not None else None
 
@@ -108,8 +120,14 @@ def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str
                                "(a correction or restatement, or a misread column)")[:300]
                     out["revised"].append({"symbol": sym, "period": str(p), "was": q.eps, "now": float(eps)})
                     q.eps, q.source, q.status = float(eps), "tv", "verified"
-                elif q.status != "verified":
-                    q.status, q.check = "verified", "matches TradingView ✓"
+                else:
+                    printed = d.get("pdf_eps", q.eps)
+                    if q.eps is not None and _rounds_to(float(eps), printed):    # the same figure, unrounded: keep 4 decimals
+                        d["pdf_eps"] = printed
+                        q.eps = float(eps)
+                        q.status, q.check = "verified", f"matches the statement (printed {printed:g}); exact figure from TradingView ✓"
+                    elif q.status != "verified":
+                        q.status, q.check = "verified", "matches TradingView ✓"
                 q.detail = d
                 q.net_income = q.net_income if q.net_income is not None else ni
                 q.revenue = q.revenue if q.revenue is not None else rev
@@ -139,10 +157,17 @@ def tv_top_up(max_age_hours: float = 12) -> dict[str, Any]:
     with SessionLocal() as s:
         age = tv_age_hours(s)
         loaded = s.scalar(select(func.count()).select_from(EarningsCompany).where(EarningsCompany.ratios_at.is_not(None))) or 0
-    if age is not None and age < max_age_hours and loaded:           # recent, and it already holds the book values and ratios
+    with SessionLocal() as s:
+        sharpened = s.get(Preference, PRECISION_KEY) is not None
+    if age is not None and age < max_age_hours and loaded and sharpened:   # recent, and it already holds the book values and ratios
         return {"skipped": f"fresh ({age:.1f} h old)"}
     with SessionLocal.begin() as s:
-        return refresh_tv(s)
+        out = refresh_tv(s)
+        s.merge(Preference(key=PRECISION_KEY, value=True))   # once: statement EPS / NAV given TradingView's decimals (20 Nov 2026)
+        return out
+
+
+PRECISION_KEY = "eps_precision_v1"
 
 
 # ---------------------------------------------------------------- net assets (book value) per share
@@ -155,6 +180,11 @@ def set_nav(s: Session, q: EarningsQuarter, nav: float, source: str) -> bool:
     same quarter; a statement figure that jumps more than 50% from the previous quarter's is refused and says why."""
     d = dict(q.detail or {})
     if source == "tv" and q.nav_per_share is not None and q.nav_source == "pdf":
+        printed = d.get("pdf_nav", q.nav_per_share)
+        if _rounds_to(nav, printed):                  # the statement's figure, unrounded (23.6 -> 23.6047): keep the decimals
+            d["pdf_nav"] = printed
+            q.nav_per_share, q.detail = nav, d
+            return True
         if q.nav_per_share and abs(nav / q.nav_per_share - 1) > NAV_DIFF:
             d["tv_nav"] = nav
             q.detail = d
@@ -168,6 +198,12 @@ def set_nav(s: Session, q: EarningsQuarter, nav: float, source: str) -> bool:
                              "not used (a share issue, or a misread column)")
             q.detail = d
             return False
+        if q.nav_source == "pdf" and d.get("pdf_nav") == nav and q.nav_per_share is not None:   # already sharpened: keep it
+            return True
+        if q.nav_source == "tv" and q.nav_per_share and _rounds_to(q.nav_per_share, nav):   # TradingView's came first and agrees
+            d["pdf_nav"] = nav
+            q.nav_source, q.detail = "pdf", d
+            return True
         if q.nav_source == "tv" and q.nav_per_share and abs(nav / q.nav_per_share - 1) > NAV_DIFF:
             d["tv_nav"] = q.nav_per_share
     q.nav_per_share, q.nav_source = nav, source

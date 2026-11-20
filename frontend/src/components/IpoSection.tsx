@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type IpoList, type IpoRow, type WorldCalRow } from '../api'
 import { when } from './Inbox'
-import { ErrorBox } from './ui'
+import { Ccy, ErrorBox } from './ui'
 import { big, worldUrl } from '../pages/Global'
 
 const usd = (v: number | null | undefined) => v == null ? '–' : `$${big(v)}`
@@ -36,7 +36,7 @@ export function WorldCalendar() {
       {rows.length === 0 ? <p className="p-3 text-[12px] text-muted">No GLB stock reports in the next 30 days (dates appear once TradingView has them).</p> : (
         <div className="scroll-thin overflow-x-auto">
           <table className="bb-table w-full text-[12px]">
-            <thead><tr><th className="text-left">Date</th><th className="text-left">Stock</th><th className="text-left">When</th><th className="text-right">EPS estimate</th><th className="text-right">Revenue estimate</th></tr></thead>
+            <thead><tr><th className="text-left">Date</th><th className="text-left">Stock</th><th className="text-left">When</th><th className="text-right">EPS estimate<Ccy c="USD" what="Estimates" /></th><th className="text-right">Revenue estimate</th></tr></thead>
             <tbody>{rows.map(r => (
               <tr key={r.symbol}>
                 <td className="num whitespace-nowrap">{r.date}{r.days === 0 ? <b className="ml-1 text-amber">today</b> : r.days === 1 ? <span className="ml-1 text-amber">tomorrow</span> : null}</td>

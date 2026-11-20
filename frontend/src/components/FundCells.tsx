@@ -16,7 +16,7 @@ export default function FundCells({ e, cls }: { e?: Partial<EarnCompact> | null;
       <td className={cls} title="Price / the last four quarters' EPS">{e?.pe == null ? '–' : e.pe.toFixed(4)}</td>
       <td className={cls} title="Price / forward TTM EPS (next quarter assumed to repeat the latest)">{e?.fwd_pe == null ? '–' : e.fwd_pe.toFixed(4)}</td>
       <td className={`${cls} ${e?.yoy_q == null ? '' : e.yoy_q > 0 ? 'text-bull' : e.yoy_q < 0 ? 'text-bear' : ''}`}
-          title={e?.label ? `${e.label} EPS ${e.eps ?? ''} against the same quarter a year earlier` : undefined}>{growthCell(e?.yoy_q)}</td>
+          title={e?.label ? `${e.label} EPS ${e.eps ?? ''} ${e.currency ?? 'LKR'} against the same quarter a year earlier` : undefined}>{growthCell(e?.yoy_q)}</td>
       <td className={cls} title={e?.signal ? `${e.label}: ${e.signal}` : 'not graded'}>{g ? <span className={g[1]}>{g[0]}</span> : <span className="text-muted">–</span>}</td>
     </>
   )

@@ -123,8 +123,8 @@ def upcoming(today: date, dividends: list[dict[str, Any]], agms: list[dict[str, 
     for v in dividends:
         dps = v.get("dps")
         y = f" (yield {100 * dps / close:.1f}% at {close:,.2f})" if dps and close else ""
-        add(v.get("xd"), "ex_dividend", f"Ex-dividend Rs {dps:g}" if dps else "Ex-dividend", f"FY {v.get('fy') or '?'}{y}; buy before this date to receive it")
-        add(v.get("payment"), "dividend_payment", f"Dividend payment Rs {dps:g}" if dps else "Dividend payment")
+        add(v.get("xd"), "ex_dividend", f"Ex-dividend LKR {dps:g}" if dps else "Ex-dividend", f"FY {v.get('fy') or '?'}{y}; buy before this date to receive it")
+        add(v.get("payment"), "dividend_payment", f"Dividend payment LKR {dps:g}" if dps else "Dividend payment")
     for g in agms:
         add(g.get("date"), "agm", "Annual general meeting", g.get("venue") or "")
     for a in corporate:

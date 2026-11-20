@@ -1,7 +1,7 @@
 // CN · Catalysts: news, results and events for one stock, as evidence beside the engines.
 import { useEffect, useMemo, useState } from 'react'
 import { api, fmt, type Catalysts, type Overall, type Reaction } from '../api'
-import { ErrorBox, Section, Spinner, Stat } from './ui'
+import { Ccy, ErrorBox, Section, Spinner, Stat } from './ui'
 
 const OVERALL_CLS: Record<Overall, string> = { Supportive: 'bg-bull text-black', Neutral: 'bg-amber text-black', Cautious: 'bg-bear text-black' }
 const DIR = { 1: { icon: '▲', cls: 'text-bull', word: 'supportive' }, 0: { icon: '●', cls: 'text-muted', word: 'neutral' }, [-1]: { icon: '▼', cls: 'text-bear', word: 'cautious' } } as const
@@ -97,7 +97,7 @@ export default function CatalystsTab({ symbol }: { symbol: string }) {
           {due && <p className="mt-1 text-[11px] text-muted">Results date: {due.basis}.</p>}
         </Section>
 
-        <Section title="Results (from the quarterly statements)">
+        <Section title={<>Results (from the quarterly statements)<Ccy c={c.currency ?? 'LKR'} /></>}>
           {c.results.length === 0 ? <p className="text-[12px] text-muted">No figures read yet. They are read from the statement PDFs each evening; see DES for details.</p> : (
             <div className="scroll-thin overflow-x-auto">
               <table className="bb-table w-full">
@@ -145,9 +145,9 @@ export default function CatalystsTab({ symbol }: { symbol: string }) {
           {c.insiders.unknown_direction > 0 && <p className="mt-1 text-[11px] text-muted">{c.insiders.unknown_direction} notice{c.insiders.unknown_direction > 1 ? 's' : ''} from the last 3 years not read yet; they are read in the background.</p>}
         </Section>
 
-        <Section title="Dividends">
+        <Section title={<>Dividends<Ccy c={c.currency ?? 'LKR'} what="Dividends per share" /></>}>
           <div className="mb-2 grid grid-cols-2 gap-2 [&>*]:min-w-0">
-            <Stat label="Last 12 months" value={c.dividends.ttm_dps ? `Rs ${c.dividends.ttm_dps}` : '–'} sub={c.dividends.ttm_yield_pct ? `yield ${c.dividends.ttm_yield_pct.toFixed(1)}%` : 'by ex-dividend date'} />
+            <Stat label="Last 12 months" value={c.dividends.ttm_dps ? `${c.dividends.ttm_dps}` : '–'} sub={c.dividends.ttm_yield_pct ? `yield ${c.dividends.ttm_yield_pct.toFixed(1)}%` : 'by ex-dividend date'} />
             <Stat label="XD-day drop" value={c.dividends.xd_drops.length ? `${Math.round(c.dividends.xd_drops.reduce((a, x) => a + x.drop_vs_dps_pct, 0) / c.dividends.xd_drops.length)}% of DPS` : '–'}
                   sub={c.dividends.xd_drops.length ? `average of the last ${c.dividends.xd_drops.length}` : 'no XD history yet'} />
           </div>
@@ -155,7 +155,7 @@ export default function CatalystsTab({ symbol }: { symbol: string }) {
             <table className="bb-table w-full">
               <thead><tr><th className="text-left">FY</th><th>DPS</th><th>XD</th><th>Paid</th></tr></thead>
               <tbody>{c.dividends.history.map((d, i) => (
-                <tr key={i}><td className="text-left">{d.fy ?? '–'}{d.final ? ' final' : ''}</td><td className="num text-bull">Rs {d.dps}</td><td className="num">{d.xd ?? '–'}</td><td className="num">{d.payment ?? '–'}</td></tr>
+                <tr key={i}><td className="text-left">{d.fy ?? '–'}{d.final ? ' final' : ''}</td><td className="num text-bull">{d.dps}</td><td className="num">{d.xd ?? '–'}</td><td className="num">{d.payment ?? '–'}</td></tr>
               ))}</tbody>
             </table>
           )}

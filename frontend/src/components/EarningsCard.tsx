@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { api, fmt, type Earnings, type EarnQuarter } from '../api'
 import { Explain } from './QuantFigures'
 import { pctf } from './QuantCharts'
-import { ErrorBox, Section, Spinner } from './ui'
+import { Ccy, ErrorBox, Section, Spinner } from './ui'
 
 export const f2 = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '–' : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 /** EPS and the ratios worked out from it: four decimals, so every figure on the card can be checked by hand. */
@@ -41,7 +41,7 @@ function SourceMark({ q }: { q: EarnQuarter }) {
 }
 
 /** Quarterly EPS bars, the same quarter a year earlier as an outlined bar beside each one; hover for the figures. */
-export function EpsBars({ quarters }: { quarters: Pick<EarnQuarter, 'period' | 'label' | 'eps' | 'yoy'>[] }) {
+export function EpsBars({ quarters, currency }: { quarters: Pick<EarnQuarter, 'period' | 'label' | 'eps' | 'yoy'>[]; currency?: string | null }) {
   const [hi, setHi] = useState<number | null>(null)
   const qs = quarters.slice(-12)
   const byP = new Map(quarters.map(q => [q.period, q.eps]))
@@ -55,7 +55,7 @@ export function EpsBars({ quarters }: { quarters: Pick<EarnQuarter, 'period' | '
   return (
     <figure className="min-w-0" aria-label="Quarterly EPS">
       <figcaption className="flex flex-wrap items-center gap-x-3 px-1 text-[11px]">
-        <span className="label">EPS by quarter</span>
+        <span className="label">EPS by quarter<Ccy c={currency} what="EPS" /></span>
         <span className="flex items-center gap-1"><svg width="10" height="8" aria-hidden="true"><rect width="10" height="8" rx="1" fill="#2f8fd6" /></svg><span className="text-muted">quarter</span></span>
         <span className="flex items-center gap-1"><svg width="10" height="8" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="7" rx="1" fill="none" stroke="var(--muted)" /></svg><span className="text-muted">same quarter a year earlier</span></span>
         {cur && <span className="num text-fg">{cur.label}: <b>{f4(cur.eps)}</b>{ya != null && <> vs {f4(ya)} <span className={tone(cur.yoy)}>({growthText(cur.yoy)})</span></>}</span>}
@@ -113,6 +113,7 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
   if (!d) return <Section title="Earnings & fair value" className="lg:col-span-2"><Spinner label="Reading the quarters…" /></Section>
   if (!d.available) return <Section title="Earnings & fair value" className="lg:col-span-2"><p className="text-[12px] text-muted">{d.reason}</p></Section>
   const c = d.card!, sig = d.signal!, x = d.extras!, px = d.price
+  const ccy = d.currency ?? 'LKR'
   const addPe = () => { const n = Number(extra); if (n > 0 && n < 1000) { const p = [...pes, n].slice(-3); setPes(p); setExtra(''); load(p) } }
 
   return (
@@ -133,7 +134,7 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
           <div className="space-y-2">
             {c.complete ? (
               <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]">
-                <thead><tr><th>Quarter</th><th className="text-right"><Explain k="eps_q">EPS</Explain></th><th className="text-right">vs year ago</th></tr></thead>
+                <thead><tr><th>Quarter<Ccy c={ccy} what="EPS, TTM and the price" /></th><th className="text-right"><Explain k="eps_q">EPS</Explain></th><th className="text-right">vs year ago</th></tr></thead>
                 <tbody>
                   {d.card_quarters!.map(q => (
                     <tr key={q.period}>
@@ -162,7 +163,7 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
           <div className="space-y-2">
             {d.grid!.length > 0 ? (
               <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]" aria-label="Values at several P/E ratios">
-                <thead><tr><th><Explain k="value_at_pe">Value at a P/E</Explain></th><th className="text-right">P/E</th><th className="text-right">Value</th><th className="text-right">Increase</th></tr></thead>
+                <thead><tr><th><Explain k="value_at_pe">Value at a P/E</Explain></th><th className="text-right">P/E</th><th className="text-right">Value<Ccy c={ccy} what="Values (share prices)" /></th><th className="text-right">Increase</th></tr></thead>
                 <tbody>{d.grid!.map(g => (
                   <tr key={g.label + g.per}><td>{g.label}</td><td className="text-right">{f4(g.per)}</td><td className="text-right"><b className="text-fg">{f2(g.value)}</b></td>
                     <td className={`text-right ${tone(g.increase)}`}>{pctf(g.increase, 0)}</td></tr>
@@ -188,7 +189,7 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
 
         <div className="flex flex-wrap gap-1.5 text-[12px]">
           <span className="chip bg-panel-3 !h-auto !normal-case !font-normal"><Explain k="earnings_yield">Earnings yield</Explain>&nbsp;<b className="text-fg">{pctf(x.earnings_yield, 1, false)}</b>{x.tbill_pct != null && <span className="ml-1 text-muted">vs T-bill {x.tbill_pct.toFixed(2)}%</span>}</span>
-          {x.pbv != null && x.nav && <span className="chip bg-panel-3 !h-auto !normal-case !font-normal" title={`Net assets per share ${f4(x.nav.value)}, as at ${x.nav.as_of} (${x.nav.source === 'pdf' ? 'statement' : 'TradingView'})`}>P/BV&nbsp;<b className="text-fg">{f4(x.pbv)}</b><span className="ml-1 text-muted">NAV {f4(x.nav.value)} · {x.nav.as_of}</span></span>}
+          {x.pbv != null && x.nav && <span className="chip bg-panel-3 !h-auto !normal-case !font-normal" title={`Net assets per share ${f4(x.nav.value)}, as at ${x.nav.as_of} (${x.nav.source === 'pdf' ? 'statement' : 'TradingView'})`}>P/BV&nbsp;<b className="text-fg">{f4(x.pbv)}</b><span className="ml-1 text-muted">NAV {f4(x.nav.value)} {ccy} · {x.nav.as_of}</span></span>}
           <span className="chip bg-panel-3 !h-auto !normal-case !font-normal"><Explain k="peg">PEG</Explain>&nbsp;<b className="text-fg">{f4(x.peg)}</b></span>
           <span className="chip bg-panel-3 !h-auto !normal-case !font-normal"><Explain k="consistency">Quarters growing</Explain>&nbsp;<b className="text-fg">{x.consistency.up} of {x.consistency.of}</b></span>
           {x.revenue_yoy != null && <span className="chip bg-panel-3 !h-auto !normal-case !font-normal">Revenue vs year ago&nbsp;<b className={tone(x.revenue_yoy)}>{growthText(x.revenue_yoy)}</b></span>}
@@ -198,7 +199,7 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
           {x.seasonality?.note && <span className="chip bg-panel-3 !h-auto !whitespace-normal !normal-case !font-normal text-muted">{x.seasonality.note}</span>}
         </div>
 
-        <div className="card max-w-[760px] p-2"><EpsBars quarters={d.quarters!} /></div>
+        <div className="card max-w-[760px] p-2"><EpsBars quarters={d.quarters!} currency={ccy} /></div>
 
         {d.quality!.length > 0 && <ul className="space-y-0.5 text-[11px] text-muted" aria-label="Data quality">{d.quality!.map(q => <li key={q}>• {q}</li>)}</ul>}
         {d.latest!.status !== 'verified' && !d.pending_statement && (

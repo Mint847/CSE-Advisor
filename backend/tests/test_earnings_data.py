@@ -127,7 +127,8 @@ def test_tradingview_history_is_stored_and_corrects_a_misread_statement(S):
         q = {x.period_end: x for x in E.quarters(s, "SMOT.N0000")}
         assert len(q) == len(SMOT)
         assert q[date(2025, 12, 31)].eps == 89.4302 and q[date(2025, 12, 31)].source == "tv" and "101.23" in q[date(2025, 12, 31)].check
-        assert q[SEP26].source == "pdf" and q[SEP26].detail["tv_eps"] == 126.5102           # agreed: the statement's figure stays
+        assert q[SEP26].source == "pdf" and q[SEP26].detail["tv_eps"] == 126.5102           # agreed: still the statement's quarter,
+        assert q[SEP26].eps == 126.5102 and q[SEP26].detail["pdf_eps"] == 126.51            # with TradingView's 4 decimals
         assert q[JUN26].eps == 999.0                                                         # typed-in figures are never touched
         assert s.get(EarningsCompany, "NEW.N0000") is not None and s.get(EarningsCompany, "SMOT.N0000").tv_latest == SEP26
         assert E.tv_age_hours(s) < 0.1
@@ -163,9 +164,43 @@ def test_a_new_statement_is_read_into_the_quarter_table(S):
         q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == "ASHO.N0000", EarningsQuarter.period_end == SEP26))
         assert q.source == "pdf" and q.status == "verified" and q.report_id == 53486 and q.released_at == datetime(2026, 11, 10, 15, 31, 2)
         assert s.get(FinancialReport, 53486).eps_status == "verified"
-        # the next TradingView refresh agrees: the statement's figure stays, now cross-checked
+        # the next TradingView refresh agrees: still the statement's quarter, now with the unrounded figure
         E.refresh_tv(s, [tv_row("ASHO.N0000", [281.0201] + ASHO, SEP26)])
-        assert q.source == "pdf" and q.detail["tv_eps"] == 281.0201
+        assert q.source == "pdf" and q.detail["tv_eps"] == 281.0201 and q.eps == 281.0201 and q.detail["pdf_eps"] == 281.02
+        assert "printed 281.02" in q.check
+        E.refresh_tv(s, [tv_row("ASHO.N0000", [281.0201] + ASHO, SEP26)])                    # again: unchanged
+        assert q.eps == 281.0201 and q.detail["pdf_eps"] == 281.02
+
+
+def test_rounds_to():
+    assert E._rounds_to(0.5342, 0.53) and E._rounds_to(-0.1349, -0.13) and E._rounds_to(18.6949, 18.69) and E._rounds_to(1.0049, 1.0)
+    assert not E._rounds_to(0.5372, 0.53)            # a real difference: the statement stays
+    assert not E._rounds_to(0.53, 0.53)              # nothing more precise to gain
+    assert E._rounds_to(23.6047, 23.6) and not E._rounds_to(23.66, 23.6)
+
+
+def test_statement_eps_that_differs_keeps_its_printed_figure(S):
+    with S.begin() as s:
+        s.add(EarningsQuarter(symbol="RIL.N0000", period_end=SEP26, eps=0.53, source="pdf", status="verified"))
+        E.refresh_tv(s, [tv_row("RIL.N0000", [0.5372, 0.855, 3.2537, 1.2], SEP26)])
+        q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == "RIL.N0000", EarningsQuarter.period_end == SEP26))
+        assert q.eps == 0.53 and q.source == "pdf" and "pdf_eps" not in q.detail
+
+
+def test_nav_gets_tradingviews_decimals_when_it_matches_the_statement(S):
+    with S.begin() as s:
+        q = EarningsQuarter(symbol="JKH.N0000", period_end=SEP26, eps=0.29, source="pdf", status="verified")
+        s.add(q)
+        s.flush()
+        assert E.set_nav(s, q, 23.6, "pdf") and q.nav_per_share == 23.6
+        assert E.set_nav(s, q, 23.6047, "tv") and q.nav_per_share == 23.6047 and q.nav_source == "pdf" and q.detail["pdf_nav"] == 23.6
+        assert E.set_nav(s, q, 23.6, "pdf") and q.nav_per_share == 23.6047          # the statement read again: the decimals stay
+        assert not E.set_nav(s, q, 25.0, "tv") and q.nav_per_share == 23.6047       # a different figure: noted, not used
+        q2 = EarningsQuarter(symbol="KZOO.N0000", period_end=SEP26, eps=-0.13, source="pdf", status="verified")
+        s.add(q2)
+        s.flush()
+        assert E.set_nav(s, q2, 10.0912, "tv") and E.set_nav(s, q2, 10.09, "pdf")  # TradingView's first, then the statement agrees
+        assert q2.nav_per_share == 10.0912 and q2.nav_source == "pdf" and q2.detail["pdf_nav"] == 10.09
 
 
 def test_unreadable_statement_is_remembered_and_release_dates_are_linked(S):

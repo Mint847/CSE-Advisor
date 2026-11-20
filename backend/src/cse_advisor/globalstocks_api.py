@@ -44,7 +44,7 @@ def _own(s, symbol: str) -> GlobalStock:
 def _quote_row(q: dict[str, Any] | None) -> dict[str, Any] | None:
     if not q:
         return None
-    return {"close": q.get("close"), "change_pct": q.get("change"), "change": q.get("change_abs"), "open": q.get("open"),
+    return {"figures_currency": q.get("fundamental_currency_code") or q.get("currency"), "close": q.get("close"), "change_pct": q.get("change"), "change": q.get("change_abs"), "open": q.get("open"),
             "high": q.get("high"), "low": q.get("low"), "volume": q.get("volume"), "avg_volume_30d": q.get("average_volume_30d_calc"),
             "market_cap": q.get("market_cap_basic"), "currency": q.get("currency"), "sector": q.get("sector"), "industry": q.get("industry"),
             "hi_52w": q.get("price_52_week_high"), "lo_52w": q.get("price_52_week_low"), "perf_w": q.get("Perf.W"), "perf_1m": q.get("Perf.1M"),

@@ -109,7 +109,7 @@ function ResultLine({ e, onOpen }: { e: InboxEvent; onOpen?: () => void }) {
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           {e.symbol && <Link to={`/stock/${e.symbol}?tab=des`} onClick={onOpen} className="font-semibold text-amber">{ticker(e.symbol)}</Link>}
           <span className="text-muted">{str(d.label)}</span>
-          <span className={`num ${e.read ? '' : 'text-fg'}`}>EPS {eps == null ? '–' : fmt(eps, 4)}</span>
+          <span className={`num ${e.read ? '' : 'text-fg'}`}>EPS {eps == null ? '–' : `${fmt(eps, 4)} LKR`}</span>
           {yoy != null && <span className={`num ${yoy > 0 ? 'text-bull' : yoy < 0 ? 'text-bear' : ''}`}>YoY {growthCell(yoy)}</span>}
           {pe != null && <span className="num text-muted">P/E {pe.toFixed(4)}</span>}
         </div>

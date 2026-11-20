@@ -126,6 +126,18 @@ def test_price_target_upside_only_in_dollars(W):
     assert nv["analysts"]["upside"] == pytest.approx(nv["analysts"]["target"] / 152.75 - 1)
 
 
+def test_currencies_history_vs_single_figures(W):
+    S, _ = W
+    load(S)
+    with S() as s:
+        hy = world_earnings.snapshot(s, "KRX:000660", 1183000, peers=PEERS)
+        nv = world_earnings.snapshot(s, "NASDAQ:NVDA", 152.75, peers=PEERS)
+        hyc = world_earnings.compact(s, "KRX:000660")
+    assert (hy["currency"], hy["figures_currency"]) == ("KRW", "USD")        # quarters in won; market cap, estimates in dollars
+    assert (nv["currency"], nv["figures_currency"]) == ("USD", "USD")
+    assert (hyc["currency"], hyc["figures_currency"]) == ("KRW", "USD")
+
+
 def test_ant_card_without_price(W):
     S, _ = W
     load(S)
@@ -175,7 +187,7 @@ def test_new_result_alert_inbox_and_telegram_once(W):
     assert out == {"events": 1, "telegram": 1}
     with S() as s:
         ev = s.scalar(select(AlertEvent).where(AlertEvent.kind == "world_results"))
-    assert "EPS 3.0500 vs 2.8800 est (+5.9%)" in ev.text and "STRONG BEAT" in ev.text and ev.symbol == "NASDAQ:NVDA"
+    assert "EPS (USD) 3.0500 vs 2.8800 est (+5.9%)" in ev.text and "revenue (USD)" in ev.text and "STRONG BEAT" in ev.text and ev.symbol == "NASDAQ:NVDA"
     assert alerts.category(ev.kind) == "world" and ev.data["grade"] == "STRONG BEAT"
     assert "<b>NVDA</b>" in sent[-1]
     assert world_earnings.notify(res["new"])["events"] == 0                  # never twice
@@ -337,6 +349,18 @@ def test_ipo_first_trade_adds_to_glb(W):
     assert "opened $31.00 vs the IPO price $24.00 (+29.2%)" in sent[-1]
     with S() as s:
         assert s.get(GlobalStock, "NASDAQ:BIGC").group == "New listings"
+
+
+def test_calendar_never_moves_a_first_trade_date(W):
+    S, _ = W
+    with S.begin() as s:
+        ipo_watch.apply_calendar(s, [{**CAL[0], "status": "priced", "price": "24.00"}], [], date(2026, 12, 3))
+    ipo_watch.check_trading(date(2026, 12, 3), {"NASDAQ:BIGC": {"description": "Bigco Inc", "close": 30.5, "open": 31.0}})
+    with S.begin() as s:
+        ipo_watch.apply_calendar(s, [{**CAL[0], "date": "2026-10-26", "status": "priced", "price": "24.00"}], [], date(2026, 12, 9))
+    with S() as s:
+        ev = s.scalar(select(IpoEvent))
+    assert ev.status == "trading" and ev.ipo_date == date(2026, 12, 3)
 
 
 def test_ipo_trade_needs_matching_name(W):
