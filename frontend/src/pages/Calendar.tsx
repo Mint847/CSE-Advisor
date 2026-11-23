@@ -21,6 +21,7 @@ const KIND: Record<string, { label: string; cls: string }> = {
   agm: { label: 'AGM', cls: 'bg-blue text-black' },
   results_due: { label: 'RES', cls: 'bg-cyan text-black' },
   world_results: { label: 'GLB', cls: 'bg-fuchsia-300 text-black' },
+  rates: { label: 'RATE', cls: 'bg-violet-300 text-black' },
   corporate: { label: 'CORP', cls: 'bg-orange-400 text-black' },
   mine: { label: 'MINE', cls: 'bg-panel-3 text-yellow' },
 }
@@ -92,7 +93,7 @@ export default function Calendar() {
                 })}
               </div>
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
-                {Object.entries(KIND).map(([k, v]) => <span key={k}><span className={`chip !leading-[14px] ${v.cls}`}>{v.label}</span> {({ ex_dividend: 'ex-dividend', dividend_payment: 'dividend paid', agm: 'AGM', results_due: 'results (estimated)', world_results: 'world stock reports', corporate: 'corporate action', mine: 'your own' } as Record<string, string>)[k]}</span>)}
+                {Object.entries(KIND).map(([k, v]) => <span key={k}><span className={`chip !leading-[14px] ${v.cls}`}>{v.label}</span> {({ ex_dividend: 'ex-dividend', dividend_payment: 'dividend paid', agm: 'AGM', results_due: 'results (estimated)', world_results: 'world stock reports', rates: 'CBSL decision / inflation', corporate: 'corporate action', mine: 'your own' } as Record<string, string>)[k]}</span>)}
               </div>
             </div>
 

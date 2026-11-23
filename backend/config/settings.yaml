@@ -140,6 +140,17 @@ world_earnings:                   # GLB stocks' quarterly results (world_earning
   surprise_strong_pct: 5.0        # ... and by at least this %, with revenue at or above its estimate and EPS up on a year ago = STRONG BEAT
   peer_min_cap: 10000000000       # sector P/E medians: US companies worth at least this (USD 10 billion)
 
+rates:                            # Sri Lanka rates (lk_rates.py): policy rate, T-bill auctions, bond yields, inflation
+  enabled: true
+  feed_every_minutes: 30          # EconomyNext's market reports (bond quotes twice a day, the weekly T-bill auction)
+  from_hour: 8                    # ... read from 08:00 to 19:00 Colombo, Mon-Fri
+  to_hour: 19
+  alert_bill_bp: 15               # Telegram for a T-bill auction when a tenor moves at least this many basis points on the last one
+  alert_bill_4w_bp: 30            # ... or this many over 4 weeks
+  alert_bond_bp: 20               # Telegram for bond yields when they move this much on average in a day
+  alert_bond_5d_bp: 40            # ... or the 5- / 7-year benchmark this much in a week
+  backfill_pages: 25              # the first run reads this many pages of EconomyNext's search feed per topic (about a year)
+
 ipo:                              # IPO pre-alerts (ipo_watch.py)
   enabled: true
   min_deal_usd: 500000000         # alert for any IPO raising at least this much (USD); names on your IPO watch list alert whatever the size

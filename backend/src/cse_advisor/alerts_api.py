@@ -58,7 +58,7 @@ def add_alert(body: AlertIn, u: User = Depends(current_user)) -> dict[str, Any]:
     if body.kind in alerts.WORLD:                                   # world stocks / IPOs: "*" or one GLB stock
         from .db import GlobalStock
         with SessionLocal() as s:
-            if sym != alerts.MARKET and (body.kind == "ipo" or not s.get(GlobalStock, sym)):
+            if sym != alerts.MARKET and (body.kind in ("ipo", "rates") or not s.get(GlobalStock, sym)):
                 raise HTTPException(400, "World alerts cover every GLB stock (*) or one stock on the GLB list; IPO alerts cover every IPO followed (*)")
     elif body.kind != "results" and sym in (alerts.MARKET, alerts.MY_LISTS.upper()):
         raise HTTPException(400, "Only the results alert can cover the whole market or your lists")

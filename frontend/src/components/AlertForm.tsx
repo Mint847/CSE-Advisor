@@ -18,6 +18,7 @@ const FIELD_UI: Record<string, { name: string; label: string; kind: 'num' | 'pic
   results: [{ name: 'min_grade', label: 'Which results', kind: 'pick', def: 'any', options: [['any', 'Every result'], ['beat', 'BEAT or better'], ['strong', 'STRONG BEAT only']] }],
   world_results: [{ name: 'telegram', label: 'Send to', kind: 'pick', def: 'yes', options: [['yes', 'Inbox + Telegram'], ['no', 'Inbox only']] }],
   world_move: [{ name: 'telegram', label: 'Send to', kind: 'pick', def: 'no', options: [['no', 'Inbox only'], ['yes', 'Inbox + Telegram']] }],
+  rates: [{ name: 'telegram', label: 'Send to Telegram', kind: 'pick', def: 'big', options: [['big', 'Decisions, inflation and big moves'], ['all', 'Everything'], ['decisions', 'Decisions and inflation only'], ['none', 'Nothing (inbox only)']] }],
   ipo: [{ name: 'telegram', label: 'Send to', kind: 'pick', def: 'yes', options: [['yes', 'Inbox + Telegram'], ['no', 'Inbox only']] }],
   rsi_cross: [{ name: 'dir', label: 'Crosses', kind: 'pick', def: 'below', options: [['below', 'below'], ['above', 'above']] }, { name: 'level', label: 'RSI level', kind: 'num', def: 30 }],
 }
@@ -30,8 +31,9 @@ const GROUPS: [string, string[]][] = [
   ['Evening (checked after the nightly analysis)', ['pattern', 'announcement', 'verdict_change', 'rsi_cross']],
   ['Results (checked every 5 minutes, 06:00-23:00)', ['results']],
   ['World stocks (GLB) & IPOs', ['world_results', 'world_move', 'ipo']],
+  ['Sri Lanka rates', ['rates']],
 ]
-const WORLD = new Set(['world_results', 'world_move', 'ipo'])
+const WORLD = new Set(['world_results', 'world_move', 'ipo', 'rates'])
 /** The results alert can watch every listed company, or your lists and portfolio, as well as one stock. */
 const RESULT_SCOPES: [string, string][] = [['*', 'Whole market (every company)'], ['@lists', 'My lists and portfolio']]
 
@@ -70,7 +72,7 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
             <select className="input mt-0.5 w-full" value={sym} onChange={e => setSym(e.target.value)} required>
               <option value="">Choose…</option>
               {kind === 'results' && RESULT_SCOPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              {WORLD.has(kind) ? <option value="*">{kind === 'ipo' ? 'Every IPO followed (big deals + your watch list)' : 'Every GLB stock'}</option>
+              {WORLD.has(kind) ? <option value="*">{kind === 'ipo' ? 'Every IPO followed (big deals + your watch list)' : kind === 'rates' ? 'Sri Lanka (policy rate, T-bills, bonds, inflation)' : 'Every GLB stock'}</option>
                 : symbols?.map(s => <option key={s} value={s}>{ticker(s)}</option>)}
             </select>
           </label>
@@ -101,7 +103,7 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
 export function RuleRow({ r, onChange, showSymbol = true }: { r: AlertRule; onChange: () => void; showSymbol?: boolean }) {
   return (
     <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 px-2.5 py-1.5 text-[12px] ${r.active ? '' : 'text-muted'}`}>
-      {showSymbol && <b className="w-16 shrink-0 text-amber">{r.symbol === '*' ? (r.kind === 'ipo' ? 'IPOs' : r.kind.startsWith('world_') ? 'GLB' : 'MARKET') : r.symbol === '@lists' ? 'MY LISTS' : r.symbol.includes(':') ? r.symbol.split(':')[1] : ticker(r.symbol)}</b>}
+      {showSymbol && <b className="w-16 shrink-0 text-amber">{r.symbol === '*' ? (r.kind === 'ipo' ? 'IPOs' : r.kind === 'rates' ? 'RATES' : r.kind.startsWith('world_') ? 'GLB' : 'MARKET') : r.symbol === '@lists' ? 'MY LISTS' : r.symbol.includes(':') ? r.symbol.split(':')[1] : ticker(r.symbol)}</b>}
       <span className="min-w-0 flex-1">{r.text}{r.once && <span className="chip ml-1.5 bg-panel-3 text-muted">once</span>}
         <span className="block text-[10px] text-muted">{r.fired_count ? `fired ${r.fired_count}× · last ${r.last_fired ? when(r.last_fired) : ''}` : 'not fired yet'}{!r.active && r.fired_count ? ' · switched off' : ''}</span>
       </span>

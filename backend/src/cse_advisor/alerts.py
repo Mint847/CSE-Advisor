@@ -40,18 +40,20 @@ KINDS: dict[str, dict[str, Any]] = {
     "world_results": {"label": "World stock results (and the day before)", "when": "world", "fields": {"telegram": "yes|no"}},
     "world_move": {"label": "World stock big move", "when": "world", "fields": {"telegram": "yes|no"}},
     "ipo": {"label": "IPO news (filed, priced, first trade)", "when": "world", "fields": {"telegram": "yes|no"}},
+    # Sri Lanka rates (lk_rates.py): symbol "*"; `telegram` = big (decisions + big moves) | all | decisions | none
+    "rates": {"label": "Sri Lanka rates (policy rate, T-bills, bonds, inflation)", "when": "world", "fields": {"telegram": "big|all|decisions|none"}},
 }
 WORLD = {k for k, v in KINDS.items() if v["when"] == "world"}
 MARKET, MY_LISTS = "*", "@lists"
 GRADE_MIN = {"any": None, "beat": ("STRONG BEAT", "TURNAROUND", "BEAT"), "strong": ("STRONG BEAT",)}
 LIVE = {k for k, v in KINDS.items() if v["when"] == "live"}
 # the inbox's headings, in display order, and which alert kinds sit under each (engine kinds included)
-CATEGORIES = ("positions", "signals", "price", "results", "world", "news", "other")
+CATEGORIES = ("positions", "signals", "price", "results", "rates", "world", "news", "other")
 _CATEGORY = {"stop": "positions", "target": "positions", "position": "positions",
              "signal_change": "signals", "verdict_change": "signals", "new_pattern": "signals", "pattern": "signals", "rsi_cross": "signals",
              "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
              "results": "results", "results_due": "results", "announcement": "news",
-             "world_results": "world", "world_move": "world", "ipo": "world"}
+             "world_results": "world", "world_move": "world", "ipo": "world", "rates": "rates"}
 
 
 def category(kind: str | None) -> str:
@@ -101,6 +103,15 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if e != "any" and e not in ENGINES:
             raise ValueError("engine must be any, original, analyst or smc")
         return {"engine": e}
+    if kind == "rates":
+        tg = p.get("telegram", "big")
+        if tg is True or tg == "yes":
+            tg = "big"
+        if tg is False or tg == "no":
+            tg = "none"
+        if tg not in ("big", "all", "decisions", "none"):
+            raise ValueError("telegram must be big, all, decisions or none")
+        return {"telegram": tg}
     if kind in WORLD:
         tg = p.get("telegram", True)
         return {"telegram": tg if isinstance(tg, bool) else str(tg).lower() in ("yes", "true", "1")}
@@ -138,6 +149,10 @@ def describe(kind: str, params: dict[str, Any]) -> str:
     if kind == "verdict_change":
         e = p.get("engine", "any")
         return "any engine changes its verdict" if e == "any" else f"{ENGINES[e]} changes its verdict"
+    if kind == "rates":
+        return "Sri Lanka rates change (policy rate, T-bill auctions, bond yields, inflation)" + {
+            "big": ": Telegram for decisions, inflation and big moves", "all": ": everything to Telegram",
+            "decisions": ": Telegram for decisions and inflation only", "none": " (inbox only)"}.get(p.get("telegram", "big"), "")
     if kind in WORLD:
         what = {"world_results": "a world stock reports results (and the day before)", "world_move": "a world stock moves 4% or more in a session",
                 "ipo": "an IPO the app follows is filed, priced or starts trading"}[kind]

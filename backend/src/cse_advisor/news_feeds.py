@@ -45,7 +45,7 @@ FEEDS: list[dict[str, str]] = [
     {"name": "Daily News", "source": "Daily News", "url": "https://www.dailynews.lk/feed/", "kind": "local"},
     {"name": "The Island", "source": "The Island", "url": "https://island.lk/feed/", "kind": "local"},
     {"name": "Ada Derana", "source": "Ada Derana", "url": "https://www.adaderana.lk/rss.php", "kind": "local"},
-    {"name": "CBSL press releases", "source": "CBSL", "url": "https://www.cbsl.gov.lk/en/rss.xml", "kind": "macro"},
+    # (CBSL's own press-release feed refuses scripted requests since Nov 2026; rate decisions come from lk_rates.py)
 ]
 NOT_USED = [{"name": "EconomyNext", "note": "its feed answers 403 to automated readers, so it is not read"}]
 GOOGLE = "https://news.google.com/rss/search"

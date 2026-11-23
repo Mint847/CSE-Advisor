@@ -567,6 +567,50 @@ class IpoWatch(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class RateEvent(Base):
+    """A Sri Lanka rate or macro release (lk_rates.py): a CBSL policy-rate decision, a CCPI / NCPI inflation figure, GDP.
+    From TradingView's economic calendar (scheduled dates, consensus, actual) and the policy-rate history (decisions
+    since 2003). `id` = kind:date. `actual` is empty until it is released."""
+    __tablename__ = "rate_events"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), index=True)                 # decision | cpi | ncpi | gdp | crr
+    date: Mapped[date] = mapped_column(Date, index=True)
+    at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)      # UTC, as the calendar gives it
+    title: Mapped[str] = mapped_column(String(120))
+    actual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    previous: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forecast: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="calendar")       # calendar | history
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class BondQuote(Base):
+    """A Sri Lanka government bond's quoted yield, as reported by dealers (EconomyNext's market reports, twice a day)."""
+    __tablename__ = "bond_quotes"
+    __table_args__ = (UniqueConstraint("date", "session", "maturity"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    session: Mapped[str] = mapped_column(String(6))                           # open | close
+    maturity: Mapped[date] = mapped_column(Date)
+    years: Mapped[float] = mapped_column(Float)                               # years to maturity on `date`
+    bid: Mapped[float] = mapped_column(Float)                                 # yield % (the higher, buyers' figure)
+    ask: Mapped[float] = mapped_column(Float)
+    mid: Mapped[float] = mapped_column(Float)
+    prev_mid: Mapped[float | None] = mapped_column(Float, nullable=True)      # the previous quote the report compares with
+    url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class RateArticle(Base):
+    """A market report read for rates (once each): what it gave, so a restart never reads or alerts twice."""
+    __tablename__ = "rate_articles"
+    url: Mapped[str] = mapped_column(String(300), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))                             # bonds | bills | other
+    date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    title: Mapped[str] = mapped_column(String(300))
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class UserAlert(Base):
     """One account's own alert rule on a stock (price crosses a level, big day move, volume spike, a new pattern...).
     `params` depends on `kind` (alerts.KINDS). It fires at most once a day; `once` rules switch themselves off after firing."""

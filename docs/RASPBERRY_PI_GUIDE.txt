@@ -1,0 +1,488 @@
+=====================================================================
+  CSE ADVISOR ON A RASPBERRY PI 4B: STEP BY STEP
+  (so it runs all day and night, and you open it from your laptop
+   and phone)
+=====================================================================
+
+WHAT YOU END UP WITH
+
+  - The app runs on the Pi 24/7. It starts by itself when the Pi
+    powers on, and restarts by itself if it ever crashes.
+  - Telegram alerts keep coming when your laptop is off.
+  - You open the app from your laptop or phone at a private web
+    address (through Tailscale, a free private network for your own
+    devices).
+  - The laptop no longer runs the app. It is only a browser.
+
+HOW LONG
+
+  About 1 hour the first time. Most of that is waiting for downloads.
+
+WHAT YOU NEED
+
+  - The Raspberry Pi 4B, with SSH already switched on (you have this).
+  - The Pi's official power supply (5 V, 3 A, USB-C). Weak chargers
+    cause random crashes.
+  - The Pi connected to your home network. An Ethernet cable is the
+    most reliable; Wi-Fi also works.
+  - Your laptop on the same home network for the setup.
+
+
+---------------------------------------------------------------------
+HOW TO READ THIS GUIDE
+---------------------------------------------------------------------
+
+  - Commands in boxes marked [LAPTOP] are typed in PowerShell on your
+    Windows laptop. Open it from the Start menu: type "PowerShell"
+    and press Enter.
+  - Commands marked [PI] are typed in the SSH window that is logged in
+    to the Pi. You will see a prompt like  mint@raspberrypi:~ $
+  - Type or paste one command at a time and press Enter. Wait until
+    it finishes, when the prompt comes back, before the next one.
+  - To paste into PowerShell or SSH: right-click.
+  - When a command asks for a password, nothing appears while you
+    type. That is normal. Type it and press Enter.
+  - Throughout, replace:
+        PI_USER  with your Pi's username   (for example  mint  or  pi)
+        PI_NAME  with your Pi's name or IP (for example
+                 raspberrypi.local  or  192.168.1.50)
+
+
+=====================================================================
+PART 1: CHECK THE PI IS READY  (about 5 minutes)
+=====================================================================
+
+1.1  Log in to the Pi from the laptop
+
+     [LAPTOP]
+        ssh PI_USER@PI_NAME
+
+     - The first time, it asks "Are you sure you want to continue
+       connecting?". Type  yes  and press Enter.
+     - Then type the Pi's password.
+
+     If "PI_NAME" isn't found, use the Pi's IP address instead. You
+     can see it on your router's page, in its list of connected
+     devices. Or, if you are already logged in to the Pi another way,
+     run:   hostname -I
+
+1.2  Check it is the 64-bit system with a new-enough Python
+
+     [PI]
+        uname -m
+        python3 -V
+        cat /etc/os-release | grep VERSION=
+
+     You want to see:
+        aarch64            (64-bit.  If it says armv7l, see "Problems" below.)
+        Python 3.11 or higher
+        bookworm (12) or newer
+
+1.3  Check there is enough free space (at least 4 GB)
+
+     [PI]
+        df -h /
+
+     Look at the "Avail" column. The database alone is about 350 MB,
+     and the software about 1.5 GB.
+
+1.4  Update the Pi and add a few tools the installer needs (5-10
+     minutes)
+
+     [PI]
+        sudo apt update
+        sudo apt full-upgrade -y
+        sudo apt install -y tmux build-essential python3-dev libffi-dev libssl-dev git
+
+     (tmux keeps a long job running even if your SSH window closes.
+      The others let Python build packages that have no ready-made
+      Pi version.)
+
+1.5  Give the Pi a fixed name, so its address never changes
+     (recommended)
+
+     Your router may give the Pi a different IP after a restart.
+     Easiest fix: in your router's settings, find "DHCP reservation"
+     or "static lease" and reserve the Pi's current IP. If you skip
+     this, Tailscale (Part 5) gives the Pi a fixed private address
+     anyway.
+
+1.6  Log out of the Pi for now
+
+     [PI]
+        exit
+
+
+=====================================================================
+PART 2: PACK THE APP ON THE LAPTOP  (about 5 minutes)
+=====================================================================
+
+2.1  Stop the app on the laptop
+
+     Only ONE copy of the app may run, laptop or Pi. Two copies would
+     both send Telegram alerts, and the bot allows only one.
+
+     [LAPTOP]
+        Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'cse_advisor.main' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+     Check it really stopped. This should show an error ("Unable to
+     connect"), which is good:
+
+        Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/api/health
+
+2.2  Make the package
+
+     This builds the web page, takes a clean copy of your database,
+     and includes your settings (.env with the Telegram token, Finnhub
+     key and SEC email).
+
+     [LAPTOP]
+        cd "C:\Users\minth\OneDrive\Desktop\Suggest Stock"
+        powershell -ExecutionPolicy Bypass -File .\deploy\pi\make-package.ps1
+
+     When it finishes it shows two files in C:\Users\minth\ :
+        cse-advisor-pi.tar.gz   (a few hundred MB: the app + your database)
+        install.sh              (the installer)
+
+     IMPORTANT: the package contains your Telegram token and keys.
+     Keep it private, and delete it when you are done (Part 7).
+
+
+=====================================================================
+PART 3: COPY IT TO THE PI  (2-10 minutes)
+=====================================================================
+
+     [LAPTOP]
+        scp C:\Users\minth\cse-advisor-pi.tar.gz C:\Users\minth\install.sh PI_USER@PI_NAME:~/
+
+     Type the Pi's password. It shows the progress of each file. Over
+     Wi-Fi the big file takes a few minutes.
+
+
+=====================================================================
+PART 4: INSTALL ON THE PI  (15-40 minutes, mostly waiting)
+=====================================================================
+
+4.1  Log in to the Pi again
+
+     [LAPTOP]
+        ssh PI_USER@PI_NAME
+
+4.2  Start a "tmux" session, so the install keeps going even if the
+     SSH window closes or the laptop sleeps
+
+     [PI]
+        tmux new -s install
+
+     (The screen clears and a green bar appears at the bottom. You
+      are now inside tmux.)
+
+4.3  Run the installer
+
+     [PI]
+        bash install.sh
+
+     What it does, in 8 steps it prints as it goes:
+        1. installs system packages
+        2. sets the Pi's time zone to Colombo (the app's schedule
+           needs it)
+        3. unpacks the app into   ~/cse-advisor
+        4. puts your database in  ~/CSE-Advisor-data
+        5. installs the Python packages. This is the slow part: 10-30
+           minutes, and the screen fills with text.
+        6. adjusts settings for the Pi
+        7. registers a SERVICE called  cse-advisor. This is what makes
+           it run non-stop: it starts at every boot, and restarts by
+           itself 10 seconds after any crash.
+        8. waits until the app answers
+
+     It may ask for your password once or twice (for "sudo"). That is
+     normal.
+
+     When it ends you should see:
+        CSE Advisor is running on this Pi.
+
+     If the SSH window closed during the install, log in again
+     (step 4.1) and type:
+        tmux attach -t install
+     That brings you back to the running install.
+
+     To leave tmux when done: type  exit
+
+4.4  Check it is running
+
+     [PI]
+        systemctl status cse-advisor
+
+     Look for:   Active: active (running)   (in green).
+     Press  q  to leave that screen.
+
+     [PI]
+        curl -s localhost:8000/api/health
+
+     It prints a line starting with {"status": ... }. "ok", "partial"
+     or "stale" are all fine in the first minutes: it is catching up.
+
+
+=====================================================================
+PART 5: OPEN IT FROM YOUR LAPTOP AND PHONE (TAILSCALE)  (~10 min)
+=====================================================================
+
+The app has no login screen, so it must NOT be opened to the whole
+internet. Tailscale is a free private network that only your own
+devices can join. You can then reach the Pi from anywhere, even on
+mobile data, and nobody else can.
+
+5.1  On the laptop: go to  https://tailscale.com , click "Get
+     started", and sign up (a Google account is easiest). Then
+     download and install Tailscale for Windows and sign in.
+
+5.2  On your phone: install the "Tailscale" app from the Play Store
+     or App Store, and sign in with the SAME account.
+
+5.3  In the browser, open  https://login.tailscale.com/admin/dns
+       - Turn ON  "MagicDNS".
+       - Further down, turn ON  "HTTPS Certificates".
+
+5.4  Install Tailscale on the Pi
+
+     [PI]
+        curl -fsSL https://tailscale.com/install.sh | sh
+        sudo tailscale up
+
+     The second command prints a link (https://login.tailscale.com/...).
+     Copy it into the laptop's browser and click "Connect" to approve
+     the Pi.
+
+5.5  Make the app reachable through Tailscale
+
+     [PI]
+        sudo tailscale serve --bg 8000
+        tailscale serve status
+
+     The last command shows your app's address, like:
+        https://raspberrypi.tail1234.ts.net
+     WRITE IT DOWN. That is your CSE Advisor from now on.
+
+     (If it says "--bg" is unknown, your Tailscale is older. Use this
+      instead:  sudo tailscale serve https / http://127.0.0.1:8000 )
+
+5.6  Open that address on the laptop, and on the phone with the
+     Tailscale app switched on. Bookmark it. On the phone you can use
+     "Add to Home screen" to make it look like an app.
+
+5.7  Tell the app its new address, so the links in Telegram messages
+     work
+
+     [PI]
+        nano ~/cse-advisor/backend/.env
+
+     Use the arrow keys to find the line starting with  APP_URL=
+     (if there is none, go to the bottom and add one). Make it your
+     address, for example:
+        APP_URL=https://raspberrypi.tail1234.ts.net
+
+     Save:  press Ctrl+O, then Enter.   Exit:  press Ctrl+X.
+
+     [PI]
+        sudo systemctl restart cse-advisor
+
+
+=====================================================================
+PART 6: CHECK EVERYTHING WORKS
+=====================================================================
+
+6.1  Open your Tailscale address. In the app, press F8 (Settings) and
+     click "Send test message". The test message should arrive in
+     Telegram.
+
+6.2  Click "Data health" in the bottom bar, then Details. Within 10-30
+     minutes these should show recent times:
+       - Prices, Analysis
+       - Results watcher
+       - World results, SEC EDGAR, Finnhub
+       - Policy rate & calendar, T-bill yields, Bond yields
+     (The rates history loads once in the background in the first
+      ~20 minutes.)
+
+6.3  THE REAL TEST: restart the Pi and check the app comes back by
+     itself.
+
+     [PI]
+        sudo reboot
+
+     Wait 2 minutes, then reopen your Tailscale address. It should
+     load. If it does, the app will run non-stop from now on, through
+     power cuts too (it starts again when power returns).
+
+
+=====================================================================
+PART 7: CLEAN UP AND THE RULES FROM NOW ON
+=====================================================================
+
+7.1  Delete the package files (they contain your Telegram token and
+     keys)
+
+     [PI]
+        rm ~/cse-advisor-pi.tar.gz
+
+     [LAPTOP]
+        Remove-Item C:\Users\minth\cse-advisor-pi.tar.gz, C:\Users\minth\install.sh
+
+7.2  NEVER start the app on the laptop again.
+
+     Not with start.bat, not any other way. The laptop's copy of the
+     database is now old, and two copies would fight over Telegram.
+
+     If you ever set up the laptop to start it at log-in, remove that:
+     [LAPTOP]
+        cd "C:\Users\minth\OneDrive\Desktop\Suggest Stock"
+        powershell -ExecutionPolicy Bypass -File .\install_autostart.ps1 -Remove
+
+7.3  You can turn the laptop off whenever you like. The Pi keeps
+     working.
+
+
+=====================================================================
+KEEPING IT RUNNING NON-STOP: GOOD HABITS
+=====================================================================
+
+  - POWER: use the official power supply. A small UPS or power bank
+    with pass-through charging rides through short power cuts. After
+    a longer cut the Pi boots and the app starts by itself; the app
+    then catches up on anything it missed.
+
+  - HEAT: a Pi 4 slows itself down when hot. A case with a fan or a
+    heatsink helps. Check the temperature:
+     [PI]
+        vcgencmd measure_temp
+    Under 70'C is fine; above 80'C needs a fan.
+
+  - WI-FI: Ethernet is best. On Wi-Fi, stop the Pi's Wi-Fi from
+    dozing:
+     [PI]
+        nmcli -t -f NAME,TYPE connection show --active
+        sudo nmcli connection modify "YOUR-WIFI-NAME" 802-11-wireless.powersave 2
+        sudo systemctl restart NetworkManager
+    (Use the Wi-Fi name shown by the first command, in quotes.)
+
+  - SD CARD: the database is written to every few minutes, which
+    slowly wears an SD card out (often after 1-3 years). Keep backups
+    (below). A small USB SSD is much tougher if you want to upgrade
+    later.
+
+  - BACKUPS: the app keeps 5 nightly copies in
+    ~/CSE-Advisor-data/backups , and a weekly zip in
+    ~/CSE-Advisor-backups . Both are on the same SD card, so copy
+    them to the laptop now and then (e.g. monthly):
+     [LAPTOP]
+        scp -r PI_USER@PI_NAME:~/CSE-Advisor-backups C:\Users\minth\Pi-backups
+
+
+=====================================================================
+EVERYDAY COMMANDS (on the Pi)
+=====================================================================
+
+  Is it running?                   systemctl status cse-advisor        (q to leave)
+  Restart it                       sudo systemctl restart cse-advisor
+  Stop it                          sudo systemctl stop cse-advisor
+  Start it                         sudo systemctl start cse-advisor
+  Watch its log live               journalctl -u cse-advisor -f        (Ctrl+C to leave)
+  Last 60 log lines                journalctl -u cse-advisor -n 60 --no-pager
+  Health check                     curl -s localhost:8000/api/health
+  Free space                       df -h /
+  Temperature                      vcgencmd measure_temp
+  Restart the whole Pi             sudo reboot
+  Shut the Pi down safely          sudo shutdown now
+                                   (wait for the green light to stop
+                                   blinking before unplugging)
+
+  The log is kept in memory to spare the SD card, so it starts empty
+  after each reboot.
+
+
+=====================================================================
+UPDATING THE PI AFTER CODE CHANGES
+=====================================================================
+
+When new features are added on the laptop, update the Pi WITHOUT
+touching its database. The Pi's database is now the real one.
+
+     [LAPTOP]
+        cd "C:\Users\minth\OneDrive\Desktop\Suggest Stock"
+        powershell -ExecutionPolicy Bypass -File .\deploy\pi\make-package.ps1 -NoDatabase
+        scp C:\Users\minth\cse-advisor-pi.tar.gz C:\Users\minth\install.sh PI_USER@PI_NAME:~/
+        ssh PI_USER@PI_NAME
+
+     [PI]
+        bash install.sh
+        rm ~/cse-advisor-pi.tar.gz
+
+The installer replaces only the code; it keeps the Pi's database and
+.env. (-NoDatabase means the package carries no database at all, so
+the Pi's real one can never be overwritten by the laptop's old copy.)
+
+If you change a key or token in the laptop's .env later, change it on
+the Pi too (nano ~/cse-advisor/backend/.env, then restart the
+service). The installer keeps the Pi's own .env on purpose.
+
+
+=====================================================================
+PROBLEMS AND WHAT TO DO
+=====================================================================
+
+  "ssh: Could not resolve hostname"
+      Use the Pi's IP address instead of its name (see 1.1).
+
+  "uname -m" says armv7l (32-bit)
+      The app needs the 64-bit system. Re-install the SD card with
+      Raspberry Pi Imager: choose "Raspberry Pi OS Lite (64-bit)", and
+      in its settings set the username, password, Wi-Fi and "Enable
+      SSH". Then start again from Part 1. (This erases the card.)
+
+  "Python 3.11 or newer is needed"
+      The Pi's system is too old (Bullseye). Re-install with the
+      64-bit Bookworm image as above.
+
+  The install stops with a red "error" during step 5 (pip)
+      Run  bash install.sh  again: it carries on from where it was.
+      If the same error repeats, copy the last ~30 lines of the screen
+      and send them to me.
+
+  "active (running)" is not shown, or the page doesn't load
+      [PI]  journalctl -u cse-advisor -n 60 --no-pager
+      and send me the output.
+
+  The Tailscale address doesn't open on the phone
+      Open the Tailscale app on the phone and make sure it is switched
+      ON and signed in to the same account.
+
+  No Telegram messages
+      [PI]  grep TELEGRAM ~/cse-advisor/backend/.env
+      Both TELEGRAM_TOKEN= and TELEGRAM_CHAT_ID= must have values.
+      Then:  sudo systemctl restart cse-advisor  and use "Send test
+      message" in Settings (F8).
+      And make sure the laptop app is NOT running.
+
+  The Pi feels slow, or the app restarts often
+      Check the temperature (vcgencmd measure_temp) and the power
+      supply. A lightning-bolt icon or "under-voltage" in
+      journalctl -k  means the charger is too weak.
+
+  You want to go back to running it on the laptop
+      [PI]   sudo systemctl stop cse-advisor
+             sudo systemctl disable cse-advisor
+      Then copy the Pi's newest database back to the laptop before
+      starting the laptop app:
+      [LAPTOP]
+        scp PI_USER@PI_NAME:~/CSE-Advisor-data/cse_advisor.db C:\Users\minth\CSE-Advisor-data\cse_advisor.db
+
+
+=====================================================================
+ONE HONEST NOTE
+=====================================================================
+
+The packing step has been tested on this laptop. The installer itself
+has not been run on a real Pi yet. If any step fails, the error text
+tells exactly what went wrong: copy it to me and I will fix the
+installer.

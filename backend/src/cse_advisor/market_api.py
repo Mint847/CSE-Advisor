@@ -187,6 +187,18 @@ def calendar(scope: str = Query("mine", pattern="^(mine|all)$"), days: int = Que
         shown.sort(key=lambda e: (e["date"], e["symbol"]))
     except Exception as exc:  # noqa: BLE001
         log.warning("world report dates: %s", exc)
+    try:                                     # Sri Lanka rates: CBSL decisions and inflation releases
+        from .db import RateEvent
+        with SessionLocal() as s:
+            for e in s.scalars(select(RateEvent).where(RateEvent.kind.in_(("decision", "cpi", "ncpi")), RateEvent.date >= today,
+                                                       RateEvent.date <= today + timedelta(days=days), RateEvent.actual.is_(None))):
+                title = {"decision": "CBSL policy rate decision", "cpi": "CCPI inflation (Colombo)", "ncpi": "NCPI inflation (national)"}[e.kind]
+                detail = (f"consensus {e.forecast:.2f}% · now {e.previous:.2f}%" if e.kind == "decision" and e.forecast is not None and e.previous is not None
+                          else f"previous {e.previous}%" if e.previous is not None else "")
+                shown.append({"symbol": None, "date": str(e.date), "kind": "rates", "title": title, "detail": detail, "mine": True, "sessions": None})
+        shown.sort(key=lambda e: (e["date"], e["symbol"] or ""))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("rate dates: %s", exc)
     return {"today": date.today().isoformat(), "events": shown, "names": {r["symbol"]: names.get(r["symbol"]) for r in shown}}
 
 

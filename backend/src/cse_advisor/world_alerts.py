@@ -39,6 +39,20 @@ def _matches(rule: UserAlert, symbol: str | None) -> bool:
     return rule.symbol == "*" or (symbol is not None and rule.symbol == symbol)
 
 
+TG_LEVELS = {"all": ("decision", "big", "routine"), "big": ("decision", "big"), "decisions": ("decision",), "none": ()}
+
+
+def wants_telegram(rule: UserAlert, item: dict[str, Any]) -> bool:
+    """A rule's `telegram` setting: yes/no for world and IPO alerts; for rates also a level (big = decisions + big moves).
+    An item with a `tg_level` (decision | big | routine) is checked against it."""
+    p = (rule.params or {}).get("telegram", True)
+    lvl = item.get("tg_level")
+    if lvl is None:
+        return p not in (False, "no", "none")
+    mode = p if isinstance(p, str) else ("big" if p else "none")
+    return lvl in TG_LEVELS.get(mode, TG_LEVELS["big"])
+
+
 def emit_many(items: list[dict[str, Any]], head: str | None = None) -> dict[str, Any]:
     """items: [{kind, symbol, inbox, key, data, telegram}]. Inbox events for every matching rule, then one Telegram
     message to the owner with the new ones whose rule has Telegram on (best first by `rank` when given)."""
@@ -63,7 +77,7 @@ def emit_many(items: list[dict[str, Any]], head: str | None = None) -> dict[str,
                 events += 1
                 rr = s.get(UserAlert, rule.id)
                 rr.last_fired, rr.fired_count = datetime.utcnow(), (rr.fired_count or 0) + 1
-                to_tg |= rule.user_id == owner and bool((rule.params or {}).get("telegram", True))
+                to_tg |= rule.user_id == owner and wants_telegram(rule, it)
         if to_tg:
             tg.append(it)
     sent = 0

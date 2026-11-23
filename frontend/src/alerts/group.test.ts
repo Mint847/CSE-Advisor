@@ -61,3 +61,8 @@ test('world results, big moves and IPOs sit under their own heading, after Resul
   assert.equal(s[1].events.length, 3)
   assert.equal(s[1].folded.length, 0)
 })
+
+test('rate alerts get their own heading, before World & IPOs', () => {
+  const s = sections([ev('ipo', 'world', { symbol: null }), ev('rates', 'rates', { symbol: null }), ev('results', 'results')])
+  assert.deepEqual(s.map(x => x.label), ['Results', 'Rates & macro', 'World & IPOs'])
+})

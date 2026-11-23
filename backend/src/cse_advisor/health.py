@@ -102,6 +102,21 @@ def health(s: Session, now: datetime, session: date, running: bool = False, admi
         err = bool(st.get("error_at") and (ok_at is None or st["error_at"] > st["ok_at"]))
         sources.append({"key": key, "label": label, "as_of": _as_utc(ok_at), "kind": "time", "stale": on and err,
                         "note": (f"off: set {need} in backend/.env" if not on else (f"last error: {st.get('error')}" if err else None)), "optional": True})
+    from . import lk_rates
+    from .db import BondQuote
+    st = lk_rates.source_status(s)
+    if st.get("policy") or st.get("calendar"):                 # the policy rate: only changes at decisions, never stale; the calendar every 6 h
+        at = datetime.fromisoformat(max(x for x in (st.get("policy"), st.get("calendar")) if x))
+        sources.append({"key": "lk_policy", "label": "Policy rate & calendar", "as_of": _as_utc(at), "kind": "time",
+                        "stale": (datetime.utcnow() - at).total_seconds() / 3600 > 30, "optional": True})
+    bills = lk_rates.last(s, lk_rates.BILLS[3])
+    if bills:
+        sources.append({"key": "lk_bills", "label": "T-bill yields", "as_of": bills[0].isoformat(), "kind": "days",
+                        "stale": (now.date() - bills[0]).days > 9, "optional": True})
+    bond = s.scalar(select(func.max(BondQuote.date)))
+    if bond:
+        wd = sum(1 for k in range(1, (now.date() - bond).days + 1) if (bond + timedelta(days=k)).weekday() < 5)
+        sources.append({"key": "lk_bonds", "label": "Bond yields", "as_of": bond.isoformat(), "kind": "days", "stale": wd > 3, "optional": True})
     fetched = s.scalar(select(func.max(Headline.fetched_at)))                  # UTC
     if fetched is not None:
         age = (datetime.utcnow() - fetched).total_seconds() / 3600

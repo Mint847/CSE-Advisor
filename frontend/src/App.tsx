@@ -19,6 +19,7 @@ import Notes from './pages/Notes'
 import Positions from './pages/Positions'
 import Eqs from './pages/Eqs'
 import Results from './pages/Results'
+import Rates from './pages/Rates'
 import QuantLab from './pages/QuantLab'
 import Quote from './pages/Quote'
 import Screener from './pages/Screener'
@@ -45,6 +46,7 @@ const FKEYS: { key: string; label: string; to?: string; help?: boolean }[] = [
   { key: '', label: 'QLAB', to: '/lab' },
   { key: '', label: 'EQS', to: '/eqs' },
   { key: '', label: 'RES', to: '/results' },
+  { key: '', label: 'RATE', to: '/rates' },
 ]
 
 function useClock() {
@@ -76,6 +78,7 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
               <tr><td className="text-amber">/</td><td>focus the command line</td></tr>
               {FKEYS.filter(k => k.key).map(k => <tr key={k.key}><td className="text-amber">{k.key}</td><td>{k.label}</td></tr>)}
               <tr><td className="text-amber">GLB HMAP NEWS CAL</td><td>world stocks, heatmap, news feed, calendar (menu or command line)</td></tr>
+              <tr><td className="text-amber">RATE</td><td>Sri Lanka rates: policy rate, T-bills, bonds, inflation, the next decision</td></tr>
               <tr><td className="text-amber">P</td><td>stock page: patterns & layers</td></tr>
               <tr><td className="text-amber">1 – 7</td><td>stock page: timeframe 1M, 5M, 15M, 1H, 4H, 1D, 1W</td></tr>
               <tr><td className="text-amber">C · L</td><td>stock page: candles / line · log scale on / off</td></tr>
@@ -162,7 +165,7 @@ export default function App() {
               </button>
             ) : (
               <NavLink key={k.key} to={k.to!} end={k.to === '/'} className={link}>
-                {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS' } as Record<string, string>)[k.label] ?? 'SETTINGS'}
+                {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS', RATE: 'RATES' } as Record<string, string>)[k.label] ?? 'SETTINGS'}
               </NavLink>
             ))}
             <span className="ml-auto hidden shrink-0 pl-3 text-[11px] text-muted md:inline">type <b className="text-yellow">/</b> for the command line · <b className="text-yellow">HELP &lt;GO&gt;</b></span>
@@ -190,6 +193,7 @@ export default function App() {
           <Route path="/lab" element={<QuantLab />} />
           <Route path="/eqs" element={<Eqs />} />
           <Route path="/results" element={<Results />} />
+          <Route path="/rates" element={<Rates />} />
           <Route path="/notes" element={<Notes />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<Account />} />

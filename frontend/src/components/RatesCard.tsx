@@ -1,0 +1,39 @@
+// MKT: Sri Lanka rates at a glance (policy rate, 12-month bill, 5-year bond, inflation, the next decision); RATE has it all.
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api, type Rates } from '../api'
+import { Sparkline } from './ui'
+
+const pc = (v: number | null | undefined, nd = 2) => v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(nd)}%`
+const bp = (v: number | null | undefined) => v == null ? '' : `${v > 0 ? '+' : ''}${v.toFixed(0)} bp`
+const tone = (v: number | null | undefined) => v == null || v === 0 ? 'text-muted' : v > 0 ? 'text-bear' : 'text-bull'
+
+export default function RatesCard() {
+  const [d, setD] = useState<Rates | null>(null)
+  useEffect(() => { api.rates(1).then(setD).catch(() => {}) }, [])
+  if (!d || (!d.opr && !d.table.length)) return null
+  const row = (code: string) => d.table.find(r => r.code === code)
+  const items: [string, string, number | null | undefined, number | null | undefined, [string, number][] | undefined][] = [
+    ['Policy rate (OPR)', 'lk_opr', d.opr?.value, d.last_decision?.change_bp ?? null, d.charts.lk_opr],
+    ['12-month T-bill', 'lk_tb12m', row('lk_tb12m')?.value, row('lk_tb12m')?.w1, d.charts.lk_tb12m],
+    ['5-year bond', 'lk_y5', row('lk_y5')?.value, row('lk_y5')?.w1, d.charts.lk_y5],
+  ]
+  return (
+    <section className="card" aria-label="Sri Lanka rates">
+      <div className="panel-title"><h2 className="flex-1">Sri Lanka rates</h2><Link to="/rates" className="pr-2 text-[11px] text-amber hover:underline">RATE ›</Link></div>
+      <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-5">
+        {items.map(([label, code, v, ch, pts]) => (
+          <div key={code} className="min-w-0">
+            <div className="label">{label}</div>
+            <div className="flex items-baseline gap-1.5"><b className="num text-[15px] text-fg">{pc(v)}</b><span className={`num text-[11px] ${tone(ch)}`}>{code === 'lk_opr' ? (d.last_decision ? `${bp(ch) || 'hold'} ${d.last_decision.date.slice(5)}` : '') : bp(ch) ? `${bp(ch)} wk` : ''}</span></div>
+            {pts && pts.length > 2 && <Sparkline data={pts.map(p => p[1])} w={110} h={20} />}
+          </div>
+        ))}
+        <div className="min-w-0"><div className="label">CCPI inflation</div><b className="num text-[15px] text-fg">{pc(d.cpi?.value, 1)}</b>
+          {d.cpi?.real_rate != null && <div className="text-[11px] text-muted">real rate {d.cpi.real_rate >= 0 ? '+' : ''}{d.cpi.real_rate.toFixed(2)}%</div>}</div>
+        <div className="min-w-0"><div className="label">Next decision</div><b className="num text-[13px] text-fg">{d.next_decision?.date ?? 'not set yet'}</b>
+          {d.next_decision && <div className="text-[11px] text-muted">in {d.next_decision.days} days{d.next_decision.forecast != null ? ` · consensus ${pc(d.next_decision.forecast)}` : ''}</div>}</div>
+      </div>
+    </section>
+  )
+}

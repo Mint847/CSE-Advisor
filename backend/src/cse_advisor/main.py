@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from .strategy.recommend import plan_summary, split_engines
 from . import engine as eng
-from . import accounts, alerts_api, auth, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, screener, telegram_bot, world_api
+from . import accounts, alerts_api, auth, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
 from .auth import User, current_user, require_admin
 from .config import FRONTEND_DIST, env, pattern_catalog, settings
 from .cse_client import CDN
@@ -73,11 +73,28 @@ async def lifespan(_: FastAPI):
                   misfire_grace_time=4 * 3600, coalesce=True)
     sched.add_job(ipo_watch.poll, IntervalTrigger(minutes=15, timezone=tz), id="ipo_watch", coalesce=True, max_instances=1, misfire_grace_time=None)
     try:                                        # the owner's world / IPO alert rules, so the ALERTS page shows them from the start
-        from . import world_alerts
+        from . import rates_alerts, world_alerts
         world_alerts.ensure_default_rules()
+        rates_alerts.ensure_default_rule()
     except Exception as exc:  # noqa: BLE001
         log.warning("world alert rules: %s", exc)
-    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll)):     # at start-up too (catches up when the figures are old)
+    # Sri Lanka rates: market reports every 30 min in market hours, the calendar every 6 h, decision days every 5 min
+    from . import lk_rates, rates_study
+    rc = lk_rates.cfg()
+    sched.add_job(lk_rates.poll_feed, IntervalTrigger(minutes=int(rc["feed_every_minutes"]), timezone=tz), id="rates_feed", coalesce=True,
+                  max_instances=1, misfire_grace_time=None)
+    sched.add_job(lk_rates.poll_policy, IntervalTrigger(hours=6, timezone=tz), id="rates_calendar", coalesce=True, max_instances=1,
+                  misfire_grace_time=None)
+    sched.add_job(lk_rates.decision_watch, IntervalTrigger(minutes=5, timezone=tz), id="rates_decision", coalesce=True, max_instances=1,
+                  misfire_grace_time=None)
+    sched.add_job(lk_rates.heads_up, CronTrigger(hour=8, minute=5, timezone=tz), id="rates_due", misfire_grace_time=4 * 3600, coalesce=True)
+    sched.add_job(rates_study.run, CronTrigger(day=1, hour=3, minute=30, timezone=tz), id="rates_study", misfire_grace_time=24 * 3600, coalesce=True)
+
+    def _rates_start() -> None:
+        lk_rates.catch_up()
+        if rates_study.saved() is None:
+            rates_study.run()
+    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start)):     # at start-up too (catches up when the figures are old)
         t = threading.Timer(delay, fn)
         t.daemon = True
         t.start()
@@ -96,6 +113,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CSE Advisor", lifespan=lifespan)
 app.include_router(alerts_api.router)         # alerts, inbox, notes
 app.include_router(market_api.router)         # heatmap, news feed, calendar, key stats, quote card
+app.include_router(rates_api.router)          # Sri Lanka rates (RATES page, MKT card)
 app.include_router(world_api.router)          # GLB extras: world earnings, filings, report calendar, IPOs (before the /{symbol} routes)
 app.include_router(globalstocks_api.router)   # world stocks (GLB)
 app.include_router(quant_api.router)          # quant figures (QNT, gs-quant maths)

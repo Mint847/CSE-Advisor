@@ -306,6 +306,32 @@ export interface WorldEarnings {
   /** TradingView's single figures (market cap, TTM revenue / profit, estimates, target): USD for Korean stocks. */
   figures_currency?: string | null
 }
+export interface RateEventRow {
+  id: string; kind: 'decision' | 'cpi' | 'ncpi' | 'gdp' | 'crr'; date: string; at: string | null; title: string
+  actual: number | null; previous: number | null; forecast: number | null; days: number
+  change_bp?: number | null; surprise_bp?: number | null; text?: string; verb?: string
+}
+export interface CurvePoint { maturity: string; years: number; mid: number; bid: number; ask: number; prev_mid: number | null }
+export interface Curve { date: string; session: 'open' | 'close'; points: CurvePoint[] }
+export interface RateRow { code: string; label: string; value: number; as_of: string; d1: number | null; w1: number | null; m1: number | null; since_decision: number | null }
+export interface StudyCell { n: number; median?: number; mean?: number; up?: number; few?: boolean }
+export interface RatesStudy {
+  by_kind: Record<'hike' | 'cut' | 'hold', Record<string, Record<string, StudyCell>>>
+  by_surprise: Record<'surprise' | 'expected', Record<string, Record<string, StudyCell>>>
+  recent: { date: string; kind: string; change_bp: number; rate: number; surprise: boolean | null; returns: Record<string, Record<string, number>> }[]
+  series: Record<string, string>; horizons: number[]; counts: Record<string, number>; since: string | null; run_at: string
+  available: Record<string, [string, string]>
+}
+export interface Rates {
+  opr: { value: number; as_of: string } | null; last_decision: RateEventRow | null; next_decision: RateEventRow | null
+  cpi: { value: number; as_of: string; real_rate: number | null } | null; usdlkr: { value: number; as_of: string } | null
+  table: RateRow[]; charts: Record<string, [string, number][]>; labels: Record<string, string>; policy_all: [string, number][]
+  curves: { now: Curve | null; week?: Curve | null; month?: Curve | null; decision?: Curve | null }
+  decisions: RateEventRow[]; upcoming: RateEventRow[]; releases: RateEventRow[]; study: RatesStudy | null
+  mine_since_decision: { symbol: string; change: number; as_of: string }[]
+  headlines: { title: string; link: string; outlet: string | null; published: string | null }[]
+  sources: { feed: string | null; calendar: string | null; policy: string | null }; years: number
+}
 export interface WorldMarket {
   market: string; label: string; status: 'open' | 'lunch' | 'pre' | 'post' | 'closed' | 'holiday'; open: boolean; local_time: string
   next_change: string | null; next_what: 'opens' | 'closes' | 'reopens' | null; next_colombo: string | null; early_close: string | null; holidays_known: boolean
@@ -626,6 +652,9 @@ export const api = {
   worldCalendar: (days = 14) => req<{ rows: WorldCalRow[] }>(`/api/global/calendar?days=${days}`),
   ipos: () => req<IpoList>('/api/global/ipos'),
   worldMarkets: () => req<{ markets: WorldMarket[] }>('/api/global/markets'),
+  rates: (years = 2) => req<Rates>(`/api/rates?years=${years}`),
+  ratesRefresh: () => req<Record<string, unknown>>('/api/rates/refresh', { method: 'POST' }),
+  ratesStudy: () => req<{ started: boolean }>('/api/rates/study', { method: 'POST' }),
   ipoWatchAdd: (name: string) => req('/api/global/ipos/watch', { method: 'POST', body: JSON.stringify({ name }) }),
   ipoWatchDelete: (id: number) => req(`/api/global/ipos/watch/${id}`, { method: 'DELETE' }),
   ipoRun: () => req<Record<string, unknown>>('/api/global/ipos/run', { method: 'POST' }),

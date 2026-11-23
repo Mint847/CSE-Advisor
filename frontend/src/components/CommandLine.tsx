@@ -35,6 +35,7 @@ export const FUNCTIONS: { code: string; text: string; global?: boolean }[] = [
   { code: 'QLAB', text: 'Quant Lab: test a buying and selling rule on past prices (gs-quant engine)', global: true },
   { code: 'EQS', text: 'Your own screener: filter every listed stock on price, trend, risk and more', global: true },
   { code: 'RES', text: 'Results: every quarterly statement posted lately, with EPS, P/E and the earnings signal', global: true },
+  { code: 'RATE', text: 'Sri Lanka rates: CBSL policy rate, T-bill and bond yields, yield curve, inflation, the next decision', global: true },
   { code: 'ALRT', text: 'Alerts: your own price and pattern alerts, and the inbox', global: true },
   { code: 'NOTES', text: 'Notes on all your stocks (search, tags)', global: true },
   { code: 'SET', text: 'Settings & jobs', global: true },
@@ -44,7 +45,7 @@ export const FUNCTIONS: { code: string; text: string; global?: boolean }[] = [
 ]
 const TAB_OF: Record<string, string> = { GP: 'rec', CMP: 'cmp', SMC: 'smc', DES: 'des', LIQ: 'liq', CN: 'cn', CAT: 'cn', CACS: 'cacs', QNT: 'qnt', NOTE: 'note', PAT: 'rec' }
 const TF_OF: Record<string, string> = { '1M': '1m', '5M': '5m', '15M': '15m', '1H': '1h', '4H': '4h', '1D': '1D', '1W': '1W' }
-const GLOBAL_ROUTE: Record<string, string> = { WL: '/', ALL: '/?view=all', PORT: '/positions', MKT: '/market', WEI: '/market', SCR: '/screener', JRN: '/journal', GLB: '/global', WORLD: '/global', HMAP: '/heatmap', NEWS: '/news', CAL: '/calendar', QLAB: '/lab', LAB: '/lab', EQS: '/eqs', SCREEN: '/eqs', RES: '/results', RESULTS: '/results', EARN: '/results', ALRT: '/alerts', ALERTS: '/alerts', NOTES: '/notes', SET: '/settings', ACCT: '/account' }
+const GLOBAL_ROUTE: Record<string, string> = { WL: '/', ALL: '/?view=all', PORT: '/positions', MKT: '/market', WEI: '/market', SCR: '/screener', JRN: '/journal', GLB: '/global', WORLD: '/global', HMAP: '/heatmap', NEWS: '/news', CAL: '/calendar', QLAB: '/lab', LAB: '/lab', EQS: '/eqs', SCREEN: '/eqs', RES: '/results', RESULTS: '/results', EARN: '/results', RATE: '/rates', RATES: '/rates', OPR: '/rates', BOND: '/rates', ALRT: '/alerts', ALERTS: '/alerts', NOTES: '/notes', SET: '/settings', ACCT: '/account' }
 
 interface Props { onHelp: () => void; inputRef: React.RefObject<HTMLInputElement | null> }
 

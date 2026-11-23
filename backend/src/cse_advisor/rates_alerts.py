@@ -1,0 +1,162 @@
+"""Alerts for Sri Lanka rates (alert kind `rates`, inbox heading "Rates & macro").
+
+Everything goes to the inbox. What also goes to Telegram depends on the rule's `telegram` setting:
+  "big" (the default, the user's choice 23 Nov 2026): rate decisions, their heads-up and inflation releases always;
+        T-bill auctions and bond yields only on big moves (settings rates.alert_*_bp);
+  "all": everything; "decisions": decisions, heads-ups and inflation only; "none": inbox only.
+Each item carries a level ("decision" | "big" | "routine") that the rule's setting is checked against."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import lk_rates as L
+from .db import Preference, RateEvent, SessionLocal, UserAlert
+
+DEFAULT_KEY = "rates_default_rule_made"
+
+
+def ensure_default_rule() -> None:
+    from . import accounts
+    with SessionLocal.begin() as s:
+        if s.get(Preference, DEFAULT_KEY) is not None:
+            return
+        owner = accounts.telegram_owner(s)
+        if s.scalar(select(UserAlert.id).where(UserAlert.user_id == owner, UserAlert.kind == "rates")) is None:
+            s.add(UserAlert(user_id=owner, symbol="*", kind="rates", params={"telegram": "big"}))
+        s.add(Preference(key=DEFAULT_KEY, value=True))
+
+
+def send(items: list[dict[str, Any]]) -> dict[str, Any]:
+    from . import world_alerts
+    if not items:
+        return {"events": 0, "telegram": 0}
+    ensure_default_rule()
+    return world_alerts.emit_many(items, head="🏦 <b>{n} rate updates</b>")
+
+
+def _bp(v: float | None) -> str:
+    return "–" if v is None else f"{v:+.0f} bp"
+
+
+def _study_line(kind: str) -> str | None:
+    from .rates_study import saved
+    st = saved()
+    row = ((st or {}).get("by_kind") or {}).get(kind) or {}
+    a = (row.get("^ASPI") or {}).get("20")
+    b = (row.get("sector:BNK") or {}).get("20")
+    if not a or not a.get("n"):
+        return None
+    txt = f"after past {kind}s ({a['n']}), the ASPI was {a['median'] * 100:+.1f}% (median) 20 sessions later"
+    if b and b.get("n"):
+        txt += f", banks {b['median'] * 100:+.1f}%"
+    return txt + (" (few cases)" if a["n"] < 5 else "")
+
+
+def decision_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
+    w = L.decision_words(float(e["actual"]), e.get("previous"), e.get("forecast"))
+    kind = "hike" if (w["change_bp"] or 0) > 0 else "cut" if (w["change_bp"] or 0) < 0 else "hold"
+    extra = []
+    tb = L.last(s, L.BILLS[12])
+    if tb:
+        extra.append(f"12-month T-bill {tb[1]:.2f}% ({tb[0]:%d %b})")
+    line = _study_line(kind) if kind != "hold" else None
+    text = w["text"] + "." + (f" {'; '.join(extra)}." if extra else "") + (f" History: {line}." if line else "")
+    icon = "🔺" if kind == "hike" else "🔻" if kind == "cut" else "⏸️"
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:decision:{e['date']}", "tg_level": "decision", "rank": 100,
+            "data": {"type": "decision", "rate": e["actual"], "previous": e.get("previous"), "forecast": e.get("forecast"),
+                     "change_bp": w["change_bp"], "surprise_bp": w["surprise_bp"], "date": str(e["date"])},
+            "telegram": f"{icon} <b>Policy rate</b> {text}"}
+
+
+def inflation_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
+    name = "CCPI (Colombo)" if e["kind"] == "cpi" else "NCPI (national)"
+    opr = L.value_on_or_before(s, L.OPR, e["date"])
+    real = f"; real policy rate {opr[1] - float(e['actual']):+.2f}%" if opr else ""
+    fc = f", forecast {e['forecast']}%" if e.get("forecast") is not None else ""
+    text = f"{name} inflation {e['actual']}% a year (previous {e.get('previous')}%{fc}){real}."
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:{e['kind']}:{e['date']}", "tg_level": "decision", "rank": 80,
+            "data": {"type": e["kind"], "actual": e["actual"], "previous": e.get("previous"), "date": str(e["date"])},
+            "telegram": f"📈 <b>Inflation</b> {text}"}
+
+
+def due_item(s: Session, r: RateEvent, today: date) -> dict[str, Any] | None:
+    when = "today" if r.date == today else "tomorrow"
+    if r.kind == "decision":
+        cur = L.last(s, L.OPR)
+        fc = f"consensus {'hold' if cur and r.forecast is not None and abs(r.forecast - cur[1]) < 1e-9 else 'a move'} at {r.forecast:.2f}%" \
+            if r.forecast is not None else "no consensus published yet"
+        tb = L.last(s, L.BILLS[12])
+        text = f"CBSL announces its policy rate decision {when} ({r.date:%a %d %b}; usually early morning Colombo time). "
+        text += (f"Now {cur[1]:.2f}%; " if cur else "") + fc + (f"; 12-month T-bill {tb[1]:.2f}%." if tb else ".")
+        return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:due:{r.id}", "tg_level": "decision", "rank": 90,
+                "data": {"type": "due", "date": str(r.date)}, "telegram": f"⏰ <b>Policy rate</b> {text}"}
+    text = f"CCPI inflation for last month is published {when} ({r.date:%a %d %b}); previous {r.previous}%."
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:due:{r.id}", "tg_level": "routine", "rank": 10,
+            "data": {"type": "due", "date": str(r.date)}, "telegram": f"⏰ {text}"}
+
+
+def releases(events: list[dict[str, Any]]) -> dict[str, Any]:
+    if not events:
+        return {"events": 0, "telegram": 0}
+    recent = date.today() - timedelta(days=3)                   # an old release found late is stored, not announced
+    with SessionLocal() as s:
+        items = []
+        for e in events:
+            if e["actual"] is None or e["date"] < recent:
+                continue
+            if e["kind"] == "decision":
+                items.append(decision_item(s, e))
+            elif e["kind"] in ("cpi", "ncpi"):
+                items.append(inflation_item(s, e))
+    return send(items)
+
+
+def bills_item(s: Session, b: dict[str, Any]) -> dict[str, Any]:
+    c = L.cfg()
+    parts, big = [], False
+    for t in (3, 6, 12):
+        if t not in b["yields"]:
+            continue
+        ch = b["changes_bp"].get(t)
+        four = L.value_on_or_before(s, L.BILLS[t], b["date"] - timedelta(days=27))
+        ch4 = (b["yields"][t] - four[1]) * 100 if four else None
+        big |= (ch is not None and abs(ch) >= c["alert_bill_bp"]) or (ch4 is not None and abs(ch4) >= c["alert_bill_4w_bp"])
+        parts.append(f"{t}M {b['yields'][t]:.2f}% ({_bp(ch)}" + (f", 4 wk {_bp(ch4)}" if ch4 is not None else "") + ")")
+    text = "T-bill auction: " + " · ".join(parts) + "."
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:bills:{b['date']}", "tg_level": "big" if big else "routine",
+            "rank": 50 if big else 20, "data": {"type": "bills", "yields": b["yields"], "changes_bp": b["changes_bp"], "date": str(b["date"]), "big": big},
+            "telegram": f"🧾 <b>T-bills</b> {text}"}
+
+
+def bonds_item(s: Session, b: dict[str, Any]) -> dict[str, Any] | None:
+    c = L.cfg()
+    moves = [(q["mid"] - q["prev_mid"]) * 100 for q in b["quotes"] if q.get("prev_mid") is not None]
+    avg = sum(moves) / len(moves) if moves else None
+    bench = []
+    big = avg is not None and abs(avg) >= c["alert_bond_bp"]
+    for yrs in (5, 7):
+        now = L.value_on_or_before(s, L.BENCH[yrs], b["date"])
+        then = L.value_on_or_before(s, L.BENCH[yrs], b["date"] - timedelta(days=7))
+        if now and now[0] == b["date"]:
+            ch5 = (now[1] - then[1]) * 100 if then and then[0] < b["date"] else None
+            big |= ch5 is not None and abs(ch5) >= c["alert_bond_5d_bp"]
+            bench.append(f"{yrs}-yr {now[1]:.2f}%" + (f" (week {_bp(ch5)})" if ch5 is not None else ""))
+    if avg is None and not bench:
+        return None
+    text = ("Bond yields " + (f"{'up' if avg > 0 else 'down' if avg < 0 else 'flat'} {abs(avg):.0f} bp on average " if avg is not None else "")
+            + f"({len(b['quotes'])} bonds quoted)" + (": " + ", ".join(bench) if bench else "") + ".")
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:bonds:{b['date']}:{b['session']}", "tg_level": "big" if big else "routine",
+            "rank": 45 if big else 15, "data": {"type": "bonds", "avg_bp": avg, "date": str(b["date"]), "session": b["session"], "big": big, "url": b.get("url")},
+            "telegram": f"📊 <b>Bonds</b> {text}"}
+
+
+def markets(new: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    recent = date.today() - timedelta(days=2)
+    with SessionLocal() as s:
+        items = [bills_item(s, b) for b in new.get("bills", []) if b["date"] >= recent]
+        items += [x for b in new.get("bonds", []) if b["date"] >= recent and b["session"] == "close" and (x := bonds_item(s, b))]
+    return send(items)
