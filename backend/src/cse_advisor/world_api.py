@@ -28,10 +28,14 @@ def world_calendar(days: int = Query(14, ge=1, le=90), _: User = Depends(current
 
 
 @router.get("/api/global/markets")
-def world_markets_board(_: User = Depends(current_user)) -> dict[str, Any]:
-    """Open / closed for each market behind the GLB list (worked out from trading hours; no network call)."""
+def world_markets_board(set: str = Query("list", pattern="^(list|major)$"), _: User = Depends(current_user)) -> dict[str, Any]:
+    """Open / closed for each market behind the GLB list, or (set=major) the major world markets plus the CSE with each
+    one's session times for the page's ticking timers (worked out from trading hours; no network call)."""
+    from datetime import datetime, timezone
     from . import world_markets
     from .globalstocks import split
+    if set == "major":
+        return {"now": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "markets": world_markets.major_board()}
     with SessionLocal() as s:
         exchanges = [split(g.symbol)[0] for g in s.scalars(select(GlobalStock))]
     return {"markets": world_markets.board(exchanges or ["NASDAQ"])}

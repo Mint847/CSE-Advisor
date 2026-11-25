@@ -35,6 +35,26 @@ def ensure_default_rules() -> None:
         s.add(Preference(key=DEFAULT_KEY, value=True))
 
 
+V2_KEY = "world_defaults_v2"
+
+
+def ensure_v2_rules() -> None:
+    """Once (the user's choice after the NVDA +34% day, 23 Nov 2026): big intraday moves and major news reach Telegram.
+    The owner's world_move rule gets Telegram on (level alerts only; the nightly recap stays in the inbox) and a
+    world_news rule is added."""
+    from . import accounts
+    ensure_default_rules()
+    with SessionLocal.begin() as s:
+        if s.get(Preference, V2_KEY) is not None:
+            return
+        owner = accounts.telegram_owner(s)
+        for r in s.scalars(select(UserAlert).where(UserAlert.user_id == owner, UserAlert.kind == "world_move", UserAlert.symbol == "*")):
+            r.params = {**(r.params or {}), "telegram": True}
+        if s.scalar(select(UserAlert.id).where(UserAlert.user_id == owner, UserAlert.kind == "world_news")) is None:
+            s.add(UserAlert(user_id=owner, symbol="*", kind="world_news", params={"telegram": True}))
+        s.add(Preference(key=V2_KEY, value=True))
+
+
 def _matches(rule: UserAlert, symbol: str | None) -> bool:
     return rule.symbol == "*" or (symbol is not None and rule.symbol == symbol)
 
@@ -59,7 +79,7 @@ def emit_many(items: list[dict[str, Any]], head: str | None = None) -> dict[str,
     from . import accounts, alerts, telegram_bot
     if not items:
         return {"events": 0, "telegram": 0}
-    ensure_default_rules()
+    ensure_v2_rules()
     kinds = {i["kind"] for i in items}
     with SessionLocal() as s:
         rules = list(s.scalars(select(UserAlert).where(UserAlert.kind.in_(kinds), UserAlert.active.is_(True))))

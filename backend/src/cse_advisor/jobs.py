@@ -247,6 +247,25 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
                 from . import telegram_bot
                 telegram_bot.send_digest([x for x in own if x in owner_wl] + [x for x in own if x not in owner_wl], out["alerts"])
                 _mark_notified([x["id"] for x in out["new_announcements"] if x["symbol"] in mine and (x.get("materiality") or 0) >= 3])
+        with steps.step("corporate actions"):
+            from . import dividends
+            out["corp_events"] = dividends.poll_recent()
+            with SessionLocal() as s:
+                unfinished = not dividends.backfill_state(s).get("finished")
+            if unfinished:                                       # a start-up backfill cut short carries on, 80 companies a night
+                out["corp_backfill"] = dividends.backfill(limit=80)
+        with steps.step("sector drivers & fx"):
+            from . import drivers, fxcom
+            out["fxcom"] = sum(fxcom.top_up().values())
+            out["drivers"] = drivers.poll()
+        with steps.step("insider & crossing alerts"):
+            from . import flows, insiders
+            out["insider_alerts"] = insiders.alert_new()
+            out["crossing_alerts"] = flows.alert_unusual()
+        with steps.step("rates sensitivity & signals"):
+            from . import rates_alerts, rates_sensitivity
+            out["rates_sensitivity"] = len((rates_sensitivity.run() or {}).get("rows") or [])
+            out["rates_signals"] = rates_alerts.signals()
         with steps.step("backup"):
             out["backup"] = backup_db()
         with steps.step("offsite backup"):

@@ -15,6 +15,28 @@ Both go in `backend/.env`; restart the app after.
 Without them everything else still works: the earnings card, beat/miss and report dates come from TradingView.
 **Data health** (the footer, then Details) shows each source as current, off or in error.
 
+## Market timers (top of GLB)
+
+One tile per major market (US, London, Frankfurt, Tokyo, Hong Kong, Shanghai, India, Korea, Australia) and the CSE, open
+markets first. All times are Colombo time.
+
+- **Open**: a big HH:MM:SS countdown to the close, ticking every second. Underneath: when it opened, how long it has been
+  open, and a bar through the session.
+- **Lunch** (Tokyo, Hong Kong, Shanghai): the countdown pauses, with the time trading resumes. The time left counts
+  trading time only.
+- **At the close**: the timer reads 00:00:00 and stops. The tile then shows when it closed and "opens Tue 20:00 · in
+  17:29:12". At the next open the countdown starts again.
+- **US pre-market and after hours**: shown as such, with the time to the open.
+- **Today's hours timeline** (fold it away with the link at the top right): every market's trading hours across 00:00–24:00
+  Colombo, with an amber "now" line. On a phone it scrolls sideways inside its own box.
+- **Holidays**:
+  - **US**: holidays and early closes (e.g. 13:00 New York the day after Thanksgiving) are known.
+  - **CSE**: Poya days and other closures come from the CSE's own market status.
+  - **Elsewhere**: a public holiday is not known ("holidays not known" on the tile), so the tile can show the market as
+    open on a holiday.
+- **Your device's clock**: the server sends the session times, and the page corrects for a device clock that is a little
+  off.
+
 ## The GLB list
 
 - **Next report**: the next results date (amber if within 7 days); hover for the Colombo time.
@@ -54,13 +76,29 @@ Without them everything else still works: the earnings card, beat/miss and repor
 
 ## Alerts (inbox heading "World & IPOs")
 
-Three rules were made for you; change them on the ALERTS page, under "World stocks (GLB) & IPOs".
+Four rules were made for you; change them on the ALERTS page, under "World stocks (GLB) & IPOs".
 
 | Rule | When | Default |
 |---|---|---|
 | World stock results | 08:05 heads-up for GLB stocks reporting in the next 24 hours; then the result (EPS and revenue vs estimate, grade), checked every 15 minutes around the expected time; for US stocks also the moment the 8-K "results" filing appears (needs SEC_CONTACT) | Inbox + Telegram |
-| World stock big move | A GLB stock moved 4% or more in a session, with the first headline around it | Inbox only |
+| World stock big move | **Live:** a GLB stock is up or down 5% on the day (or in US pre-market / after hours), then again at each further 5% (10%, 15%…), with the newest headline. The next morning's recap of 4%+ closes stays in the inbox. | Inbox + Telegram |
+| World stock major news | A headline about a major event for the company itself: a leadership change, a takeover or merger, a guidance change, a probe or lawsuit, a ban or sanctions, distress. One alert per company per type per day, however many outlets carry it. | Inbox + Telegram |
 | IPO news | Each stage of a followed IPO (below) | Inbox + Telegram |
+
+## Live during market hours
+
+Every 5 minutes while a GLB stock's market is active (US: 14:30–06:30 Colombo, including pre-market and after hours;
+Korea: 05:30–12:00 Colombo):
+- **Quotes:** the GLB list and stock pages show TradingView's delayed quote (15 min for US stocks, 20 for Korea), with
+  the pre-market and after-hours change. A **LIVE** chip marks any stock moving 5% or more.
+- **Today's candle:** it is drawn on the daily chart and in the sparkline during the day, and a 4%+ move appears under
+  "Last big move" the same day. The night run then replaces today's candle with the final one.
+- **Headlines:** Finnhub (US stocks, within minutes) and Google News, about every 10–30 minutes per stock. They appear in
+  the NEWS tab, which refreshes by itself and marks headlines from the last 3 hours as NEW.
+- **Health:** Data health shows "World live quotes & news". If the quote feed fails, it says so there, and the stock
+  page says "last stored close (live quote failed)" instead of showing an old price as if it were current.
+
+The engines (CLS / LVL / SMC) still run once a night on world stocks.
 
 ## IPOs
 

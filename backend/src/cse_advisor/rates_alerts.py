@@ -4,10 +4,14 @@ Everything goes to the inbox. What also goes to Telegram depends on the rule's `
   "big" (the default, the user's choice 23 Nov 2026): rate decisions, their heads-up and inflation releases always;
         T-bill auctions and bond yields only on big moves (settings rates.alert_*_bp);
   "all": everything; "decisions": decisions, heads-ups and inflation only; "none": inbox only.
-Each item carries a level ("decision" | "big" | "routine") that the rule's setting is checked against."""
+Each item carries a level ("decision" | "big" | "routine") that the rule's setting is checked against.
+
+signals(): alerts when the picture really changes (level "big", each change once; state in Preference
+rates_signal_state): the bill market's pricing flips (none / hike / cut), the real policy rate changes sign, a T-bill
+auction sells under 75% of the offer, or shares vs T-bills flips (the yield gap crosses zero by more than 0.5 pp)."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -92,6 +96,13 @@ def due_item(s: Session, r: RateEvent, today: date) -> dict[str, Any] | None:
         tb = L.last(s, L.BILLS[12])
         text = f"CBSL announces its policy rate decision {when} ({r.date:%a %d %b}; usually early morning Colombo time). "
         text += (f"Now {cur[1]:.2f}%; " if cur else "") + fc + (f"; 12-month T-bill {tb[1]:.2f}%." if tb else ".")
+        try:
+            from .rates_outlook import preview
+            pv = preview(s, today)
+            if pv:
+                text += f" Going in: {pv['text']}"
+        except Exception:  # noqa: BLE001
+            pass
         return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:due:{r.id}", "tg_level": "decision", "rank": 90,
                 "data": {"type": "due", "date": str(r.date)}, "telegram": f"⏰ <b>Policy rate</b> {text}"}
     text = f"CCPI inflation for last month is published {when} ({r.date:%a %d %b}); previous {r.previous}%."
@@ -160,3 +171,78 @@ def markets(new: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         items = [bills_item(s, b) for b in new.get("bills", []) if b["date"] >= recent]
         items += [x for b in new.get("bonds", []) if b["date"] >= recent and b["session"] == "close" and (x := bonds_item(s, b))]
     return send(items)
+
+
+# ---------------------------------------------------------------- the signals: alerts on real changes only
+def _item(key: str, text: str, icon: str, data: dict[str, Any], rank: int = 70) -> dict[str, Any]:
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:signal:{key}", "tg_level": "big", "rank": rank,
+            "data": {"type": "signal", **data}, "telegram": f"{icon} <b>Rates</b> {text}"}
+
+
+def signal_items(state: dict[str, Any], pr: dict[str, Any], infl: dict[str, Any] | None, gap: dict[str, Any] | None,
+                 auctions: list[dict[str, Any]], c: dict[str, Any], today: date) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(alerts, new state). A signal seen for the first time is only recorded, so nothing fires on the first run."""
+    from .rates_outlook import VERDICT_WORDS
+    new, items = dict(state), []
+    v = pr.get("verdict")
+    if v and v != "unknown":
+        new["pricing"] = v
+        if state.get("pricing") not in (None, v):
+            m = pr.get("m12") or {}
+            items.append(_item(f"pricing:{v}:{m.get('date')}",
+                               f"The bill market is now {VERDICT_WORDS[v]} (was: {VERDICT_WORDS.get(state['pricing'], state['pricing'])}). "
+                               f"The 12-month T-bill is {m.get('spread_bp') or 0:+.0f} bp from the policy rate against a usual {m.get('usual_bp') or 0:+.0f} bp.",
+                               "🔺" if v == "hike" else "🔻" if v == "cut" else "⏸️", {"signal": "pricing", "verdict": v, "was": state["pricing"]}))
+    if infl and infl.get("real_rate") is not None:
+        sign = "+" if infl["real_rate"] >= 0 else "-"
+        new["real"] = sign
+        if state.get("real") not in (None, sign):
+            text = (f"The real policy rate turned negative: CCPI inflation {infl['value']:.1f}% is now above the {infl['opr']:.2f}% policy rate "
+                    f"({infl['real_rate']:+.2f}%). Negative real rates add pressure on CBSL to raise rates." if sign == "-" else
+                    f"The real policy rate is positive again: policy rate {infl['opr']:.2f}% against CCPI inflation {infl['value']:.1f}% ({infl['real_rate']:+.2f}%).")
+            items.append(_item(f"real:{sign}:{infl['date']}", text, "🌡️", {"signal": "real_rate", "value": infl["real_rate"]}))
+    if gap:
+        g, th, side = gap["gap_pp"], float(c["gap_flip_pp"]), state.get("gap")
+        now_side = "+" if g > th else "-" if g < -th else (side or ("+" if g >= 0 else "-"))
+        new["gap"] = now_side
+        if side not in (None, now_side):
+            text = (f"Shares now earn more than T-bills: the CSE's earnings yield {gap['earnings_yield']:.1f}% (P/E {gap['pe']:.1f}) against "
+                    f"{gap['bill_net']:.2f}% on the T-bill, a {g:+.1f} pp gap." if now_side == "+" else
+                    f"T-bills now pay more than shares earn: {gap['bill_net']:.2f}% on the T-bill against the CSE's earnings yield "
+                    f"{gap['earnings_yield']:.1f}% (P/E {gap['pe']:.1f}), a {g:+.1f} pp gap. Risk-free bills beating the market's earnings is usually a headwind for shares.")
+            items.append(_item(f"gap:{now_side}:{today}", text, "⚖️", {"signal": "yield_gap", "gap_pp": g}))
+    weak = float(c["auction_weak_pct"]) / 100
+    seen = set(state.get("weak_seen") or [])
+    for a in auctions:
+        if a.get("ratio") is None or a["date"] in seen:
+            continue
+        if a["ratio"] < weak and "weak_seen" in state:
+            items.append(_item(f"weak:{a['date']}", f"Weak T-bill auction on {a['date']}: {a['sold']:.1f} bn sold of {a['offered']:.0f} bn offered "
+                               f"({a['ratio'] * 100:.0f}%, under {c['auction_weak_pct']}%). Weak demand usually pushes yields up.",
+                               "🧾", {"signal": "weak_auction", "ratio": a["ratio"], "date": a["date"]}, rank=60))
+        seen.add(a["date"])
+    new["weak_seen"] = sorted(seen)[-20:]
+    return items, new
+
+
+def signals(new_bills: list[dict[str, Any]] | None = None, today: date | None = None) -> dict[str, Any]:
+    """Check the rate signals and alert what changed. Called after each feed read with new auctions, after the
+    calendar / policy read, and after the evening run (the market P/E)."""
+    import logging
+    from . import rates_outlook as O
+    today = today or date.today()
+    c = O.cfg()
+    try:
+        with SessionLocal() as s:
+            state = O.signal_state(s)
+            pr = O.pricing(s, today, prev=state.get("pricing"))
+            infl = O.inflation(s, today)
+            gap = O.gap_now(s)
+            auctions = O.auction_rows(s, today - timedelta(days=10))
+        items, new = signal_items(state, pr, infl, gap, auctions, c, today)
+        with SessionLocal.begin() as s:
+            s.merge(Preference(key=O.STATE_KEY, value={**new, "at": datetime.utcnow().isoformat(timespec="seconds")}))
+        return send(items)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("rates signals: %s", exc)
+        return {"error": str(exc)[:200]}

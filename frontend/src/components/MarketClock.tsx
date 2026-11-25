@@ -9,12 +9,13 @@ const TONE: Record<WorldMarket['status'], string> = { open: 'text-bull', lunch: 
 
 export function countdown(iso: string | null, now: number): string {
   if (!iso) return ''
-  const m = Math.max(0, Math.round((new Date(iso).getTime() - now) / 60000))
-  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60
-  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${String(mm).padStart(2, '0')}m` : `${mm}m`
+  const s = Math.max(0, Math.floor((new Date(iso).getTime() - now) / 1000))
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
+  const p = (n: number) => String(n).padStart(2, '0')
+  return d > 0 ? `${d}d ${h}h` : `${p(h)}:${p(m)}:${p(x)}`
 }
 
-/** The markets, re-read every minute (and whenever a status change is due), the countdown every 20 seconds. */
+/** The markets, re-read every minute (and whenever a status change is due), the countdown every second. */
 export function useWorldMarkets() {
   const [rows, setRows] = useState<WorldMarket[] | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -22,7 +23,7 @@ export function useWorldMarkets() {
     let alive = true
     const load = () => api.worldMarkets().then(r => { if (alive) setRows(r.markets) }).catch(() => {})
     load()
-    const a = window.setInterval(load, 60_000), b = window.setInterval(() => setNow(Date.now()), 20_000)
+    const a = window.setInterval(load, 60_000), b = window.setInterval(() => setNow(Date.now()), 1000)
     return () => { alive = false; window.clearInterval(a); window.clearInterval(b) }
   }, [])
   // a change passed since the last read: re-read straight away

@@ -78,6 +78,22 @@ def entry_scale(b: S.Bundle, entry_date: Any, entry_price: float) -> tuple[float
 
 
 # ------------------------------------------------------------------ equity curve
+def tbill_index(s: Session, days: pd.DatetimeIndex) -> pd.Series | None:
+    """Money left in 12-month T-bills over the same days (100 at the start): each day earns the latest auction yield
+    (falling back to the 3-month bill) for the calendar days since the last session. Tax-free for individuals."""
+    from .. import lk_rates as L
+    pts = L.series(s, L.BILLS[12]) or L.series(s, R.TBILL)
+    if not pts or len(days) < 2:
+        return None
+    y = pd.Series({pd.Timestamp(d): v for d, v in pts}).sort_index()
+    y = y.reindex(y.index.union(days)).sort_index().ffill().reindex(days)
+    if y.isna().all():
+        return None
+    gaps = pd.Series(days, index=days).diff().dt.days.fillna(0)
+    growth = (1 + y.shift(1).bfill() / 100 * gaps / 365).fillna(1.0)
+    return growth.cumprod() * 100
+
+
 def equity_curve(s: Session, uid: str) -> dict[str, Any]:
     pos = _positions(s, uid)
     if not pos:
@@ -132,8 +148,9 @@ def equity_curve(s: Session, uid: str) -> dict[str, Any]:
     curve = (1 + r).cumprod() * 100
     a = on_calendar(aspi, days)
     a_idx = a / a.iloc[0] * 100
+    tb = tbill_index(s, days)
     pnl = value + (sales + divs - buys).cumsum()
-    return {"available": True, "curve": curve, "aspi": a_idx, "value": value, "pnl": pnl,
+    return {"available": True, "curve": curve, "aspi": a_idx, "tbill": tb, "value": value, "pnl": pnl,
             "dividends": round(float(divs.sum()), 2), "money_in": round(float(buys.sum()), 2), "money_out": round(float(sales.sum()), 2),
             "start": str(days[0].date()), "skipped": sorted(set(skipped)), "entry_estimated": sorted(set(x.split(".")[0] for x in estimated)),
             "fee_pct_per_side": round(f * 100, 4)}

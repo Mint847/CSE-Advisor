@@ -269,6 +269,8 @@ export interface GlobalQuote {
   pe?: number | null; div_yield?: number | null; delay_min?: number | null; name?: string | null; stored?: boolean
   /** The currency of market cap and TradingView's other single figures (USD for Korean stocks, whose prices are in KRW). */
   figures_currency?: string | null
+  /** US pre-market / after-hours change (%), and when the live watcher last read this quote (UTC ISO). */
+  pre_change?: number | null; post_change?: number | null; live_at?: string | null
 }
 export interface GlobalHeadline { title: string; link: string; outlet: string | null; published: string | null; tone: number | null; market: boolean }
 export interface GlobalRow {
@@ -283,7 +285,8 @@ export interface WorldEarnBrief {
   currency?: string | null; figures_currency?: string | null; next: string | null; next_time: 'amc' | 'bmo' | null; next_colombo: string | null; days: number | null; pe: number | null; fwd_pe: number | null
   surprise: number | null; rev_surprise: number | null; grade: string | null; period: string | null; reported: string | null
 }
-export interface GlobalList { rows: GlobalRow[]; groups: string[]; move_pct: number; run: { at: string; ok: boolean } | null; running: boolean; ipos?: IpoRow[] }
+export interface GlobalList { rows: GlobalRow[]; groups: string[]; move_pct: number; run: { at: string; ok: boolean } | null; running: boolean; ipos?: IpoRow[]
+  live?: { at: string | null; error: string | null } }
 export interface WorldNext { date: string; time: 'amc' | 'bmo' | null; when: string; at_utc: string | null; colombo: string | null; eps_est: number | null; rev_est: number | null; est_currency: string; days: number }
 export interface WorldQuarter {
   period: string; label: string; eps: number; yoy: number | null; revenue: number | null; net_income: number | null; rev_yoy: number | null
@@ -330,7 +333,56 @@ export interface Rates {
   decisions: RateEventRow[]; upcoming: RateEventRow[]; releases: RateEventRow[]; study: RatesStudy | null
   mine_since_decision: { symbol: string; change: number; as_of: string }[]
   headlines: { title: string; link: string; outlet: string | null; published: string | null }[]
-  sources: { feed: string | null; calendar: string | null; policy: string | null }; years: number
+  sources: { feed: string | null; calendar: string | null; policy: string | null; monthly?: string | null }; years: number
+  outlook: RatesOutlook | null; vs_bills: RatesVsBills | null; auctions: RatesAuctions | null; monthly: RatesMonthly | null
+  sensitivity: RatesSensitivity | null
+}
+export type PricingVerdict = 'hike' | 'cut' | 'none' | 'unknown'
+export interface RatesPricingLeg {
+  date: string; spread_bp: number; usual_bp: number | null; excess_bp: number | null; n: number; stale: boolean; verdict: PricingVerdict
+  settling: boolean; yield: number | null; history: [string, number][]
+}
+export interface RatesOutlook {
+  pricing: { m12: RatesPricingLeg | null; m3: RatesPricingLeg | null; verdict: PricingVerdict; words: string; text: string; threshold_bp: number }
+  inflation: { value: number; date: string; target: number; band: number; zone: 'above' | 'below' | 'inside'; gap_pp: number; move_3m: number | null
+    trend: 'rising' | 'falling' | 'steady' | null; real_rate: number | null; opr: number | null; text: string; history: [string, number][] } | null
+  stance: { label: 'Tightening' | 'Easing' | 'On hold'; score: number; lean: string | null; parts: { factor: string; sign: number; text: string }[]
+    history?: { kind: string; n: number; median: number; up: number | null; few: boolean | null; text: string } }
+  preview: { date: string; days: number; forecast: number | null; now: number | null; verdict: PricingVerdict; stance: string; text: string } | null
+}
+export interface RatesGap { pe: number; earnings_yield: number; dividend_yield: number | null; dividend_yield_net: number | null; bill: number; bill_net: number; gap_pp: number; dy_gap_pp: number | null }
+export interface RatesVsBills {
+  now: RatesGap | null; text?: string; pe_source: string | null; pe_date: string | null; bill_label: string | null; bill_date: string | null
+  tbill_tax_pct: number; dividend_tax_pct: number
+  history: [string, number, number, number][]; aspi: [string, number][]; bills: Record<string, [string, number][]>
+  portfolio?: { yield: number; value: number; income: number; dividend_net: number; vs_bill_pp: number | null; blr: number | null
+    stocks: { symbol: string; yield: number | null }[] } | null
+}
+export interface RatesAuction {
+  date: string; offered: number | null; sold: number | null; ratio: number | null
+  tenors: Record<string, { yield: number | null; change_bp: number | null; offered: number | null; sold: number | null }>
+}
+export interface RatesAuctions {
+  rows: RatesAuction[]; last: RatesAuction | null; weak_pct: number; text: string | null; n_all: number
+  after: Record<'weak' | 'normal', { n: number; median_bp: number | null; up: number | null }>
+}
+export interface RatesMonthlyCard { label: string; unit: string; value: number; date: string; change_3m: number | null; what: string; points: [string, number][] }
+export interface RatesMonthly { blr: RatesMonthlyCard | null; psc: RatesMonthlyCard | null; m2: RatesMonthlyCard | null; fer: RatesMonthlyCard | null; notes: string[] }
+export interface RateSensRow {
+  symbol: string; why: 'yours' | 'bank' | 'finance'; name: string | null; sector: string | null; industry: string | null; debt_to_equity: number | null
+  beta: number | null; se: number | null; t: number | null; n: number; r2: number | null; clear: boolean; words: string
+  after: Record<'hike' | 'cut', { n: number; median: number | null }> | null
+}
+export interface RatesSensitivity {
+  run_at: string; since: string; rate: string; rows: RateSensRow[]; decisions: { hike: number; cut: number }
+  market: { beta: number; se: number; t: number | null; n: number; words: string } | null
+}
+/** One market's session for the GLB timers (UTC ISO times; the browser does the ticking). */
+export interface WorldSession {
+  market: string; label: string; zone: string; status: 'open' | 'lunch' | 'pre' | 'post' | 'closed' | 'holiday'; local_time: string; day: string
+  open_at: string | null; close_at: string | null; breaks: [string, string][]; next_open_at: string | null; last_close_at: string | null
+  early_close: string | null; holidays_known: boolean; pre_at?: string; post_until?: string
+  segments: { start: string; end: string; kind: 'regular' | 'pre' | 'post' }[]
 }
 export interface WorldMarket {
   market: string; label: string; status: 'open' | 'lunch' | 'pre' | 'post' | 'closed' | 'holiday'; open: boolean; local_time: string
@@ -360,10 +412,98 @@ export interface GlobalNews { symbol: string; name: string; aliases: string[]; m
 export interface GlobalQuoteCard { symbol: string; name: string; group: string; aliases: string[]; quote: GlobalQuote | null }
 export interface QPoint { time: string; value: number }
 type QFigs = Record<string, unknown> & { missing?: Record<string, string> }
+/** DVD: one cash dividend (XD = ex-dividend date: buy before it to get the dividend). */
+export interface DividendRow {
+  symbol: string; xd: string; payment: string | null; dps: number; label: string | null; announced: string | null; announcement_id: number
+  name?: string | null; sector?: string | null; price?: number | null; yield?: number | null; mine?: boolean
+  sessions_to_xd?: number | null; last_cum_day?: string | null; stage?: 'xd' | 'payment'
+}
+export interface DividendRank {
+  symbol: string; name: string | null; sector: string | null; industry: string | null; price: number | null; ttm_dps: number | null; count: number
+  yield: number | null; last_xd: string | null; next_xd: string | null
+}
+export interface XdStudy { n: number; median_ratio: number | null; share_full: number | null
+  each?: { symbol: string; xd: string; dps: number; before: number; after: number; drop: number; ratio: number; div_pct: number }[] }
+export interface Dividends {
+  upcoming: DividendRow[]; ranking: DividendRank[]; study: XdStudy; days: number; tax_pct: number
+  backfill: { done: number; of: number; finished: boolean }; polled: string | null; dividends_stored: number
+}
+export interface IncomeRow { symbol: string; xd: string; payment: string | null; dps: number; label: string | null; shares: number; gross: number; tax: number; net: number
+  status: 'paid' | 'expected' | 'received' | 'not_received'; edited: boolean }
+export interface ProfitRow { period: string; realised: number; dividends: number; total: number }
+export interface Income {
+  ledger: IncomeRow[]; tax_pct: number; fee_pct_per_side: number
+  profit: { months: ProfitRow[]; years: ProfitRow[]; unrealised: number; open_cost: number }
+  cash: { since: string; deposits: number; withdrawals: number; buys: number; sales: number; dividends: number; balance: number
+    moves: { id: number; date: string; kind: 'deposit' | 'withdrawal'; amount: number; note: string | null }[] } | null
+  totals: { this_year: number; last_12m: number; all_time: number; expected: number }
+}
+/** INSD: one director's trade, from a "Dealings by Directors" announcement. */
+export interface InsiderTrade { symbol: string; announced: string; date: string; director: string; role: string | null; own_account: boolean | null
+  side: 'buy' | 'sell'; qty: number; price: number; value: number; announcement_id: number; mine?: boolean }
+export interface InsiderRank { symbol: string; name: string | null; sector: string | null; bought: number; sold: number; net: number; buyers: number; sellers: number
+  trades: number; last: string; of_mcap: number | null; mine?: boolean }
+export interface OwnershipNote { symbol: string; announced: string; kind: string; category: string; label: string | null; url: string | null; announcement_id: number; mine?: boolean }
+export interface InsiderStudyCell { n: number; median: number | null; beat: number | null }
+export interface Insiders {
+  ranking: InsiderRank[]; latest: InsiderTrade[]; ownership: OwnershipNote[]; days: number
+  study: { horizons: number[]; min_net: number; events: number; buy: Record<string, InsiderStudyCell>; sell: Record<string, InsiderStudyCell> }
+}
+export interface InsiderCardData { symbol: string; trades: InsiderTrade[]; net_90: number; net_365: number; ownership: OwnershipNote[] }
+export interface CrossingRow { symbol: string; name: string | null; sector: string | null; date: string; shares: number; trades: number | null; value: number
+  share_of_volume: number | null; of_mcap: number | null; close: number; mine: boolean; vs_usual: number | null; unusual: boolean }
+export interface Flows {
+  crossings: { day: string | null; rows: CrossingRow[]; week: { symbol: string; name: string | null; value: number; shares: number; days: number; mine: boolean }[]
+    history_days: number; week_from?: string | null }
+  foreign: { points: { date: string; buy: number | null; sell: number | null; net: number; net_20: number }[]; last: { date: string; buy: number | null; sell: number | null; net: number; net_20: number } | null
+    net_5: number | null; net_20: number | null }
+  unusual_mult: number
+}
+export interface PeerRow { symbol: string; name: string | null; sector: string | null; industry: string | null; price: number | null; mcap: number | null
+  pe?: number | null; pbv?: number | null; dy?: number | null; roe?: number | null; eps_growth?: number | null; de?: number | null; ret_1y?: number | null
+  rate_beta?: number | null; rate_clear?: boolean; nav_as_of?: string }
+export interface Peers {
+  available: boolean; reason?: string; symbol?: string; group?: string; by?: 'industry' | 'sector'; rows?: PeerRow[]
+  median?: Record<string, number>; best?: Record<string, string>; worst?: Record<string, string>; rank?: Record<string, { better_than: number; of: number }>
+  me?: PeerRow; words?: string[]
+}
+export interface DriverLink { n: number; r: number | null; clear: boolean; from?: string; to?: string }
+export interface Driver {
+  id: string; label: string; code: string; unit: string; change: 'mom' | 'yoy'; basket_label: string; why: string; available: boolean
+  value?: number; date?: string; change_now?: number | null; change_date?: string | null; points?: [string, number][]; basket_points?: [string, number][]
+  basket_members?: number; basket_3m?: number | null; basket_12m?: number | null; same?: DriverLink; next?: DriverLink; words?: string
+}
+export interface FxRow { code: string; name: string; unit: string; group: 'fx' | 'com'; touches: string; value: number; date: string
+  d1: number | null; m1: number | null; y1: number | null; points: [string, number][] }
+export interface ParkRow { kind: 'gov' | 'fd' | 'shares' | 'mine' | 'fund'; label: string; rate: number; tax_pct: number; net: number; end: number; gain: number
+  real: number | null; source: string; risk: string; access: string; note: string | null }
+export interface FdRate { bank: string; months: number; rate: number }
+export interface Park { amount: number; months: number; rows: ParkRow[]; cpi: number | null; cpi_date: string | null; saved: { fd: FdRate[]; fund: number | null }
+  fd_tax_pct: number; tenors: number[]; missing_fd: boolean }
+export interface LlmStatus { key: boolean; cap_usd: number; spent_usd: number; left_usd: number; on: boolean; brief_model: string; ask_model: string
+  why_off: string | null; by_purpose?: { purpose: string; calls: number; usd: number }[] }
+export interface NotifyStatus {
+  state: { mode: 'telegram' | 'both' | 'push'; forced?: boolean; trial_from?: string; last_push?: string; last_fail?: string; switched?: string }
+  devices: { id: number; device: string | null; created: string; last_ok: string | null; fails: number }[]; telegram: boolean; trial_days: number
+}
+export interface BriefData {
+  day: string; built_at: string
+  world?: { rows: { code: string; name: string; value: number; date: string; chg: number | null }[]; moves: { symbol: string; name: string; pct: number; date: string }[] } | null
+  cse?: { date: string; aspi: number; chg: number | null; advancers: number | null; decliners: number | null; turnover: number | null; foreign_net: number | null } | null
+  rates?: { stance: string; lean: string | null; bills: string; cpi: number | null; auction: string | null; next_decision: string | null } | null
+  mine?: { announcements: { symbol: string; title: string; category: string | null }[]; headlines: { symbols: string[]; title: string; outlet: string }[]
+    alerts: { symbol: string | null; kind: string; text: string }[]; alerts_count: number } | null
+  today?: { xd: { symbol: string; dps: number; xd: string; sessions: number }[]; paid: { symbol: string; dps: number }[]
+    results: { symbol: string; label: string | null; expected: string }[]; rates: { kind: string; date: string; forecast: number | null }[] } | null
+  yesterday?: { dealings: InsiderTrade[]; dealings_mine: InsiderTrade[]; crossings: { symbol: string; value: number; share_of_volume: number | null; mine: boolean }[]; crossing_day: string | null } | null
+  opens?: { market: string; label: string; status: string; open_at: string | null; close_at: string | null }[] | null
+}
+export interface Brief { day: string; built_at: string; data: BriefData; ai_text: string | null; ai_note: string | null; short: string; days: string[] }
+export interface AskAnswer { answer: string; tools_used: string[]; cost_usd: number; rounds: number }
 export interface PortfolioQuant {
   curve: { available: boolean; reason?: string; start?: string; money_in?: number; money_out?: number; dividends?: number; skipped?: string[]
-    entry_estimated?: string[]; fee_pct_per_side?: number; figures?: QFigs; relative?: QFigs; aspi_figures?: QFigs
-    charts?: { portfolio: QPoint[]; aspi: QPoint[]; drawdown: QPoint[]; pnl: QPoint[]; value: QPoint[]; monthly: QuantReport['charts']['monthly'] } }
+    entry_estimated?: string[]; fee_pct_per_side?: number; figures?: QFigs; relative?: QFigs; aspi_figures?: QFigs; tbill_return?: number | null
+    charts?: { portfolio: QPoint[]; aspi: QPoint[]; tbill?: QPoint[]; drawdown: QPoint[]; pnl: QPoint[]; value: QPoint[]; monthly: QuantReport['charts']['monthly'] } }
   risk: { available: boolean; reason?: string; total_value?: number; sessions?: number; from?: string; to?: string; volatility?: number; beta?: number | null
     diversification_ratio?: number | null; var95_lkr?: number; cvar95_lkr?: number; var95_pct?: number; cvar95_pct?: number; any_thin?: boolean
     rows?: { symbol: string; label: string; value: number; weight: number; volatility: number; risk_share: number; thin: boolean; share_no_trade: number | null }[]
@@ -652,9 +792,12 @@ export const api = {
   worldCalendar: (days = 14) => req<{ rows: WorldCalRow[] }>(`/api/global/calendar?days=${days}`),
   ipos: () => req<IpoList>('/api/global/ipos'),
   worldMarkets: () => req<{ markets: WorldMarket[] }>('/api/global/markets'),
+  worldMarketsMajor: () => req<{ now: string; markets: WorldSession[] }>('/api/global/markets?set=major'),
   rates: (years = 2) => req<Rates>(`/api/rates?years=${years}`),
   ratesRefresh: () => req<Record<string, unknown>>('/api/rates/refresh', { method: 'POST' }),
   ratesStudy: () => req<{ started: boolean }>('/api/rates/study', { method: 'POST' }),
+  rateSensitivity: (symbol: string) => req<{ row: (RateSensRow & { market: RatesSensitivity['market']; since: string; rate: string }) | null }>(`/api/rates/sensitivity?symbol=${encodeURIComponent(symbol)}`),
+  rateSensitivityRun: () => req<{ started: boolean }>('/api/rates/sensitivity/run', { method: 'POST' }),
   ipoWatchAdd: (name: string) => req('/api/global/ipos/watch', { method: 'POST', body: JSON.stringify({ name }) }),
   ipoWatchDelete: (id: number) => req(`/api/global/ipos/watch/${id}`, { method: 'DELETE' }),
   ipoRun: () => req<Record<string, unknown>>('/api/global/ipos/run', { method: 'POST' }),
@@ -674,6 +817,32 @@ export const api = {
   labCoverage: () => req<{ version: string; marquee: string; entries: CoverageEntry[] }>('/api/lab/coverage'),
   marketRisk: () => req<MarketRisk>('/api/market/risk'),
   portfolioQuant: () => req<PortfolioQuant>('/api/portfolio/quant'),
+  dividends: (days = 60) => req<Dividends>(`/api/dividends?days=${days}`),
+  dividendHistory: (symbol: string) => req<{ symbol: string; cash: DividendRow[]; study: XdStudy; other: { kind: string; category: string; announced: string | null; xd: string | null; label: string | null }[] }>(`/api/dividends/${encodeURIComponent(symbol)}`),
+  dividendsRefresh: () => req<{ started: boolean }>('/api/dividends/refresh', { method: 'POST' }),
+  income: () => req<Income>('/api/income'),
+  insiders: (days = 90) => req<Insiders>(`/api/insiders?days=${days}`),
+  insiderCard: (symbol: string) => req<InsiderCardData>(`/api/insiders/${encodeURIComponent(symbol)}`),
+  flows: () => req<Flows>('/api/flows'),
+  peers: (symbol: string) => req<Peers>(`/api/peers/${encodeURIComponent(symbol)}`),
+  drivers: () => req<{ drivers: Driver[] }>('/api/drivers'),
+  pushKey: () => req<{ key: string; enabled: boolean }>('/api/push/key'),
+  pushSubscribe: (b: { endpoint: string; keys: { p256dh: string; auth: string } }) => req<{ ok: boolean }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify(b) }),
+  pushUnsubscribe: (endpoint: string) => req<{ ok: boolean }>('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }),
+  pushTest: () => req<{ devices: number; ok: number; fail: number; gone: number }>('/api/push/test', { method: 'POST' }),
+  notifyStatus: () => req<NotifyStatus>('/api/notify'),
+  notifyMode: (mode: 'telegram' | 'both' | 'push' | 'auto') => req<{ state: NotifyStatus['state'] }>('/api/notify/mode', { method: 'POST', body: JSON.stringify({ mode }) }),
+  brief: (day?: string) => req<{ brief: Brief | null; llm: LlmStatus }>(`/api/brief${day ? `?day=${day}` : ''}`),
+  briefRun: (send = false) => req<{ day: string; ai: boolean; note: string | null; sent: boolean }>(`/api/brief/run?send=${send}`, { method: 'POST' }),
+  ask: (question: string, history: { role: 'user' | 'assistant'; content: string }[]) => req<AskAnswer>('/api/ask', { method: 'POST', body: JSON.stringify({ question, history }) }),
+  llmStatus: () => req<LlmStatus>('/api/llm'),
+  driversRefresh: () => req<{ started: boolean }>('/api/drivers/refresh', { method: 'POST' }),
+  fxcom: () => req<{ fx: FxRow[]; commodities: FxRow[] }>('/api/fxcom'),
+  park: (amount: number, months: number) => req<Park>(`/api/park?amount=${amount}&months=${months}`),
+  parkRates: (b: { fd: FdRate[]; fund: number | null }) => req<{ ok: boolean }>('/api/park/rates', { method: 'POST', body: JSON.stringify(b) }),
+  incomeReceipt: (b: { symbol: string; xd: string; status: 'received' | 'not_received' | 'clear'; amount?: number | null }) => req<{ ok: boolean }>('/api/income/receipt', { method: 'POST', body: JSON.stringify(b) }),
+  cashAdd: (b: { date: string; kind: 'deposit' | 'withdrawal'; amount: number; note?: string }) => req<{ ok: boolean }>('/api/cash', { method: 'POST', body: JSON.stringify(b) }),
+  cashDelete: (id: number) => req<{ ok: boolean }>(`/api/cash/${id}`, { method: 'DELETE' }),
   portfolioBaskets: (window: string) => req<ListBasket[]>(`/api/portfolio/baskets?window=${window}`),
   quant: (s: string, world: boolean, window: string, basis: string, bench?: string) => {
     const sp = new URLSearchParams({ window }); if (!world) sp.set('basis', basis); if (bench) sp.set('bench', bench)
@@ -722,4 +891,5 @@ export const fmtBig = (x: number | null | undefined) => {
   if (a >= 1e3) return (x / 1e3).toFixed(1) + 'K'
   return x.toFixed(0)
 }
-export const ticker = (s: string) => s.split('.')[0]
+/** 'COMB.N0000' -> 'COMB'; a non-voting share keeps its class so it can't be mistaken for the voting one: 'COMB.X0000' -> 'COMB.X'. */
+export const ticker = (s: string) => { const [root, cls] = s.split('.'); return cls?.startsWith('X') ? `${root}.X` : root }

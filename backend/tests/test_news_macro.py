@@ -178,6 +178,8 @@ def _headlines(S, n=3):
 
 
 def test_claude_reading_is_validated_and_stored(Session, monkeypatch):
+    from cse_advisor import llm
+    monkeypatch.setattr(llm, "has_key", lambda: True)            # the AI spending cap: a key is needed
     monkeypatch.setattr(news_llm, "cfg", lambda: {"enabled": True, "model": "claude-haiku-5-5", "max_headlines_per_day": 300, "days": 3})
     _headlines(Session)
     fake = FakeClient(_reply)
@@ -198,6 +200,8 @@ def test_claude_reading_is_validated_and_stored(Session, monkeypatch):
 
 
 def test_claude_reader_cap_off_and_failure(Session, monkeypatch):
+    from cse_advisor import llm
+    monkeypatch.setattr(llm, "has_key", lambda: True)            # the AI spending cap: a key is needed
     _headlines(Session, 5)
     monkeypatch.setattr(news_llm, "cfg", lambda: {"enabled": False, "model": "m", "max_headlines_per_day": 2, "days": 3})
     with Session.begin() as s:

@@ -14,6 +14,7 @@ import CorporatePanel from '../components/CorporatePanel'
 import NotesPanel from '../components/NotesPanel'
 import QuantTab from '../components/QuantTab'
 import FundamentalsTab from '../components/FundamentalsTab'
+import PeerTable from '../components/PeerTable'
 import LiquidityTab from '../components/LiquidityTab'
 import CatalystsTab, { OverallBadge } from '../components/CatalystsTab'
 import PatternDrawer, { analystGroups, smcGroups, type LevelItem } from '../components/PatternDrawer'
@@ -29,6 +30,7 @@ import { useSession } from '../auth/session'
 const TABS = [
   { id: 'rec', code: 'REC', label: 'Recommendation' },
   { id: 'des', code: 'DES', label: 'Fundamentals' },
+  { id: 'rv', code: 'RV', label: 'Peers' },
   { id: 'liq', code: 'LIQ', label: 'Liquidity & levels' },
   { id: 'cn', code: 'CN', label: 'Catalysts & news' },
   { id: 'cacs', code: 'CACS', label: 'Corporate actions & data' },
@@ -183,8 +185,8 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const a: Analysis | null = intra ? (ia && !ia.error ? ia : null) : daily
   // during the session, intraday charts re-read today's trades and re-run the engines once a minute
   useEffect(() => {
-    if (!intra || !(open || world)) return
-    const id = window.setInterval(() => { loadCandles(); loadIntraday(true) }, world ? 180_000 : 60_000)
+    if (!(intra || world) || !(open || world)) return       // a world stock's daily chart too: the live watcher writes today's bar
+    const id = window.setInterval(() => { loadCandles(); if (intra) loadIntraday(true) }, world ? 180_000 : 60_000)
     return () => window.clearInterval(id)
   }, [intra, open, world, loadCandles, loadIntraday])
   const backfill = async () => {
@@ -490,6 +492,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
                                                              onPattern={id => { selectPattern(id); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
                                                   : <p className="text-[12px] text-muted">No {TF_LABEL[tf]} analysis yet (see above). Switch to 1D for the nightly analysis.</p>)
           : tab === 'des' ? <FundamentalsTab symbol={symbol} onSaved={loadAnalysis} />
+          : tab === 'rv' ? <PeerTable symbol={symbol} />
           : tab === 'liq' ? <LiquidityTab a={daily} />
           : tab === 'note' ? <div className="card"><NotesPanel symbol={symbol} onLoaded={r => setCounts(c => c.notes === r.length ? c : { ...c, notes: r.length })} /></div>
           : tab === 'cacs' ? <CorporatePanel symbol={symbol} a={daily} onChanged={() => { loadAnalysis(); loadIntraday(); loadCandles() }} />

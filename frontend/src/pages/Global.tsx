@@ -6,7 +6,7 @@ import { when } from '../components/Inbox'
 import { useSort } from '../components/sort'
 import { ErrorBox, Sparkline, Spinner, VerdictBadge } from '../components/ui'
 import IpoSection, { IpoStrip, WorldCalendar } from '../components/IpoSection'
-import MarketClock from '../components/MarketClock'
+import MarketTimers from '../components/MarketTimers'
 
 /** Prices as each market writes them: no decimals once a price is in the thousands (KRW, JPY). */
 export const gpx = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '–'
@@ -87,10 +87,12 @@ export default function Global() {
       <section className="card">
         <div className="panel-title flex-wrap">
           <h1 className="flex-1">GLB · World stocks <span className="font-normal normal-case text-muted">AI &amp; chips, big tech and other leaders · TradingView{delay ? `, about ${delay} min delayed` : ''}</span></h1>
+          {d?.live?.at && <span className="text-[11px] font-normal normal-case text-muted">live {when(d.live.at)}</span>}
+          {d?.live?.error && <span className="text-[11px] font-normal normal-case text-warn" title={d.live.error}>live feed error</span>}
           {d?.run && <span className="text-[11px] font-normal normal-case text-muted">nightly run {when(d.run.at)}{d.run.ok ? '' : ' (some failed)'}</span>}
           {admin && <button className="btn !py-0.5" disabled={d?.running} onClick={async () => { await api.worldRun(); load() }} title="Fetch prices and news for every world stock now (a minute or two)">{d?.running ? 'Updating…' : 'Update now'}</button>}
         </div>
-        <MarketClock />
+        <MarketTimers />
         <div className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1" role="radiogroup" aria-label="Group">
           {groups.map(g => <button key={g} role="radio" aria-checked={group === g} aria-pressed={group === g} className="btn !py-0 text-[11px]" onClick={() => setGroup(g)}>{g}</button>)}
           <span className="mx-1 h-4 border-l border-line" aria-hidden="true" />
@@ -129,7 +131,11 @@ export default function Global() {
                           <div className="max-w-[140px] truncate text-[10px] text-muted md:hidden">{r.name}</div></td>
                         <td className="hidden max-w-[200px] truncate text-muted md:table-cell" title={r.name}>{r.name}</td>
                         <td className="text-right font-semibold num">{gpx(qq?.close)} <span className="text-[10px] font-normal text-muted">{r.currency ?? ''}</span></td>
-                        <td className={`text-right num ${gtone(qq?.change_pct)}`}>{gpct(qq?.change_pct, 2)}</td>
+                        <td className={`text-right num ${gtone(qq?.change_pct)}`}>
+                          {Math.max(Math.abs(qq?.change_pct ?? 0), Math.abs(qq?.pre_change ?? 0), Math.abs(qq?.post_change ?? 0)) >= 5 && <b className="chip mr-1 bg-amber text-black" title="Moving 5% or more today (alerts sent)">LIVE</b>}
+                          {gpct(qq?.change_pct, 2)}
+                          {qq?.pre_change != null && Math.abs(qq.pre_change) >= 1 && <span className="block text-[10px] text-muted">pre {gpct(qq.pre_change)}</span>}
+                          {qq?.post_change != null && Math.abs(qq.post_change) >= 1 && <span className="block text-[10px] text-muted">after {gpct(qq.post_change)}</span>}</td>
                         <td className={`hidden text-right num md:table-cell ${gtone(qq?.perf_w)}`}>{gpct(qq?.perf_w)}</td>
                         <td className={`hidden text-right num md:table-cell ${gtone(qq?.perf_1m)}`}>{gpct(qq?.perf_1m)}</td>
                         <td className={`hidden text-right num lg:table-cell ${gtone(qq?.perf_ytd)}`}>{gpct(qq?.perf_ytd)}</td>

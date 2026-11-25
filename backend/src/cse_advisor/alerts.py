@@ -38,11 +38,18 @@ KINDS: dict[str, dict[str, Any]] = {
     "results": {"label": "New quarterly results", "when": "instant", "fields": {"min_grade": "any|beat|strong"}},
     # world stocks (GLB) and IPOs: symbol "*" = every GLB stock / every IPO the app follows; `telegram` = also to Telegram
     "world_results": {"label": "World stock results (and the day before)", "when": "world", "fields": {"telegram": "yes|no"}},
-    "world_move": {"label": "World stock big move", "when": "world", "fields": {"telegram": "yes|no"}},
+    "world_move": {"label": "World stock big move (live: every 5% on the day)", "when": "world", "fields": {"telegram": "yes|no"}},
+    "world_news": {"label": "World stock major news (CEO change, takeover, probe...)", "when": "world", "fields": {"telegram": "yes|no"}},
     "ipo": {"label": "IPO news (filed, priced, first trade)", "when": "world", "fields": {"telegram": "yes|no"}},
     # Sri Lanka rates (lk_rates.py): symbol "*"; `telegram` = big (decisions + big moves) | all | decisions | none
     "rates": {"label": "Sri Lanka rates (policy rate, T-bills, bonds, inflation)", "when": "world", "fields": {"telegram": "big|all|decisions|none"}},
+    # dividends.py, each morning: symbol "@lists" (your lists and portfolio), "*" (every company) or one stock
+    "dividend": {"label": "Dividend: XD in 3 trading days, and payment day", "when": "daily", "fields": {"telegram": "yes|no"}},
+    # insiders.py / flows.py, each evening: symbol "@lists", "*" or one stock
+    "insider": {"label": "Directors buy (or sell) shares", "when": "daily", "fields": {"side": "buy|sell|any", "telegram": "yes|no"}},
+    "crossing": {"label": "An unusually large crossing (block trade)", "when": "daily", "fields": {"telegram": "yes|no"}},
 }
+SCOPED = ("results", "dividend", "insider", "crossing")       # kinds that can cover the whole market or your lists
 WORLD = {k for k, v in KINDS.items() if v["when"] == "world"}
 MARKET, MY_LISTS = "*", "@lists"
 GRADE_MIN = {"any": None, "beat": ("STRONG BEAT", "TURNAROUND", "BEAT"), "strong": ("STRONG BEAT",)}
@@ -53,7 +60,8 @@ _CATEGORY = {"stop": "positions", "target": "positions", "position": "positions"
              "signal_change": "signals", "verdict_change": "signals", "new_pattern": "signals", "pattern": "signals", "rsi_cross": "signals",
              "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
              "results": "results", "results_due": "results", "announcement": "news",
-             "world_results": "world", "world_move": "world", "ipo": "world", "rates": "rates"}
+             "world_results": "world", "world_move": "world", "world_news": "world", "ipo": "world", "rates": "rates",
+             "dividend": "positions", "insider": "news", "crossing": "news"}
 
 
 def category(kind: str | None) -> str:
@@ -112,9 +120,15 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if tg not in ("big", "all", "decisions", "none"):
             raise ValueError("telegram must be big, all, decisions or none")
         return {"telegram": tg}
-    if kind in WORLD:
+    if kind in WORLD or kind in ("dividend", "crossing", "insider"):
         tg = p.get("telegram", True)
-        return {"telegram": tg if isinstance(tg, bool) else str(tg).lower() in ("yes", "true", "1")}
+        out: dict[str, Any] = {"telegram": tg if isinstance(tg, bool) else str(tg).lower() in ("yes", "true", "1")}
+        if kind == "insider":
+            side = p.get("side", "buy")
+            if side not in ("buy", "sell", "any"):
+                raise ValueError("side must be buy, sell or any")
+            out["side"] = side
+        return out
     if kind == "results":
         g = p.get("min_grade", "any")
         if g not in GRADE_MIN:
@@ -154,9 +168,17 @@ def describe(kind: str, params: dict[str, Any]) -> str:
             "big": ": Telegram for decisions, inflation and big moves", "all": ": everything to Telegram",
             "decisions": ": Telegram for decisions and inflation only", "none": " (inbox only)"}.get(p.get("telegram", "big"), "")
     if kind in WORLD:
-        what = {"world_results": "a world stock reports results (and the day before)", "world_move": "a world stock moves 4% or more in a session",
+        what = {"world_results": "a world stock reports results (and the day before)", "world_move": "a world stock moves 5% or more on the day (then each further 5%)",
+                "world_news": "major news about a world stock (leadership, takeover, guidance, probe, ban, distress)",
                 "ipo": "an IPO the app follows is filed, priced or starts trading"}[kind]
         return what + ("" if p.get("telegram", True) else " (inbox only)")
+    if kind == "dividend":
+        return "a dividend goes ex (XD) within 3 trading days, and its payment day" + ("" if p.get("telegram", True) else " (inbox only)")
+    if kind == "insider":
+        side = {"buy": "buy", "sell": "sell", "any": "buy or sell"}[p.get("side", "buy")]
+        return f"directors {side} shares (LKR 1 mn or more net)" + ("" if p.get("telegram", True) else " (inbox only)")
+    if kind == "crossing":
+        return "a crossing at least 3× the stock's usual size and LKR 10 mn" + ("" if p.get("telegram", True) else " (inbox only)")
     if kind == "results":
         g = p.get("min_grade", "any")
         return "new quarterly results" + {"any": "", "beat": " graded BEAT or better", "strong": " graded STRONG BEAT"}[g]

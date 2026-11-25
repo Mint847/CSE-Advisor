@@ -82,9 +82,12 @@ def total_return_index(price: pd.Series, dividends: list[tuple[pd.Timestamp, flo
 
 
 def recorded_dividends(s: Session, symbol: str) -> list[dict[str, Any]]:
-    """Cash dividends from the stored announcements, one per (XD date, amount): the same dividend is often announced
-    twice (first without dates, then with)."""
+    """Cash dividends from the stored announcements and the market-wide corporate actions (dividends.py), one per
+    (XD date, amount): the same dividend is often announced twice (first without dates, then with)."""
     seen: dict[tuple[str, float], dict[str, Any]] = {}
+    from ..dividends import cash_dividends
+    for d in cash_dividends(s, symbol):
+        seen[(str(d["xd"]), float(d["dps"]))] = {"xd": str(d["xd"]), "dps": float(d["dps"])}
     for a in s.scalars(select(Announcement).where(Announcement.symbol == symbol)):
         ev = a.event or {}
         if ev.get("kind") != "cash_dividend" or not ev.get("dps") or not ev.get("xd"):

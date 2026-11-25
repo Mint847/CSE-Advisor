@@ -20,6 +20,15 @@ import Positions from './pages/Positions'
 import Eqs from './pages/Eqs'
 import Results from './pages/Results'
 import Rates from './pages/Rates'
+import Dividends from './pages/Dividends'
+import Insiders from './pages/Insiders'
+import Flows from './pages/Flows'
+import Drivers from './pages/Drivers'
+import FxCom from './pages/FxCom'
+import Park from './pages/Park'
+import BriefPage from './pages/Brief'
+import AskPage from './pages/Ask'
+import Work from './pages/Work'
 import QuantLab from './pages/QuantLab'
 import Quote from './pages/Quote'
 import Screener from './pages/Screener'
@@ -36,6 +45,7 @@ const FKEYS: { key: string; label: string; to?: string; help?: boolean }[] = [
   { key: 'F4', label: 'MKT', to: '/market' },
   { key: 'F5', label: 'SCR', to: '/screener' },
   { key: 'F6', label: 'JRN', to: '/journal' },
+  { key: 'F7', label: 'WORK', to: '/work' },
   { key: 'F8', label: 'SET', to: '/settings' },
   { key: 'F9', label: 'ALRT', to: '/alerts' },
   { key: 'F10', label: 'NOTE', to: '/notes' },
@@ -47,6 +57,14 @@ const FKEYS: { key: string; label: string; to?: string; help?: boolean }[] = [
   { key: '', label: 'EQS', to: '/eqs' },
   { key: '', label: 'RES', to: '/results' },
   { key: '', label: 'RATE', to: '/rates' },
+  { key: '', label: 'DVD', to: '/dividends' },
+  { key: '', label: 'INSD', to: '/insiders' },
+  { key: '', label: 'FLOW', to: '/flows' },
+  { key: '', label: 'BRIEF', to: '/brief' },
+  { key: '', label: 'ASK', to: '/ask' },
+  { key: '', label: 'DRV', to: '/drivers' },
+  { key: '', label: 'FX', to: '/fx' },
+  { key: '', label: 'PARK', to: '/park' },
 ]
 
 function useClock() {
@@ -78,6 +96,16 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
               <tr><td className="text-amber">/</td><td>focus the command line</td></tr>
               {FKEYS.filter(k => k.key).map(k => <tr key={k.key}><td className="text-amber">{k.key}</td><td>{k.label}</td></tr>)}
               <tr><td className="text-amber">GLB HMAP NEWS CAL</td><td>world stocks, heatmap, news feed, calendar (menu or command line)</td></tr>
+              <tr><td className="text-amber">WORK (F7)</td><td>Workspace: several panels on one screen, linked to the same stock; saved layouts</td></tr>
+              <tr><td className="text-amber">BRIEF</td><td>The morning brief (08:30 on weekdays): overnight, your stocks, today's dates</td></tr>
+              <tr><td className="text-amber">ASK</td><td>Ask a question in plain English about your stocks and the market (Claude; type ASK followed by the question)</td></tr>
+              <tr><td className="text-amber">DRV</td><td>Sector drivers: tea, tourists, cars, remittances, exports, oil... beside their sectors</td></tr>
+              <tr><td className="text-amber">FX</td><td>The rupee against the main currencies, and commodities</td></tr>
+              <tr><td className="text-amber">PARK</td><td>Where to keep money: T-bills, FDs, dividend shares, funds, after tax and inflation</td></tr>
+              <tr><td className="text-amber">INSD</td><td>Director dealings and ownership changes, every company</td></tr>
+              <tr><td className="text-amber">FLOW</td><td>Crossings (block trades) and the market's foreign buying and selling</td></tr>
+              <tr><td className="text-amber">RV</td><td>On a stock: its peers side by side (P/E, P/BV, yield, ROE, growth)</td></tr>
+              <tr><td className="text-amber">DVD</td><td>Dividends: every company's XD and payment dates, yield ranking, the XD-day drop</td></tr>
               <tr><td className="text-amber">RATE</td><td>Sri Lanka rates: policy rate, T-bills, bonds, inflation, the next decision</td></tr>
               <tr><td className="text-amber">P</td><td>stock page: patterns & layers</td></tr>
               <tr><td className="text-amber">1 – 7</td><td>stock page: timeframe 1M, 5M, 15M, 1H, 4H, 1D, 1W</td></tr>
@@ -165,7 +193,7 @@ export default function App() {
               </button>
             ) : (
               <NavLink key={k.key} to={k.to!} end={k.to === '/'} className={link}>
-                {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS', RATE: 'RATES' } as Record<string, string>)[k.label] ?? 'SETTINGS'}
+                {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS', RATE: 'RATES', SET: 'SETTINGS', WORK: 'WORKSPACE', DVD: 'DIVIDENDS', INSD: 'INSIDERS', FLOW: 'FLOWS', DRV: 'DRIVERS', FX: 'FX', PARK: 'PARK', BRIEF: 'BRIEF', ASK: 'ASK AI' } as Record<string, string>)[k.label] ?? k.label}
               </NavLink>
             ))}
             <span className="ml-auto hidden shrink-0 pl-3 text-[11px] text-muted md:inline">type <b className="text-yellow">/</b> for the command line · <b className="text-yellow">HELP &lt;GO&gt;</b></span>
@@ -194,6 +222,15 @@ export default function App() {
           <Route path="/eqs" element={<Eqs />} />
           <Route path="/results" element={<Results />} />
           <Route path="/rates" element={<Rates />} />
+          <Route path="/dividends" element={<Dividends />} />
+          <Route path="/insiders" element={<Insiders />} />
+          <Route path="/flows" element={<Flows />} />
+          <Route path="/work" element={<Work />} />
+          <Route path="/brief" element={<BriefPage />} />
+          <Route path="/ask" element={<AskPage />} />
+          <Route path="/drivers" element={<Drivers />} />
+          <Route path="/fx" element={<FxCom />} />
+          <Route path="/park" element={<Park />} />
           <Route path="/notes" element={<Notes />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<Account />} />

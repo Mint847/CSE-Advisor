@@ -182,3 +182,22 @@ def test_study_after_decisions():
     out = rates_study.compute(events, {"^ASPI": px})
     assert out["by_kind"]["hike"]["^ASPI"]["1"]["n"] == 2 and out["by_kind"]["hike"]["^ASPI"]["1"]["few"]
     assert out["counts"] == {"hike": 2, "cut": 0, "hold": 1} and out["recent"][0]["date"] == "2026-11-20"
+
+
+def test_auction_amounts_offered_and_sold(S):
+    Ses, _ = S
+    got = {g["date"]: g for it in BILLS if L.kind_of(it["title"]) == "bills" and (g := L.parse_bills(it))}
+    nov18 = got[date(2026, 11, 18)]
+    assert nov18["total"] == (90.0, 80.19) and nov18["amounts"] == {3: (45.0, 63.56), 6: (25.0, 4.6), 12: (20.0, 11.99)}
+    at = datetime(2026, 9, 30, 9)
+    v = L.parse_bills({"published": at, "body": "with all offered 70 billion rupees of bills sold, data. The 3-month bill was up 15 basis points "
+                       "at 9.18 percent, with all 25 billion rupees offered sold. The 12-month bill was up 11 basis points 9.88 percent, "
+                       "with 20 billion rupees offered and 33.88 billion sold."})
+    assert v["yields"] == {3: 9.18, 12: 9.88} and v["amounts"] == {3: (25.0, 25.0), 12: (20.0, 33.88)} and v["total"] == (70.0, 70.0)
+    with Ses.begin() as s:
+        L.store_bills(s, nov18, "u")
+    from cse_advisor.db import BillAuction
+    with Ses() as s:
+        rows = {r.tenor: r for r in s.scalars(select(BillAuction).where(BillAuction.date == date(2026, 11, 18)))}
+    assert rows[0].offered_bn == 90 and rows[0].sold_bn == 80.19 and rows[0].yield_pct is None
+    assert rows[12].yield_pct == 9.95 and rows[12].sold_bn == 11.99

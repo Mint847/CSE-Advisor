@@ -2,6 +2,8 @@ import { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, fmt, fmtBig, type FundRow, type Fundamentals } from '../api'
 import EarningsCard from './EarningsCard'
+import { RateChip } from './RatesSections'
+import InsiderCard from './InsiderCard'
 import { Ccy, ErrorBox, ScoreBar, Section, Spinner, Stat } from './ui'
 
 const FIELDS: [keyof FundRow, string][] = [
@@ -22,8 +24,10 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   const [reading, setReading] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [oldShown, setOldShown] = useState(false)
+  const [rate, setRate] = useState<Parameters<typeof RateChip>[0]['row']>(null)
   const load = () => api.fundamentals(symbol).then(setF).catch(e => setErr(String(e.message ?? e)))
   useEffect(() => { setF(null); load() }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRate(null); api.rateSensitivity(symbol).then(x => setRate(x.row)).catch(() => {}) }, [symbol])
 
   if (err) return <ErrorBox msg={err} />
   if (!f) return <Spinner />
@@ -58,6 +62,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   return (
     <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
       <EarningsCard symbol={symbol} />
+      <InsiderCard symbol={symbol} />
       <Section title="Market snapshot">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Stat label="Price" value={fmt(m.price)} sub={f.price_live ? 'live' : 'last close'} />
@@ -76,6 +81,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
             <div className="mt-1 text-xs text-muted">Price sits at {pos52.toFixed(0)}% of its 52-week range.</div>
           </div>
         )}
+        <RateChip row={rate} />
       </Section>
 
       <Section title="Fundamental score" right={f.basis ? <span className="text-xs text-muted">{f.basis}</span> : null}>

@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from .strategy.recommend import plan_summary, split_engines
 from . import engine as eng
-from . import accounts, alerts_api, auth, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
+from . import accounts, alerts_api, assist_api, auth, discovery_api, drivers_api, dividends_api, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
 from .auth import User, current_user, require_admin
 from .config import FRONTEND_DIST, env, pattern_catalog, settings
 from .cse_client import CDN
@@ -72,6 +72,10 @@ async def lifespan(_: FastAPI):
     sched.add_job(world_earnings.heads_up, CronTrigger(hour=int(we["heads_up_hour"]), minute=5, timezone=tz), id="world_due",
                   misfire_grace_time=4 * 3600, coalesce=True)
     sched.add_job(ipo_watch.poll, IntervalTrigger(minutes=15, timezone=tz), id="ipo_watch", coalesce=True, max_instances=1, misfire_grace_time=None)
+    # world stocks live: intraday moves, today's candle and breaking news while each market is active
+    from . import world_live
+    sched.add_job(world_live.poll, IntervalTrigger(minutes=int(world_live.cfg()["every_minutes"]), timezone=tz), id="world_live",
+                  coalesce=True, max_instances=1, misfire_grace_time=None)
     try:                                        # the owner's world / IPO alert rules, so the ALERTS page shows them from the start
         from . import rates_alerts, world_alerts
         world_alerts.ensure_default_rules()
@@ -92,9 +96,27 @@ async def lifespan(_: FastAPI):
 
     def _rates_start() -> None:
         lk_rates.catch_up()
-        if rates_study.saved() is None:
-            rates_study.run()
-    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start)):     # at start-up too (catches up when the figures are old)
+        if rates_study.saved() is None or 60 not in (rates_study.saved() or {}).get("horizons", []):
+            rates_study.run()                                    # (again once, for the 60-session horizon)
+        from . import rates_sensitivity
+        if rates_sensitivity.saved() is None:
+            rates_sensitivity.run()
+    # corporate actions (dividends, director dealings) for every listed company: the last week each evening, a one-time
+    # backfill at start-up, and dividend alerts each morning
+    from . import dividends
+    sched.add_job(dividends.alert_due, CronTrigger(day_of_week="mon-fri", hour=8, minute=10, timezone=tz), id="dividend_due",
+                  misfire_grace_time=4 * 3600, coalesce=True)
+    from . import brief                                         # the morning brief, 08:30 Colombo on weekdays
+    sched.add_job(brief.run, CronTrigger(day_of_week="mon-fri", hour=8, minute=30, timezone=tz), id="brief",
+                  misfire_grace_time=2 * 3600, coalesce=True)
+    def _drivers_start() -> None:                            # the first time: 5 years of FX / commodities, the drivers' history
+        from . import drivers, fxcom
+        try:
+            fxcom.top_up()
+            drivers.poll()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("drivers start: %s", exc)
+    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start)):     # at start-up too (catches up when the figures are old)
         t = threading.Timer(delay, fn)
         t.daemon = True
         t.start()
@@ -113,7 +135,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="CSE Advisor", lifespan=lifespan)
 app.include_router(alerts_api.router)         # alerts, inbox, notes
 app.include_router(market_api.router)         # heatmap, news feed, calendar, key stats, quote card
-app.include_router(rates_api.router)          # Sri Lanka rates (RATES page, MKT card)
+app.include_router(rates_api.router)
+app.include_router(dividends_api.router)
+app.include_router(discovery_api.router)      # INSD, FLOW, RV
+app.include_router(drivers_api.router)        # DRV, FX, PARK
+app.include_router(assist_api.router)         # phone notifications, BRIEF, ASK, AI spending       # DVD, a stock's dividends, PORT income and cash          # Sri Lanka rates (RATES page, MKT card)
 app.include_router(world_api.router)          # GLB extras: world earnings, filings, report calendar, IPOs (before the /{symbol} routes)
 app.include_router(globalstocks_api.router)   # world stocks (GLB)
 app.include_router(quant_api.router)          # quant figures (QNT, gs-quant maths)
@@ -304,9 +330,14 @@ def add_watchlist(req: AddReq, u: User = Depends(current_user)) -> dict[str, Any
         sym = ingest.add_to_watchlist(req.query, u.uid, None if u.admin else _cap("max_watchlist", 30), req.list_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    with SessionLocal.begin() as s:
-        r = eng.analyze_symbol(s, sym)
-    return {"symbol": sym, "analysed": r is not None}
+    try:
+        with SessionLocal.begin() as s:
+            r = eng.analyze_symbol(s, sym)
+    except Exception as exc:                  # the stock is already added; the nightly run will analyse it
+        log.warning("first analysis failed for %s: %s", sym, exc)
+        r = None
+    return {"symbol": sym, "analysed": r is not None,
+            "note": None if r is not None else "Added. Its price history is still loading: the analysis appears within a few minutes."}
 
 
 @app.delete("/api/watchlist/{symbol}")

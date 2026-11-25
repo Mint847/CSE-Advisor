@@ -40,7 +40,14 @@ def _chat() -> str | None:
 
 
 def enabled() -> bool:
-    return bool(settings()["telegram"]["enabled"] and _token() and _chat())
+    """Can a message reach the owner at all: Telegram set up, or a phone subscribed to notifications (notify.py)."""
+    if settings()["telegram"]["enabled"] and _token() and _chat():
+        return True
+    try:
+        from . import notify
+        return notify.has_devices()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _api(method: str, data: dict | None = None, files: dict | None = None, timeout: float = 30, tries: int = 4) -> Any:
@@ -64,7 +71,19 @@ def _api(method: str, data: dict | None = None, files: dict | None = None, timeo
 
 
 def send_text(text: str, chat: str | None = None) -> None:
-    if not (_token() and (chat or _chat())) or (_muted and chat is None):
+    """A message to the owner (chat=None) goes to their phone's notifications first (notify.route), and to Telegram
+    as notify decides (both during the first week, then only when no phone took it); a reply to a Telegram command
+    (chat given) goes straight back to that chat."""
+    if _muted and chat is None:
+        return
+    if chat is None:
+        try:
+            from . import notify
+            if not notify.route(text):
+                return
+        except Exception as exc:  # noqa: BLE001 - push trouble must never stop the Telegram message
+            log.warning("push routing failed: %s", exc)
+    if not (_token() and (chat or _chat())):
         return
     for chunk in _chunks(text, 3900):
         try:

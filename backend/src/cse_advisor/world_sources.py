@@ -242,6 +242,12 @@ def fh_surprises(symbol: str) -> list[dict[str, Any]]:
     return list(raw or [])
 
 
+def fh_company_news(symbol: str, start: date, end: date) -> list[dict[str, Any]]:
+    """US company headlines within minutes: [{category, datetime (unix), headline, id, image, related, source, summary, url}]"""
+    raw = _cached(f"fh:news:{symbol}:{start}:{end}", 240, lambda: _fh_get("company-news", {"symbol": symbol, "from": start.isoformat(), "to": end.isoformat()}))
+    return list(raw or [])
+
+
 def fh_insiders(symbol: str, start: date) -> list[dict[str, Any]]:
     raw = _cached(f"fh:insider:{symbol}:{start}", 6 * 3600, lambda: _fh_get("stock/insider-transactions", {"symbol": symbol, "from": start.isoformat()}))
     return list((raw or {}).get("data") or [])

@@ -199,11 +199,12 @@ def test_default_rules_and_inbox_only_moves(W):
         s.add(GlobalMove(symbol="NASDAQ:NVDA", date=date.today() - timedelta(days=1), pct=-6.2))
         s.add(GlobalMove(symbol="NASDAQ:NVDA", date=date.today() - timedelta(days=40), pct=9.0))   # old: never alerts
     assert globalstocks.alert_moves("NASDAQ:NVDA") == 1
-    assert sent == []                                                       # big moves: inbox only by default
+    assert sent == []                                                       # the nightly recap: inbox only
     with S() as s:
         kinds = {(r.kind, r.symbol, r.params.get("telegram")) for r in s.scalars(select(UserAlert))}
         ev = s.scalar(select(AlertEvent).where(AlertEvent.kind == "world_move"))
-    assert kinds == {("world_results", "*", True), ("ipo", "*", True), ("world_move", "*", False)}
+    # the user's choice (23 Nov 2026): live level alerts and major news reach Telegram; this nightly recap still doesn't (tg_level routine)
+    assert kinds == {("world_results", "*", True), ("ipo", "*", True), ("world_move", "*", True), ("world_news", "*", True)}
     assert "down -6.2%" in ev.text
     assert globalstocks.alert_moves("NASDAQ:NVDA") == 0
 

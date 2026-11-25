@@ -283,13 +283,18 @@ def backfill_sectors(s: Session, n: int = 300) -> int:
     from .db import SectorDaily
     from .tv_client import fetch_bars
     added = 0
+    # every sector's bars first (network: about 2 s each), then the writes: adding rows while still fetching kept
+    # the database's write lock for the whole download, so anything else that writes (adding a stock) timed out
+    got = []
     for r in client().all_sectors():
         code, tv = r.get("symbol"), r.get("indexCodeSp")
         if not code or not tv or code in MARKET_INDICES:
             continue
+        got.append((r, code, fetch_bars(tv, "1D", n)))
+    for r, code, bars in got:
         have = set(s.scalars(select(SectorDaily.date).where(SectorDaily.code == code)))
         prev = None
-        for b in fetch_bars(tv, "1D", n):
+        for b in bars:
             d = b["ts"].date()
             if d not in have:
                 s.add(SectorDaily(code=code, date=d, name=r.get("name") or code, index_name=r.get("indexName"), value=b["close"],
@@ -711,17 +716,29 @@ def add_to_watchlist(user_input: str, user_id: str = LOCAL_UID, max_items: int |
         sec = upsert_security(s, symbol)
         if have is None:
             s.add(WatchlistItem(user_id=user_id, symbol=symbol))
-        s.flush()
-        backfill_history(s, sec)
-        if s.scalar(select(func.count()).select_from(MarketDaily)) < 100:
-            backfill_market(s)
-        try:
+    # The stock is saved (and the write lock released) before the slow fetches, so the background jobs
+    # are not blocked past the 20 s lock wait while this one talks to the network. A failure here (the CSE
+    # not answering, or the database busy with a start-up job) no longer fails the add: the stock is kept and
+    # its history is fetched again in the background (24 Nov 2026: two adds on the Pi failed with a 500 here).
+    try:
+        with SessionLocal.begin() as s:
+            sec = s.get(Security, symbol)
+            backfill_history(s, sec)
+        with SessionLocal.begin() as s:
+            if s.scalar(select(func.count()).select_from(MarketDaily)) < 100:
+                backfill_market(s)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("history for %s failed (%s): trying again in the background", symbol, exc)
+        retry_history_async(symbol)
+        return symbol
+    try:
+        with SessionLocal.begin() as s:
             sync_announcements(s, symbol)
             sync_reports(s, symbol)
             s.flush()
             sync_corporate_actions(s, symbol)
-        except Exception as exc:
-            log.warning("text sync failed for %s: %s", symbol, exc)
+    except Exception as exc:
+        log.warning("text sync failed for %s: %s", symbol, exc)
     # older daily history (TradingView, one ~2 s request) before the first analysis, so it uses the years
     try:
         with SessionLocal.begin() as s:
@@ -737,6 +754,37 @@ def add_to_watchlist(user_input: str, user_id: str = LOCAL_UID, max_items: int |
     if need:
         backfill_async(symbol, full=True)
     return symbol
+
+
+RETRY_DELAYS = (60, 120, 240)          # seconds before each background attempt
+
+
+def retry_history(symbol: str, delays: tuple[int, ...] = RETRY_DELAYS, sleep: Any = None) -> bool:
+    """A newly added stock whose history didn't load: try again a few times, then run its first analysis. The evening
+    run's catch-up would fill it in anyway; this gets it there within minutes. True when it worked."""
+    import time as _time
+    sleep = sleep or _time.sleep
+    for wait in delays:
+        sleep(wait)
+        try:
+            with SessionLocal.begin() as s:
+                sec = s.get(Security, symbol)
+                if sec is None:
+                    return False                     # taken off the list meanwhile
+                backfill_history(s, sec)
+            with SessionLocal.begin() as s:
+                from . import engine as eng
+                eng.analyze_symbol(s, symbol)
+            log.info("history for %s loaded on a retry", symbol)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("history retry for %s: %s", symbol, exc)
+    return False
+
+
+def retry_history_async(symbol: str) -> None:
+    import threading
+    threading.Thread(target=retry_history, args=(symbol,), daemon=True, name=f"history-retry-{symbol}").start()
 
 
 def remove_from_watchlist(symbol: str, user_id: str = LOCAL_UID, group_id: int | None = None) -> bool:

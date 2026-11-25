@@ -49,7 +49,8 @@ def _quote_row(q: dict[str, Any] | None) -> dict[str, Any] | None:
             "market_cap": q.get("market_cap_basic"), "currency": q.get("currency"), "sector": q.get("sector"), "industry": q.get("industry"),
             "hi_52w": q.get("price_52_week_high"), "lo_52w": q.get("price_52_week_low"), "perf_w": q.get("Perf.W"), "perf_1m": q.get("Perf.1M"),
             "perf_3m": q.get("Perf.3M"), "perf_ytd": q.get("Perf.YTD"), "perf_1y": q.get("Perf.Y"), "pe": q.get("price_earnings_ttm"),
-            "div_yield": q.get("dividend_yield_recent"), "delay_min": q.get("delay_min"), "name": q.get("description")}
+            "div_yield": q.get("dividend_yield_recent"), "delay_min": q.get("delay_min"), "name": q.get("description"),
+            "pre_change": q.get("premarket_change"), "post_change": q.get("postmarket_change"), "live_at": q.get("live_at")}
 
 
 @router.get("/api/global")
@@ -83,6 +84,8 @@ def world_list(_: User = Depends(current_user)) -> dict[str, Any]:
                         "move": {"date": str(mv.date), "pct": mv.pct, "headline": mv_head[0] if mv_head else None} if mv else None,
                         "headline": gx.headline_row(last_h) if last_h else None, "earn": world_earnings.compact(s, g.symbol)})
         run = gx.last_run(s)
+        from .world_live import status as live_status
+        live = live_status(s)
         try:
             ipos = ipo_watch.listing(s)["upcoming"][:3]
         except Exception:  # noqa: BLE001
@@ -90,6 +93,7 @@ def world_list(_: User = Depends(current_user)) -> dict[str, Any]:
         groups = list(dict.fromkeys([*gx.GROUP_ORDER, *(g.group for g in rows)]))
         return _jsonable({"rows": out, "groups": groups, "move_pct": gx.cfg()["move_pct"],
                           "run": {"at": run.started_at.isoformat(timespec="seconds") + "Z", "ok": run.ok} if run else None, "ipos": ipos,
+                          "live": {"at": (live.get("ok_at") + "Z") if live.get("ok_at") else None, "error": live.get("error")},
                           "running": gx._run_lock.locked()})
 
 

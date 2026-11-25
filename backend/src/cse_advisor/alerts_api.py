@@ -60,13 +60,13 @@ def add_alert(body: AlertIn, u: User = Depends(current_user)) -> dict[str, Any]:
         with SessionLocal() as s:
             if sym != alerts.MARKET and (body.kind in ("ipo", "rates") or not s.get(GlobalStock, sym)):
                 raise HTTPException(400, "World alerts cover every GLB stock (*) or one stock on the GLB list; IPO alerts cover every IPO followed (*)")
-    elif body.kind != "results" and sym in (alerts.MARKET, alerts.MY_LISTS.upper()):
-        raise HTTPException(400, "Only the results alert can cover the whole market or your lists")
+    elif body.kind not in alerts.SCOPED and sym in (alerts.MARKET, alerts.MY_LISTS.upper()):
+        raise HTTPException(400, "Only the results, dividend, insider and crossing alerts can cover the whole market or your lists")
     sym = alerts.MY_LISTS if sym == alerts.MY_LISTS.upper() else sym
     with SessionLocal.begin() as s:
         if body.kind not in alerts.WORLD and sym not in (alerts.MARKET, alerts.MY_LISTS) and not s.get(Security, sym):
             from .db import ListedMeta
-            if body.kind != "results" or not s.get(ListedMeta, sym):
+            if body.kind not in alerts.SCOPED or not s.get(ListedMeta, sym):
                 raise HTTPException(400, "Unknown stock")
         n = s.scalar(select(func.count()).select_from(UserAlert).where(UserAlert.user_id == u.uid)) or 0
         if n >= _cap("max_alerts", 100, u):

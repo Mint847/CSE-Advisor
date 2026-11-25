@@ -102,6 +102,14 @@ def health(s: Session, now: datetime, session: date, running: bool = False, admi
         err = bool(st.get("error_at") and (ok_at is None or st["error_at"] > st["ok_at"]))
         sources.append({"key": key, "label": label, "as_of": _as_utc(ok_at), "kind": "time", "stale": on and err,
                         "note": (f"off: set {need} in backend/.env" if not on else (f"last error: {st.get('error')}" if err else None)), "optional": True})
+    from . import world_live, world_markets
+    lv = world_live.status(s)
+    if lv:
+        ok_at = datetime.fromisoformat(lv["ok_at"]) if lv.get("ok_at") else None
+        busy = any(world_markets.status(m)["status"] in world_live.ACTIVE for m in ("US", "KRX"))
+        sources.append({"key": "world_live", "label": "World live quotes & news", "as_of": _as_utc(ok_at), "kind": "time", "optional": True,
+                        "stale": busy and (ok_at is None or (datetime.utcnow() - ok_at).total_seconds() > 15 * 60),
+                        "note": (f"last error: {lv.get('error')}" if lv.get("error") else None)})
     from . import lk_rates
     from .db import BondQuote
     st = lk_rates.source_status(s)

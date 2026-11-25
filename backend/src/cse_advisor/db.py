@@ -261,6 +261,9 @@ class MarketClose(Base):
     volume: Mapped[float | None] = mapped_column(Float)
     turnover: Mapped[float | None] = mapped_column(Float)
     open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # crossings (negotiated block trades) that day, from the trade summary: shares and number of trades (FLOW page)
+    crossing_volume: Mapped[float | None] = mapped_column(Float, nullable=True)
+    crossing_trades: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # cse: the day's trade summary (as traded) | tv: TradingView's daily bar (adjusted for splits / rights / bonus)
     source: Mapped[str | None] = mapped_column(String(4), nullable=True, default="cse")
 
@@ -311,6 +314,91 @@ class CorporateAction(Base):
     detail: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     manual: Mapped[bool] = mapped_column(Boolean, default=False)           # user entered / confirmed
     ignore: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class PushSub(Base):
+    """One phone or browser that accepted notifications (Web Push; the iPhone home-screen app). notify.py sends to it."""
+    __tablename__ = "push_subs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    endpoint: Mapped[str] = mapped_column(String(600), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    origin: Mapped[str | None] = mapped_column(String(200), nullable=True)     # the app's address when it subscribed (the VAPID "sub")
+    device: Mapped[str | None] = mapped_column(String(200), nullable=True)     # user agent, to tell devices apart
+    created: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    fails: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LlmUsage(Base):
+    """One Claude API call: tokens and its cost in USD, so the monthly spending cap (settings llm.monthly_cap_usd) holds."""
+    __tablename__ = "llm_usage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(20))                         # ask | brief | news
+    model: Mapped[str] = mapped_column(String(40))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class Brief(Base):
+    """The morning brief for one day (brief.py): the figures it was built from, and Claude's summary when AI is on."""
+    __tablename__ = "briefs"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    built_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    ai_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_note: Mapped[str | None] = mapped_column(String(200), nullable=True)  # why there is no AI summary (off, cap reached, error)
+
+
+class CorpEvent(Base):
+    """A corporate action announced on the CSE, for every listed company (dividends.py: cse.lk's market-wide list each
+    night, and a one-time backfill from each company's own list): cash and scrip dividends, director dealings, rights,
+    sub-divisions, capitalisations. One row per announcement and listed security (a voting and a non-voting share each
+    get their own row). `event` holds the typed facts (analysis.news.parse_typed)."""
+    __tablename__ = "corp_events"
+    __table_args__ = (UniqueConstraint("announcement_id", "symbol"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    announcement_id: Mapped[int] = mapped_column(Integer, index=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    category: Mapped[str] = mapped_column(String(120))                     # the CSE's own category
+    kind: Mapped[str] = mapped_column(String(30), index=True)              # cash_dividend | scrip_dividend | dealing | rights | ...
+    announced: Mapped[date | None] = mapped_column(Date, nullable=True)
+    xd: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    payment: Mapped[date | None] = mapped_column(Date, nullable=True)
+    dps: Mapped[float | None] = mapped_column(Float, nullable=True)         # cash dividend per share (LKR)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)  # "First interim 2026/27"
+    event: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class DividendReceipt(Base):
+    """One account's note on a dividend in its ledger (PORT income): received or not, and the amount if it differed."""
+    __tablename__ = "dividend_receipts"
+    __table_args__ = (UniqueConstraint("user_id", "symbol", "xd"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    symbol: Mapped[str] = mapped_column(String(20))
+    xd: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(15))                        # received | not_received
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)      # net LKR actually received, when it differed
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class CashMove(Base):
+    """Money put into or taken out of one account's share trading (PORT cash balance; optional)."""
+    __tablename__ = "cash_moves"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(12))                          # deposit | withdrawal
+    amount: Mapped[float] = mapped_column(Float)                           # LKR, always positive
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
 
 class Analysis(Base):
@@ -597,6 +685,19 @@ class BondQuote(Base):
     ask: Mapped[float] = mapped_column(Float)
     mid: Mapped[float] = mapped_column(Float)
     prev_mid: Mapped[float | None] = mapped_column(Float, nullable=True)      # the previous quote the report compares with
+    url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class BillAuction(Base):
+    """One weekly T-bill auction, per tenor (3, 6, 12 months; tenor 0 = the whole auction): the yield and how much was
+    offered and sold, in LKR billion (EconomyNext's auction report). Sold ÷ offered is the demand shown on RATES."""
+    __tablename__ = "bill_auctions"
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    tenor: Mapped[int] = mapped_column(Integer, primary_key=True)
+    yield_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_bp: Mapped[float | None] = mapped_column(Float, nullable=True)
+    offered_bn: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sold_bn: Mapped[float | None] = mapped_column(Float, nullable=True)
     url: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 

@@ -9,7 +9,8 @@ Sources (CBSL's own site refuses scripted requests since Nov 2026, so none of th
   was up 2 basis points at 9.34 percent").
 
 Stored: rate_events (decisions, inflation), bond_quotes, rate_articles (each report read once) and MacroDaily series:
-lk_opr, lk_cpi_yy, lk_tb3m / lk_tb6m / lk_tb12m (auction yields), lk_y5 / lk_y7 (the day's quoted curve
+lk_opr, lk_cpi_yy, lk_tb3m / lk_tb6m / lk_tb12m (auction yields), lk_blr / lk_psc / lk_m2 / lk_fer (monthly: bank lending
+rate, private-sector credit, M2, foreign reserves; TradingView economics), lk_y5 / lk_y7 (the day's quoted curve
 interpolated at 5 and 7 years; never extrapolated: no 10-year bond is quoted in these reports). The 3-month auction yield also refreshes lk_tbill_3m, the app's
 risk-free rate. Quoted yields are dealer quotes as reported, not official CBSL figures. Display and alerts only.
 """
@@ -30,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .db import BondQuote, MacroDaily, Preference, RateArticle, RateEvent, SessionLocal
+from .db import BillAuction, BondQuote, MacroDaily, Preference, RateArticle, RateEvent, SessionLocal
 
 log = logging.getLogger(__name__)
 COLOMBO = ZoneInfo("Asia/Colombo")
@@ -41,6 +42,7 @@ CAL_URL = "https://economic-calendar.tradingview.com/events"
 TV_HEADERS = {**UA, "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"}
 OPR, CPI = "lk_opr", "lk_cpi_yy"
 BILLS = {3: "lk_tb3m", 6: "lk_tb6m", 12: "lk_tb12m"}
+MONTHLY = {"LKBLR": "lk_blr", "LKPSC": "lk_psc", "LKM2": "lk_m2", "LKFER": "lk_fer"}   # TradingView ECONOMICS, monthly
 BENCH = {5: "lk_y5", 7: "lk_y7"}         # quoted bonds run about 1.5-9.8 years out: 5 and 7 years are inside the range almost every day
 CAL_KINDS = {"Interest Rate Decision": "decision", "Inflation Rate YoY": "cpi", "NCPI Inflation Rate YoY": "ncpi",
              "GDP Growth Rate YoY": "gdp", "Cash Reserve Ratio": "crr"}
@@ -133,14 +135,26 @@ def parse_bonds(item: dict[str, Any]) -> dict[str, Any] | None:
 
 
 BILL = re.compile(r"(\d{1,2})-month bill(?: yield)? (?:was |were )?(?:(unchanged|steady)|(up|down|rose|fell|edged up|edged down)"
-                  r"(?: by)?(?: (\d+(?:\.\d+)?) basis points?)?)?\s*(?:at|to) (\d{1,2}\.\d{1,2}) percent", re.I)
+                  r"(?: by)?(?: (\d+(?:\.\d+)?) basis points?)?)?\s*(?:(?:at|to) )?(\d{1,2}\.\d{1,2}) percent", re.I)
+
+
+# "with 45 billion rupees offered and 63.56 billion rupees sold" / "... and 17.47 billion sold" / "with all 25 billion rupees offered sold"
+AMOUNT = re.compile(r"^\s*,?\s*with (all )?(\d+(?:\.\d+)?) billion(?: rupees?)? (?:of bills )?offered(?: (?:were |and )?sold|,? and "
+                    r"(\d+(?:\.\d+)?) billion(?: rupees?)? (?:of bills )?(?:were )?(?:sold|accepted))", re.I)
+# (sold, offered) / (offered, sold) / all offered sold
+TOTALS = ((re.compile(r"(\d+(?:\.\d+)?) billion rupees? of (?:treasury )?bills (?:were )?sold (?:of|against|out of) (?:an |the )?offered (\d+(?:\.\d+)?) billion", re.I), "so"),
+          (re.compile(r"(\d+(?:\.\d+)?) billion rupees? of (?:treasury )?bills (?:were )?sold (?:against|out of) (\d+(?:\.\d+)?) billion(?: rupees?)? offered", re.I), "so"),
+          (re.compile(r"with all (?:the )?offered (\d+(?:\.\d+)?) billion rupees? of (?:treasury )?bills sold", re.I), "all"))
 
 
 def parse_bills(item: dict[str, Any]) -> dict[str, Any] | None:
-    """A weekly T-bill auction report -> {date, yields: {3: 9.35, ...}, changes_bp: {3: 1, ...}}."""
+    """A weekly T-bill auction report -> {date, yields: {3: 9.35, ...}, changes_bp: {3: 1, ...}, amounts: {3: (offered,
+    sold), ...}, total: (offered, sold) | None}; amounts in LKR billion ("with 45 billion rupees offered and 63.56 billion
+    rupees sold"; "80.19 billion rupees of bills sold of an offered 90 billion")."""
     d = colombo_date(item.get("published"))
-    yields, changes = {}, {}
-    for m in BILL.finditer(item.get("body") or ""):
+    body = item.get("body") or ""
+    yields, changes, amounts = {}, {}, {}
+    for m in BILL.finditer(body):
         tenor = int(m.group(1))
         if tenor not in BILLS or tenor in yields:
             continue
@@ -149,9 +163,21 @@ def parse_bills(item: dict[str, Any]) -> dict[str, Any] | None:
             changes[tenor] = 0.0
         elif m.group(4):
             changes[tenor] = float(m.group(4)) * (-1 if re.search(r"down|fell", m.group(3), re.I) else 1)
+        a = AMOUNT.search(body[m.end():m.end() + 160])
+        if a:
+            off = float(a.group(2))
+            amounts[tenor] = (off, float(a.group(3)) if a.group(3) else off)       # "all ... offered sold": sold = offered
     if not yields or d is None:
         return None
-    return {"date": d, "yields": yields, "changes_bp": changes}
+    total = None
+    for rx, how in TOTALS:
+        t = rx.search(body)
+        if t:
+            total = (float(t.group(1)), float(t.group(1))) if how == "all" else (float(t.group(2)), float(t.group(1)))
+            break
+    if total is None and amounts and set(amounts) == set(yields):
+        total = (round(sum(o for o, _ in amounts.values()), 2), round(sum(x for _, x in amounts.values()), 2))
+    return {"date": d, "yields": yields, "changes_bp": changes, "amounts": amounts, "total": total}
 
 
 def interpolate(quotes: list[dict[str, Any]], years: float) -> float | None:
@@ -211,6 +237,18 @@ def fetch_policy_bars(n: int = 400) -> list[dict[str, Any]]:
     return fetch_bars("LKINTR", "1D", n, exchange="ECONOMICS")
 
 
+def fetch_monthly(n: int = 120) -> dict[str, list[dict[str, Any]]]:
+    """Bank lending rate, private-sector credit, M2 and foreign reserves: one bar a month each (about 10 years)."""
+    from .tv_client import fetch_bars
+    out = {}
+    for sym in MONTHLY:
+        try:
+            out[sym] = fetch_bars(sym, "1D", n, exchange="ECONOMICS")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("rates monthly %s: %s", sym, exc)
+    return out
+
+
 # ---------------------------------------------------------------- storing
 def _put(s: Session, code: str, d: date, v: float) -> None:
     row = s.scalar(select(MacroDaily).where(MacroDaily.code == code, MacroDaily.date == d))
@@ -226,7 +264,6 @@ def _mark(s: Session, key: str) -> None:
 
 def store_items(s: Session, items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Read each new bond / T-bill report once. Returns what was new, for the alerts."""
-    from .quant.rates import TBILL
     have = set(s.scalars(select(RateArticle.url).where(RateArticle.url.in_([i["url"] for i in items]))))
     new: dict[str, list[dict[str, Any]]] = {"bonds": [], "bills": []}
     for it in sorted(items, key=lambda i: i.get("published") or datetime.min):
@@ -250,13 +287,44 @@ def store_items(s: Session, items: list[dict[str, Any]]) -> dict[str, list[dict[
                 if v is not None:
                     _put(s, code, parsed["date"], round(v, 4))
         else:
-            for tenor, v in parsed["yields"].items():
-                _put(s, BILLS[tenor], parsed["date"], v)
-            if 3 in parsed["yields"]:
-                _put(s, TBILL, parsed["date"], parsed["yields"][3])          # the app's risk-free rate stays current
+            store_bills(s, parsed, it["url"])
         new[k].append({**parsed, "title": it["title"], "url": it["url"]})
         s.flush()
     return new
+
+
+def store_bills(s: Session, parsed: dict[str, Any], url: str | None = None) -> None:
+    """One auction: the yields into the series (and the app's risk-free rate) and a bill_auctions row per tenor + total."""
+    from .quant.rates import TBILL
+    d = parsed["date"]
+    for tenor, v in parsed["yields"].items():
+        _put(s, BILLS[tenor], d, v)
+    if 3 in parsed["yields"]:
+        _put(s, TBILL, d, parsed["yields"][3])                               # the app's risk-free rate stays current
+    amounts = parsed.get("amounts") or {}
+    rows = {t: (parsed["yields"][t], parsed["changes_bp"].get(t), *amounts.get(t, (None, None))) for t in parsed["yields"]}
+    if parsed.get("total"):
+        rows[0] = (None, None, *parsed["total"])
+    for tenor, (y, ch, off, sold) in rows.items():
+        row = s.get(BillAuction, (d, tenor))
+        if row is None:
+            row = BillAuction(date=d, tenor=tenor)
+            s.add(row)
+        row.yield_pct, row.change_bp, row.url = y, ch, (url or "")[:300] or None
+        if off is not None:
+            row.offered_bn, row.sold_bn = off, sold
+
+
+def store_monthly(s: Session, bars: dict[str, list[dict[str, Any]]]) -> int:
+    n = 0
+    for sym, rows in bars.items():
+        code = MONTHLY.get(sym)
+        for b in rows or []:
+            if code and b.get("close") is not None:
+                d = b["ts"].date() if hasattr(b["ts"], "date") else date.fromisoformat(str(b["ts"])[:10])
+                _put(s, code, d, float(b["close"]))
+                n += 1
+    return n
 
 
 def store_calendar(s: Session, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -336,6 +404,17 @@ def next_decision(s: Session, today: date | None = None) -> RateEvent | None:
                     .order_by(RateEvent.date).limit(1))
 
 
+def decisions_since(s: Session, since: date) -> list[dict[str, Any]]:
+    """Policy-rate changes (not holds) from `since`, oldest first: [{date, change_bp}]."""
+    out = []
+    for e in s.scalars(select(RateEvent).where(RateEvent.kind == "decision", RateEvent.actual.is_not(None), RateEvent.date >= since)
+                       .order_by(RateEvent.date)):
+        ch = round((e.actual - e.previous) * 100) if e.previous is not None else 0
+        if ch:
+            out.append({"date": e.date, "change_bp": ch})
+    return out
+
+
 def last_decision(s: Session) -> RateEvent | None:
     return s.scalar(select(RateEvent).where(RateEvent.kind == "decision", RateEvent.actual.is_not(None)).order_by(RateEvent.date.desc()).limit(1))
 
@@ -371,7 +450,8 @@ def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
             _mark(s, "feed")
         from . import rates_alerts
         sent = rates_alerts.markets(new)
-        return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), **sent}
+        sig = rates_alerts.signals(new_bills=new["bills"]) if new["bills"] else None
+        return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), **sent, **({"signals": sig} if sig else {})}
     except Exception as exc:
         log.warning("rates feed: %s", exc)
         return {"error": str(exc)[:200]}
@@ -379,10 +459,13 @@ def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
         _lock.release()
 
 
-def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The calendar (decisions, inflation) and the policy-rate history; alerts what was just released."""
+def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | None = None,
+                monthly: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """The calendar (decisions, inflation), the policy-rate history and the monthly credit / money / reserves figures;
+    alerts what was just released, then any change in the rate signals (rates_alerts.signals)."""
     out: dict[str, Any] = {}
     released: list[dict[str, Any]] = []
+    live = bars is None                       # tests pass their own bars and never reach the network for the monthly figures
     try:
         today = date.today()
         js = js if js is not None else fetch_calendar(today - timedelta(days=45), today + timedelta(days=120))
@@ -405,8 +488,18 @@ def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | N
     except Exception as exc:
         log.warning("rates policy: %s", exc)
         out["policy_error"] = str(exc)[:200]
+    try:
+        monthly = monthly if monthly is not None else (fetch_monthly() if live else {})
+        if monthly:
+            with SessionLocal.begin() as s:
+                out["monthly"] = store_monthly(s, monthly)
+                _mark(s, "monthly")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("rates monthly: %s", exc)
+        out["monthly_error"] = str(exc)[:200]
     from . import rates_alerts
     out.update(rates_alerts.releases(released))
+    out["signals"] = rates_alerts.signals()
     return out
 
 
@@ -469,13 +562,46 @@ def backfill(pages: int | None = None, get: Any = None, sleep: float = 2.0) -> d
     return out
 
 
+AUCTIONS_KEY = "rates_auctions_backfilled"
+
+
+def auction_backfill(pages: int | None = None, get: Any = None, sleep: float = 2.0) -> dict[str, Any]:
+    """Once: the past year of T-bill auction reports again, for the amounts offered and sold (and any yields missed)."""
+    get = get or fetch_feed
+    pages = pages or int(cfg()["backfill_pages"])
+    out: dict[str, Any] = {"auctions": 0}
+    for p in range(1, pages + 1):
+        try:
+            items = feed_items(get(p, "Treasury bill yields"))
+        except Exception as exc:  # noqa: BLE001
+            out.setdefault("errors", []).append(f"p{p}: {str(exc)[:80]}")
+            break
+        if not items:
+            break
+        with SessionLocal.begin() as s:
+            for it in items:
+                if kind_of(it["title"]) != "bills" or not (parsed := parse_bills(it)):
+                    continue
+                store_bills(s, parsed, it["url"])
+                if s.get(RateArticle, it["url"][:300]) is None:
+                    s.add(RateArticle(url=it["url"][:300], kind="bills", date=parsed["date"], title=it["title"][:300], ok=True))
+                out["auctions"] += 1
+        time.sleep(sleep)
+    with SessionLocal.begin() as s:
+        s.merge(Preference(key=AUCTIONS_KEY, value=datetime.utcnow().isoformat(timespec="seconds")))
+    return out
+
+
 def catch_up() -> None:
     """At start-up: the backfill the first time, then the calendar and the latest reports."""
     with SessionLocal() as s:
         done = s.get(Preference, "rates_backfilled") is not None
+        auctions_done = s.get(Preference, AUCTIONS_KEY) is not None
     try:
         if not done:
             log.info("rates backfill: %s", backfill())
+        if not auctions_done:
+            log.info("rates auction backfill: %s", auction_backfill())
         poll_policy()
         poll_feed(force=True)
     except Exception as exc:  # noqa: BLE001
@@ -484,7 +610,7 @@ def catch_up() -> None:
 
 def source_status(s: Session) -> dict[str, str | None]:
     out = {}
-    for k in ("feed", "calendar", "policy"):
+    for k in ("feed", "calendar", "policy", "monthly"):
         p = s.get(Preference, f"rates_src:{k}")
         out[k] = str(p.value) if p and p.value else None
     return out

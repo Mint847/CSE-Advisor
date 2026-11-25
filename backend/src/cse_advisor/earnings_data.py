@@ -447,6 +447,11 @@ def record_closes(s: Session, rows: list[dict[str, Any]] | None = None) -> int:
         row = s.scalar(select(MarketClose).where(MarketClose.symbol == sym, MarketClose.date == d)) or MarketClose(symbol=sym, date=d)
         row.close, row.volume, row.turnover = float(px), float(r.get("sharevolume") or 0), r.get("turnover")
         row.open, row.source = r.get("open") or None, "cse"
+        # the trade summary's "crossing" fields are the day's totals INCLUDING crossings; sharevolume / tradevolume
+        # leave them out (checked 24 Nov 2026: equal for 283 of 284 stocks; WLTH 4,253,957 vs 2,253,957 = one 2 mn crossing)
+        cv, ct = r.get("crossingVolume"), r.get("crossingTradeVol")
+        row.crossing_volume = max(0.0, float(cv) - float(r.get("sharevolume") or 0)) if cv is not None else None
+        row.crossing_trades = max(0, int(ct) - int(r.get("tradevolume") or 0)) if ct is not None else None
         s.add(row)
         n += 1
     return n

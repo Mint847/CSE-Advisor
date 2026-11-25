@@ -149,8 +149,14 @@ def classify_pending(s: Session, symbols: list[str], client: Any = None) -> dict
         log.warning("Claude headline reader unavailable: %s", exc)
         return {"skipped": f"unavailable: {exc}"[:200]}
     read = 0
+    from . import llm
     for i in range(0, len(rows), BATCH):
         part = rows[i:i + BATCH]
+        try:
+            llm.check()                            # the monthly spending cap covers the news reader too
+        except (llm.CapReached, llm.Off) as exc:
+            u.setdefault("stopped", str(exc)[:120])
+            break
         try:
             resp = client.messages.parse(model=c["model"], max_tokens=4000, system=SYSTEM, output_format=HeadlineBatch,
                                          output_config={"effort": "low"},
@@ -160,6 +166,8 @@ def classify_pending(s: Session, symbols: list[str], client: Any = None) -> dict
             u["errors"] += 1
             break
         usage = getattr(resp, "usage", None)
+        if usage is not None:
+            llm.record_in(s, "news", c["model"], usage)
         for k in ("input_tokens", "output_tokens"):
             v = int(getattr(usage, k, 0) or 0)
             u[k] += v

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ticker, type SectorRow, type WatchItem } from '../api'
 import { HealthPanel } from '../components/DataHealth'
+import NotifyPanel from '../components/NotifyPanel'
 import { setTape, tapeOn } from '../components/Tape'
 import { Section } from '../components/ui'
 import { CATEGORY_LABEL, useCatalog } from '../prefs'
@@ -43,6 +44,7 @@ export default function Settings() {
     <div className="mx-auto max-w-[1700px] space-y-2 px-3 py-3">
       <h1 className="text-[14px] font-semibold uppercase tracking-wider text-amber">SET · Settings</h1>
       <HealthPanel />
+      <NotifyPanel admin={!!st?.admin} />
       {st && !st.admin && (
         <Section title="Jobs">
           <p className="text-sm text-muted">The analysis runs every weekday after the close (15:30 Colombo time) for every stock on anyone's watchlist.

@@ -42,6 +42,7 @@ SCAN_URL = "https://scanner.tradingview.com/global/scan"
 SCAN_COLS = ["description", "close", "change", "change_abs", "volume", "market_cap_basic", "currency", "sector", "industry",
              "price_52_week_high", "price_52_week_low", "Perf.W", "Perf.1M", "Perf.3M", "Perf.YTD", "Perf.Y", "price_earnings_ttm",
              "dividend_yield_recent", "average_volume_30d_calc", "update_mode", "exchange", "high", "low", "open",
+             "premarket_change", "postmarket_change",
              "fundamental_currency_code"]   # the currency of market cap and the other single figures (USD for Korean stocks)
 # how a bare ticker typed by the user is looked up (US first, then the main Asian exchanges)
 TRY_EXCHANGES = ["NASDAQ", "NYSE", "AMEX", "KRX", "TSE", "TWSE", "HKEX", "NSE", "LSE", "XETR", "EURONEXT"]
@@ -558,17 +559,20 @@ def alert_moves(symbol: str, days: int = 3, today: date | None = None) -> int:
     Older moves (a stock's history when it is first added) never alert."""
     from . import world_alerts
     today = today or date.today()
+    from .world_live import covered_by_live
     with SessionLocal() as s:
         gs = s.get(GlobalStock, symbol)
         mvs = list(s.scalars(select(GlobalMove).where(GlobalMove.symbol == symbol, GlobalMove.date >= today - timedelta(days=days))
                             .order_by(GlobalMove.date)))
         items = []
         for m in mvs:
+            if covered_by_live(s, symbol, m.date):         # the intraday watcher already announced it (and pushed it)
+                continue
             h = move_headlines(s, symbol, m.date, 1)
             t = split(symbol)[1]
             txt = f"{'up' if m.pct > 0 else 'down'} {m.pct:+.1f}% on {m.date:%a %d %b}" + (f": “{h[0]['title']}” ({h[0].get('outlet') or 'news'})" if h else "")
             import html as _h
-            items.append({"kind": "world_move", "symbol": symbol, "inbox": txt, "key": f"wmove:{symbol}:{m.date}",
+            items.append({"kind": "world_move", "symbol": symbol, "inbox": txt, "key": f"wmove:{symbol}:{m.date}", "tg_level": "routine",
                           "data": {"pct": m.pct, "date": str(m.date), "link": h[0]["link"] if h else None},
                           "telegram": f"{'📈' if m.pct > 0 else '📉'} <b>{_h.escape(t)}</b> {_h.escape(gs.name if gs else '')} {_h.escape(txt)}"})
     return world_alerts.emit_many(items)["events"] if items else 0

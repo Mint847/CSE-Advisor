@@ -52,6 +52,69 @@ record of what happened, not a forecast.
   bond is quoted in these reports, so there is no 10-year figure rather than a guessed one.
 - **Quoted yields** are dealer quotes as reported, not the central bank's official secondary-market rates.
 
+## The outlook and the newer sections (added 24 Nov 2026)
+
+**Stance** (header tile and the Outlook section): **Tightening**, **Easing** or **On hold**. It comes from four signals,
+each pointing to tighter money (▲), easier money (▼) or neither (●):
+1. **The last rate change**: counts for 180 days.
+2. **What the T-bills price**: see below.
+3. **The 5-year yield's month**: a move of 25 bp or more counts.
+4. **Inflation against the band**: above it and not falling, or below it and not rising, counts.
+
+Two or more signals the same way make the stance. Otherwise it reads "On hold", with "leaning tighter / easier" when one
+signal points a way. Underneath: what the ASPI did 60 sessions after past decisions of that kind.
+
+**What the T-bills price**:
+- **The spread**: the 12-month T-bill minus the policy rate in force on that auction day.
+- **The comparison**: the spread against its own median over the year before.
+- **The verdict**:
+  - 40 bp or more above usual: "pricing a hike".
+  - 40 bp or more below usual: "pricing a cut".
+  - Otherwise: "no change priced".
+  - Once made, a call holds until the gap falls back under 30 bp.
+- **After a rate change**: for 45 days, a call against that change reads as the market settling, not as the next move.
+- **Chart**: the gauge, and the spread's history with the "usual ± 40 bp" band.
+
+**Inflation vs CBSL's target**: CCPI against the 5% target and its 3–7% band, with the policy rate on the same chart, and
+the **real policy rate** (policy rate minus CCPI). A negative real rate means inflation is above the policy rate.
+
+**Next decision** line: the date, the consensus, what the bills price, inflation and the stance. The same text is added
+to the morning-before heads-up alert ("Going in: …").
+
+**Shares vs T-bills**:
+- **Earnings yield** = 1 ÷ the CSE's market P/E. It is compared with the 12-month T-bill.
+- **Taxes**: T-bill interest is tax-free for individuals (Inland Revenue notice PN/IT/2024-03); dividends carry 15%
+  withholding tax. Both rates are settings (`rates.signals.tbill_tax_pct`, `dividend_tax_pct`), in case yours differ.
+- **Yield gap**: positive means shares earn more; negative means risk-free bills pay more.
+- **Your portfolio**: its dividends of the last 12 months against today's value.
+- **History**: the CSE's P/E has only been stored since 2 Nov 2026, so the gap's history fills in from there.
+- **Charts**: the ASPI and the T-bills on two charts with one date axis. Hover either and both show that day.
+
+**Rate-sensitive stocks**:
+- **Which stocks**: your stocks, every bank and every finance / leasing company.
+- **Move per +1 pp**: the stock's average weekly change for each 1 percentage-point rise in the 3-month T-bill yield, over
+  6 years (late 2020 on: the 2020 cuts, the 2022 hikes, the 2023–24 cuts).
+- **Why the 3-month bill**: it is the longest weekly rate series the app holds; the bond history only starts in Oct 2026.
+- **"Clear?"**: yes when |t| ≥ 2. With 60 stocks, about 3 would pass by chance, so look for patterns (e.g. leasing
+  companies), not single names.
+- **Also shown**: debt / equity, and the median 20-session change after past hikes and cuts.
+- **Updated**: after each evening run. The ALL / YOURS / BANK / FINANCE CO. buttons filter; click a column heading to sort.
+- **On a stock's DES tab**, a "Rate-sensitive" line shows only when its link is clear.
+- **On 24 Nov 2026**: 9 of 60 were clear, mostly finance / leasing companies plus MBSL and NTB, all falling when rates
+  rose. The ASPI itself showed no clear link.
+
+**T-bill auctions**:
+- **Demand**: sold ÷ offered each week. Red marks "weak", under 75% sold.
+- **Table**: the last 8 auctions, with each tenor's yield and its change in bp.
+- **Weak auctions**: what the 12-month yield did by the next auction after weak ones and after the rest.
+- **Backfill**: the past year's reports are read once for the amounts.
+
+**Credit, money and reserves** (monthly, CBSL's figures via TradingView): the bank lending rate, private-sector credit
+growth and M2 growth (each over a year), and foreign reserves (USD). A note appears when credit grows faster than money,
+one of the things CBSL watches before tightening.
+
+All thresholds are in `backend/config/settings.yaml` under `rates: signals:`. They are rules of thumb, not CBSL guidance.
+
 ## Alerts (inbox heading "Rates & macro")
 
 A rule was made for you; change it on the ALERTS page under "Sri Lanka rates". Everything goes to the inbox. The Telegram
@@ -63,6 +126,15 @@ setting decides what also reaches your phone.
 | Everything | Also every weekly auction and every evening's bond close |
 | Decisions and inflation only | Only decisions, their heads-up and inflation |
 | Nothing | Inbox only |
+
+**Alerts on real changes** (Telegram at the default setting, each change once):
+- **Bill pricing**: the bills start (or stop) pricing a hike or a cut.
+- **Real policy rate**: it turns negative, or positive again.
+- **Auctions**: a T-bill auction sells under 75% of what was offered.
+- **Shares vs T-bills**: the balance flips, meaning the yield gap crosses zero by more than 0.5 pp, so small wobbles
+  don't alert.
+
+The first check after an update only records where things stand, so nothing fires for old news.
 
 The thresholds are in `backend/config/settings.yaml` under `rates:`. Rate decisions and inflation dates also appear on the
 CAL page (marked RATE).

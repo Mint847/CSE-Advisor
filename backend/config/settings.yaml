@@ -116,6 +116,11 @@ llm:                              # Claude reads the news headlines (news_llm.py
   model: claude-haiku-5-5
   max_headlines_per_day: 300      # hard cap on headlines sent per day
   days: 3                         # read headlines published in the last N days that it has not read yet
+  monthly_cap_usd: 5              # every AI use (news reader, brief summary, Ask) stops for the month at this spend (USD)
+  brief_model: claude-haiku-5-5   # the morning brief's summary
+  ask_model: claude-sonnet-5-5    # Ask AI
+  ask_effort: medium              # how hard Ask thinks (low / medium / high)
+  ask_max_rounds: 8               # look-ups (tool rounds) allowed per question
 
 macro:                            # world series from TradingView, shown on MKT and in the journal; no score uses them
   enabled: true
@@ -130,6 +135,12 @@ global_stocks:                    # GLB page: world stocks (NVIDIA, SK Hynix...)
   move_news_per_night: 3          # older moves whose headlines are searched each night (more are searched when you open a stock)
   history_bars: 1500              # daily bars fetched the first time (about 6 years)
   quote_cache_seconds: 120        # the list's quotes are re-read at most this often (TradingView's free feed is delayed 15-20 min)
+  live:                           # world_live.py: while a stock's market is active (incl. US pre-market / after hours)
+    every_minutes: 5              # one quote request for all active GLB stocks; today's bar; move alerts
+    alert_step_pct: 5             # Telegram at +/-5% on the day, then each further 5% (once per level per day)
+    news_every_minutes: 10        # headlines per stock at most this often (Finnhub for US stocks, Google News round-robin)
+    google_per_run: 4             # Google News searches per poll (plus any stock that just moved)
+    major_news_hours: 3           # a major-event headline (CEO change, takeover, probe...) alerts if published within this
 
 world_earnings:                   # GLB stocks' quarterly results (world_earnings.py): TradingView + Finnhub + SEC filings
   refresh_hours: 12               # the whole GLB list's figures are re-read at least this often
@@ -150,6 +161,42 @@ rates:                            # Sri Lanka rates (lk_rates.py): policy rate, 
   alert_bond_bp: 20               # Telegram for bond yields when they move this much on average in a day
   alert_bond_5d_bp: 40            # ... or the 5- / 7-year benchmark this much in a week
   backfill_pages: 25              # the first run reads this many pages of EconomyNext's search feed per topic (about a year)
+  signals:                        # the RATES outlook and its alerts (rates_outlook.py, rates_alerts.signals); rules of thumb, not CBSL guidance
+    pricing_bp: 40                # 12-month T-bill minus policy rate this far above / below its 1-year median = "pricing a hike / cut"
+    pricing_exit_bp: 30           # ... and the call holds until it falls back under this (no flicker)
+    settle_days: 45               # within this many days of a rate change, a call against it reads as the market settling
+    inflation_target: 5.0         # CBSL's CCPI target, % a year
+    inflation_band: 2.0           # ... and the band around it, pp
+    tbill_tax_pct: 0              # tax on T-bill interest for individuals (exempt: Inland Revenue PN/IT/2024-03); change if yours differs
+    dividend_tax_pct: 15          # withholding tax on dividends
+    auction_weak_pct: 75          # an auction selling less than this % of the offer is "weak" (alert)
+    gap_flip_pp: 0.5              # shares vs T-bills alerts only when the yield gap crosses zero by more than this
+    decision_recent_days: 180     # a rate change counts towards the stance for this long
+    y5_move_bp: 25                # a 5-year yield move this big in a month counts towards the stance
+    sensitivity_years: 6          # rate-sensitive stocks: weekly prices over this many years (6 covers the 2020 cuts, 2022 hikes, 2023-24 cuts)
+
+dividends:                        # dividends and corporate actions for every listed company (dividends.py, DVD page, PORT income)
+  enabled: true
+  backfill_years: 3               # the one-time backfill reads each company's dividends (and rights, splits...) this far back
+  backfill_years_dealings: 1      # ... and its director dealings this far back
+  heads_up_sessions: 3            # dividend alert: the XD date is this many trading days away (or fewer)
+  dividend_tax_pct: 15            # withholding tax on dividends (PORT income shows dividends after it)
+
+insiders:                         # director dealings (insiders.py, INSD page)
+  min_net_lkr: 1000000            # alerts and the study: net buying or selling of at least this much (LKR) in a week
+  study_horizons: [20, 60]        # sessions after the announcement, against the ASPI
+
+flows:                            # crossings / block trades (flows.py, FLOW page)
+  unusual_mult: 3.0               # "unusual": at least this many times the stock's usual (median) crossing size ...
+  min_value_lkr: 10000000         # ... and at least this much in value (LKR, at the close)
+  min_history_days: 20            # alerts start once this many days of crossings are stored
+
+push:                             # phone notifications (notify.py): replace Telegram once they have worked for a week
+  enabled: true
+  trial_days: 7                   # push and Telegram together this long (a failed push restarts it), then Telegram only as fallback
+
+park:                             # PARK page (park.py): where to keep money, compared after tax
+  fd_tax_pct: 10                  # withholding tax on bank deposit interest (T-bill and dividend rates: rates.signals)
 
 ipo:                              # IPO pre-alerts (ipo_watch.py)
   enabled: true

@@ -5,7 +5,7 @@ calendar (2025 on), holds and whether each decision was a surprise against the c
 the market opens, so the first session that can react is the decision day itself (or the next trading day).
 
 Measured: the ASPI and the S&P/CSE sector indices most tied to rates (banks, diversified financials, insurance, real
-estate) from the close before the decision to 1, 5 and 20 sessions after; median, mean, share of rises, n. The ASPI goes
+estate) from the close before the decision to 1, 5, 20 and 60 sessions after; median, mean, share of rises, n. The ASPI goes
 back to 2012 here; sector indices to whatever TradingView holds. Small samples are flagged. A record, not a forecast, and
 nothing here touches the engines.
 """
@@ -26,7 +26,7 @@ from .db import Preference, RateEvent, SectorDaily, SessionLocal
 
 log = logging.getLogger(__name__)
 PATH = DATA_DIR / "studies" / "rates_study.json"
-HORIZONS = (1, 5, 20)
+HORIZONS = (1, 5, 20, 60)
 SERIES = {"^ASPI": "ASPI", "sector:BNK": "Banks", "sector:DF": "Diversified financials", "sector:INS": "Insurance",
           "sector:RE": "Real estate"}
 SECTORS_KEY = "sectors_backfilled_long"

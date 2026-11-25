@@ -6,12 +6,16 @@ import { ErrorBox, Spinner } from './ui'
 const day = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const stamp = (p: string | null) => p ? new Date(p).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
 
+/** Published in the last 3 hours (Colombo wall time, as stored). */
+const isNew = (p: string | null) => !!p && Date.now() - new Date(p).getTime() < 3 * 3600_000
+
 function Line({ h }: { h: GlobalHeadline }) {
   const t = h.tone == null ? 0 : h.tone
   return (
     <li className="flex gap-2 py-0.5">
       <span className={`w-3 shrink-0 text-center ${t > 0.15 ? 'text-bull' : t < -0.15 ? 'text-bear' : 'text-muted'}`} aria-label={t > 0.15 ? 'positive tone' : t < -0.15 ? 'negative tone' : 'neutral tone'}>{t > 0.15 ? '▲' : t < -0.15 ? '▼' : '·'}</span>
       <span className="min-w-0 flex-1">
+        {isNew(h.published) && <b className="chip mr-1 bg-amber text-black">NEW</b>}
         <a href={h.link} target="_blank" rel="noreferrer noopener" className={`hover:text-yellow hover:underline ${h.market ? 'text-fg' : 'text-muted'}`}>{h.title}</a>
         <span className="block text-[10px] text-muted">{h.outlet ?? ''}{h.published ? ` · ${stamp(h.published)}` : ''}</span>
       </span>
@@ -34,7 +38,8 @@ export default function WorldNews({ symbol }: { symbol: string }) {
       if (x.searching) t = window.setTimeout(load, 8000)
     }).catch(e => { if (live) setErr(String(e.message ?? e)) })
     load()
-    return () => { live = false; window.clearTimeout(t) }
+    const every = window.setInterval(load, 120_000)        // breaking news: the live watcher adds headlines every few minutes
+    return () => { live = false; window.clearTimeout(t); window.clearInterval(every) }
   }, [symbol])
   if (err) return <ErrorBox msg={err} />
   if (!d) return <Spinner />
@@ -90,7 +95,9 @@ export function WorldStats({ q }: { q: GlobalQuote }) {
       <Cell label="Volume · 30d avg">{big(q.volume)} · {big(q.avg_volume_30d)}</Cell>
       <Cell label="Sector">{q.sector ?? '–'}</Cell>
       <Cell label="Industry"><span className="block truncate" title={q.industry ?? ''}>{q.industry ?? '–'}</span></Cell>
-      <Cell label="Quote">{q.delay_min ? `delayed ${q.delay_min} min` : q.stored ? 'last stored close' : '–'}</Cell>
+      <Cell label="Pre-market · after hours"><span className={gtone(q.pre_change)}>{gpct(q.pre_change)}</span> · <span className={gtone(q.post_change)}>{gpct(q.post_change)}</span></Cell>
+      <Cell label="Quote">{q.stored ? <span className="text-warn">last stored close (live quote failed)</span> : q.delay_min ? `delayed ${q.delay_min} min` : '–'}
+        {q.live_at && <span className="block text-[10px] text-muted">read {new Date(q.live_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}</Cell>
     </div>
   )
 }

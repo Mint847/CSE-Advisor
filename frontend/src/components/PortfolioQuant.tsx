@@ -37,7 +37,7 @@ export default function PortfolioQuant() {
   const amber = useMemo(() => css('--amber') || '#ffa028', [])
   const ch = d?.curve.charts
   const series = useMemo(() => ch ? {
-    vs: [line('Your holdings', C.mine, ch.portfolio), line('ASPI', C.aspi, ch.aspi)],
+    vs: [line('Your holdings', C.mine, ch.portfolio), line('ASPI', C.aspi, ch.aspi), ...(ch.tbill?.length ? [line('12-month T-bills', C.hold, ch.tbill, { dashed: true })] : [])],
     dd: [line('Below your high', bear, ch.drawdown, { area: true })],
     pnl: [line('Profit after fees', amber, ch.pnl)],
   } : null, [ch, bear, amber])
@@ -54,14 +54,15 @@ export default function PortfolioQuant() {
               <span className="chip bg-panel-3 !normal-case !font-normal text-muted">since {c.start}</span>
               <span className="chip bg-panel-3 !normal-case !font-normal text-muted">put in <b className="ml-1 text-fg">{lkr(c.money_in ?? 0)}</b></span>
               <span className="chip bg-panel-3 !normal-case !font-normal text-muted">taken out <b className="ml-1 text-fg">{lkr(c.money_out ?? 0)}</b></span>
-              <span className="chip bg-panel-3 !normal-case !font-normal text-muted" title="Dividend per share x shares you held before each XD date (recorded dividends only)">dividends (est.) <b className="ml-1 text-fg">{lkr(c.dividends ?? 0)}</b></span>
+              <span className="chip bg-panel-3 !normal-case !font-normal text-muted" title="Dividend per share x shares you held before each XD date (every company's announced dividends; before tax)">dividends (est.) <b className="ml-1 text-fg">{lkr(c.dividends ?? 0)}</b></span>
               <span className="chip bg-panel-3 !h-auto !whitespace-normal !normal-case !font-normal text-muted" title={d.rate.source}>Risk-free: <b className="ml-1 text-fg">{d.rate.rate_pct.toFixed(2)}%</b>{d.rate.as_of ? ` (${d.rate.as_of})` : ''}</span>
               {!!c.entry_estimated?.length && <span className="chip border border-line !h-auto !whitespace-normal !normal-case !font-normal text-muted">
                 Bought before Nov 2025 ({c.entry_estimated.join(', ')}): counted from the close of the day you bought</span>}
+              {c.tbill_return != null && <span className="chip bg-panel-3 !normal-case !font-normal text-muted" title="The same time in 12-month T-bills, bought at each auction yield (tax-free for individuals)">T-bills over the same time <b className="ml-1 text-fg">{(c.tbill_return * 100).toFixed(1)}%</b></span>}
               {!!c.skipped?.length && <span className="chip border border-warn/60 !h-auto !whitespace-normal !normal-case text-warn">No prices for {c.skipped.join(', ')}: left out</span>}
             </div>
             <div className="grid gap-3 lg:grid-cols-2 [&>*]:min-w-0">
-              <div className="card p-2 lg:col-span-2"><TimeChart title="Your return vs the ASPI (start = 100)" series={series.vs} refLines={NO_LINES} fmt={fmtIdx} height={220} />
+              <div className="card p-2 lg:col-span-2"><TimeChart title="Your return vs the ASPI and T-bills (start = 100)" series={series.vs} refLines={NO_LINES} fmt={fmtIdx} height={220} />
                 <p className="px-1 text-[10px] text-muted"><Explain k="twr">How this is worked out</Explain></p></div>
               <div className="card p-2"><TimeChart title="Below your previous high (drawdown)" series={series.dd} refLines={NO_LINES} fmt={fmtPct} /></div>
               <div className="card p-2"><TimeChart title="Profit after fees, LKR (realised + unrealised + dividends)" series={series.pnl} refLines={NO_LINES} fmt={fmtLkr} /></div>

@@ -121,6 +121,12 @@ class CSEClient:
         """Today's individual trades (period 1; every trade incl. crossings): t (ms), p (price), q (qty)."""
         return self._post("companyChartDataByStock", {"stockId": cse_id, "period": 1}).get("chartData", [])
 
+    def approved_announcements(self) -> list[dict[str, Any]]:
+        """Every company's announcements of the last 7 days (cse.lk's "Corporate Announcements" page; found in its site
+        code 24 Nov 2026): announcementId, announcementCategory, company name, dateOfAnnouncement. No symbol: the typed
+        record (announcement_typed) has it. Date and category filters are ignored by the server: always the last week."""
+        return self._post("approvedAnnouncement").get("approvedAnnouncements", []) or []
+
     def announcements(self, symbol: str) -> list[dict[str, Any]]:
         """Recent corporate announcements (category, createdDate ms, remarks, xd/payment dates)."""
         return self._post("getAnnouncementByCompany", {"symbol": symbol}).get("reqCompanyAnnouncement", [])

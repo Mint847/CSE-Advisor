@@ -1,4 +1,5 @@
-"""Routes for Sri Lanka rates: the RATES page and the MKT card (/api/rates), a refresh, and the study."""
+"""Routes for Sri Lanka rates: the RATES page and the MKT card (/api/rates), a refresh, the study, and the
+rate-sensitive stocks (the whole table, or one stock for its DES chip)."""
 from __future__ import annotations
 
 import threading
@@ -89,6 +90,16 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
                                       .order_by(Headline.published.desc()).limit(600)) if macro_theme(h.title) == "rates_inflation"][:20]
         mine = _mine_since(s, u.uid, last_dec.date) if last_dec else []
         status = L.source_status(s)
+        from . import rates_outlook as O
+        extra: dict[str, Any] = {}
+        for key, fn in (("outlook", lambda: O.outlook(s, today)), ("vs_bills", lambda: O.vs_bills(s, u.uid, today)),
+                        ("auctions", lambda: O.auctions(s, today)), ("monthly", lambda: O.monthly(s, today))):
+            try:
+                extra[key] = fn()
+            except Exception as exc:  # noqa: BLE001  one section failing must not take the page down
+                extra[key] = None
+                import logging
+                logging.getLogger(__name__).warning("rates %s: %s", key, exc)
     return _jsonable({
         "opr": {"value": opr[1], "as_of": str(opr[0])} if opr else None, "last_decision": _ev(last_dec), "next_decision": _ev(nxt),
         "cpi": {"value": cpi[1], "as_of": str(cpi[0]), "real_rate": (opr[1] - cpi[1]) if opr else None} if cpi else None,
@@ -97,7 +108,30 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
         "decisions": decisions, "upcoming": upcoming, "releases": recent, "study": saved(), "mine_since_decision": mine,
         "headlines": [{"title": h.title, "link": h.link, "outlet": h.outlet or h.source, "published": h.published.isoformat(timespec="minutes") if h.published else None}
                       for h in heads],
-        "sources": status, "years": years})
+        "sources": status, "years": years, **extra, "sensitivity": _sens_summary()})
+
+
+def _sens_summary() -> dict[str, Any] | None:
+    from .rates_sensitivity import saved
+    st = saved()
+    if not st:
+        return None
+    return {k: st.get(k) for k in ("run_at", "since", "rate", "market", "rows", "decisions")}
+
+
+@router.get("/api/rates/sensitivity")
+def sensitivity(symbol: str | None = None, _: User = Depends(current_user)) -> dict[str, Any]:
+    from . import rates_sensitivity
+    if symbol:
+        return _jsonable({"row": rates_sensitivity.for_symbol(symbol)})
+    return _jsonable(_sens_summary() or {})
+
+
+@router.post("/api/rates/sensitivity/run")
+def sensitivity_run(_: User = Depends(require_admin)) -> dict[str, Any]:
+    from . import rates_sensitivity
+    threading.Thread(target=rates_sensitivity.run, daemon=True, name="rates-sensitivity").start()
+    return {"started": True}
 
 
 @router.post("/api/rates/refresh")

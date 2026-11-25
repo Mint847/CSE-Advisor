@@ -6,6 +6,7 @@ import ExportCsv from '../components/ExportCsv'
 import NotesPanel from '../components/NotesPanel'
 import { CloseDialog, EditDialog, useCosts } from '../components/PositionDialogs'
 import PortfolioQuant from '../components/PortfolioQuant'
+import IncomeSection from '../components/IncomeSection'
 import { ErrorBox, Section, Spinner, Stat, VerdictBadge } from '../components/ui'
 
 const lkr = (v: number | null | undefined) => v == null ? '–' : `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
@@ -172,6 +173,7 @@ export default function Positions() {
           </table></div>
         </Section>
       )}
+      {rows && <IncomeSection key={'inc:' + rows.length} />}
       {rows && <PortfolioQuant key={rows.map(r => `${r.id}:${r.closed ? 1 : 0}`).join(',')} />}
       {closing && <CloseDialog p={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); load() }} />}
       {editing && <EditDialog p={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load() }} />}

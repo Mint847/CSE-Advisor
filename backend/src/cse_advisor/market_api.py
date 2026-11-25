@@ -187,6 +187,23 @@ def calendar(scope: str = Query("mine", pattern="^(mine|all)$"), days: int = Que
         shown.sort(key=lambda e: (e["date"], e["symbol"]))
     except Exception as exc:  # noqa: BLE001
         log.warning("world report dates: %s", exc)
+    try:                                     # every company's dividends (XD and payment days) from the market-wide corporate actions
+        from . import dividends
+        have = {(r["symbol"], r["date"]) for r in shown if r.get("kind") in ("ex_dividend", "dividend_payment")}
+        with SessionLocal() as s:
+            for d in dividends.upcoming(s, today, days=days, mine=mine):
+                if scope != "all" and not d["mine"]:
+                    continue
+                for kind, when in (("ex_dividend", d["xd"]), ("dividend_payment", d["payment"])):
+                    if when is None or when < today or (d["symbol"], str(when)) in have:
+                        continue
+                    title = f"{'Ex-dividend' if kind == 'ex_dividend' else 'Dividend paid'}: LKR {d['dps']:g} a share"
+                    detail = " · ".join(x for x in (d.get("label") or "", f"{d['yield'] * 100:.2f}% of the price" if d.get("yield") else "") if x)
+                    shown.append({"symbol": d["symbol"], "date": str(when), "kind": kind, "title": title, "detail": detail, "mine": d["mine"],
+                                  "sessions": int(_np.busday_count(today, when))})
+        shown.sort(key=lambda e: (e["date"], e["symbol"] or ""))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("calendar dividends: %s", exc)
     try:                                     # Sri Lanka rates: CBSL decisions and inflation releases
         from .db import RateEvent
         with SessionLocal() as s:

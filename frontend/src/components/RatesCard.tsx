@@ -1,8 +1,10 @@
-// MKT: Sri Lanka rates at a glance (policy rate, 12-month bill, 5-year bond, inflation, the next decision); RATE has it all.
+// MKT: Sri Lanka rates at a glance (stance, policy rate, 12-month bill, 5-year bond, inflation, shares vs T-bills, the next
+// decision); RATE has it all.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Rates } from '../api'
 import { Sparkline } from './ui'
+import { STANCE_TONE } from './RatesSections'
 
 const pc = (v: number | null | undefined, nd = 2) => v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(nd)}%`
 const bp = (v: number | null | undefined) => v == null ? '' : `${v > 0 ? '+' : ''}${v.toFixed(0)} bp`
@@ -21,7 +23,9 @@ export default function RatesCard() {
   return (
     <section className="card" aria-label="Sri Lanka rates">
       <div className="panel-title"><h2 className="flex-1">Sri Lanka rates</h2><Link to="/rates" className="pr-2 text-[11px] text-amber hover:underline">RATE ›</Link></div>
-      <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-7">
+        {d.outlook && <div className="min-w-0"><div className="label">Stance</div><b className={`text-[15px] ${STANCE_TONE[d.outlook.stance.label]}`}>{d.outlook.stance.label}</b>
+          <div className="text-[11px] text-muted">bills: {d.outlook.pricing.words}</div></div>}
         {items.map(([label, code, v, ch, pts]) => (
           <div key={code} className="min-w-0">
             <div className="label">{label}</div>
@@ -31,6 +35,9 @@ export default function RatesCard() {
         ))}
         <div className="min-w-0"><div className="label">CCPI inflation</div><b className="num text-[15px] text-fg">{pc(d.cpi?.value, 1)}</b>
           {d.cpi?.real_rate != null && <div className="text-[11px] text-muted">real rate {d.cpi.real_rate >= 0 ? '+' : ''}{d.cpi.real_rate.toFixed(2)}%</div>}</div>
+        {d.vs_bills?.now && <div className="min-w-0"><div className="label">Shares vs T-bills</div>
+          <b className={`num text-[15px] ${d.vs_bills.now.gap_pp >= 0 ? 'text-bull' : 'text-bear'}`}>{d.vs_bills.now.gap_pp > 0 ? '+' : ''}{d.vs_bills.now.gap_pp.toFixed(1)} pp</b>
+          <div className="text-[11px] text-muted">earnings yield {d.vs_bills.now.earnings_yield.toFixed(1)}% vs bill {d.vs_bills.now.bill_net.toFixed(2)}%</div></div>}
         <div className="min-w-0"><div className="label">Next decision</div><b className="num text-[13px] text-fg">{d.next_decision?.date ?? 'not set yet'}</b>
           {d.next_decision && <div className="text-[11px] text-muted">in {d.next_decision.days} days{d.next_decision.forecast != null ? ` · consensus ${pc(d.next_decision.forecast)}` : ''}</div>}</div>
       </div>

@@ -257,6 +257,10 @@ def _dividends_12m(s: Session, symbol: str, today: date) -> float | None:
     """Cash dividends per share with an ex-date in the last 12 months (up to today: an announced dividend is not yet earned).
     The same dividend is sometimes announced twice (DIAL, Mar 2026): one per (ex-date, amount)."""
     seen: set[tuple[date, float]] = set()
+    from ..dividends import cash_dividends
+    for d in cash_dividends(s, symbol, since=today - timedelta(days=370)):
+        if today - timedelta(days=365) < d["xd"] <= today:
+            seen.add((d["xd"], round(float(d["dps"]), 4)))
     for a in s.scalars(select(Announcement).where(Announcement.symbol == symbol, Announcement.event.is_not(None))):
         ev = a.event or {}
         if ev.get("kind") != "cash_dividend" or not ev.get("dps") or not ev.get("xd"):
@@ -266,7 +270,7 @@ def _dividends_12m(s: Session, symbol: str, today: date) -> float | None:
         except ValueError:
             continue
         if today - timedelta(days=365) < xd <= today:
-            seen.add((xd, float(ev["dps"])))
+            seen.add((xd, round(float(ev["dps"]), 4)))
     return sum(d for _, d in seen) if seen else None
 
 

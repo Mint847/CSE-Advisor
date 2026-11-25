@@ -23,6 +23,8 @@ dependencies = [
   "gs-quant==2.2.5",      # Goldman Sachs' quant maths (offline parts only), pinned: the QNT figures are tested against it
   "wrapt==2.5.2",         # a gs-quant dependency would otherwise pull a pre-release
   "openpyxl",             # reading the CBSL Excel tables (T-bill rate)
+  "pywebpush>=2.0",       # phone notifications (Web Push to the home-screen app)
+  "anthropic>=2",         # Claude: the morning brief's summary, Ask AI, the news reader (off without an API key)
 ]
 
 [project.optional-dependencies]

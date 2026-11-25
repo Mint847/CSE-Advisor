@@ -50,11 +50,12 @@ def _portfolio(uid: str) -> dict[str, Any]:
         af = S.cse_sessions_per_year(s)
         c = P.equity_curve(s, uid)
         if c.get("available"):
-            x, a = c.pop("curve"), c.pop("aspi")
+            x, a, tb = c.pop("curve"), c.pop("aspi"), c.pop("tbill", None)
             f = M.single(x, rates, af)
             rel = M.relative(x, a, rates, af)
             c.update(figures=f, relative=rel, aspi_figures=M.single(a, rates, af),
-                     charts={"portfolio": _pts(x, 4), "aspi": _pts(a, 4), "drawdown": _pts(M.drawdown_series(x)),
+                     tbill_return=(float(tb.iloc[-1]) / 100 - 1) if tb is not None and len(tb) else None,
+                     charts={"portfolio": _pts(x, 4), "aspi": _pts(a, 4), "tbill": _pts(tb, 4) if tb is not None else [], "drawdown": _pts(M.drawdown_series(x)),
                              "pnl": _pts(c.pop("pnl"), 2), "value": _pts(c.pop("value"), 2), "monthly": monthly_table(x)})
         return _jsonable({"curve": c, "risk": P.risk_now(s, uid), "rate": R.rate_info(s), "sessions_per_year": af,
                           "gs_quant": "gs-quant 2.2.5 (Goldman Sachs, Apache-2.0): offline maths only"})

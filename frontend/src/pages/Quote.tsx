@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmt, fmtBig, ticker, type ListsInfo, type QuoteCard } from '../api'
 import { KeyStatsStrip } from '../components/KeyStats'
+import InsiderCard from '../components/InsiderCard'
+import PeerTable from '../components/PeerTable'
 import { ErrorBox, Spinner } from '../components/ui'
 
 /** Any listed stock, tracked or not. Not tracked = no price history or analysis yet: it is a read-only card with an Add button. */
@@ -57,6 +59,7 @@ export default function Quote() {
           </div>
         </section>
       )}
+      {q && r && <div className="mt-2 space-y-2"><InsiderCard symbol={symbol} /><PeerTable symbol={symbol} /></div>}
     </div>
   )
 }

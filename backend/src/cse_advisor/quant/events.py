@@ -289,7 +289,8 @@ def summary(o: dict[str, Any]) -> list[str]:
         if h and h["n"] and h["mean"] is not None:
             sig = "" if h["t"] is None else (" (probably not chance)" if abs(h["t"]) >= 2 else " (could easily be chance)")
             what = "the reaction day" if n == 1 else f"the first {n} sessions"
-            lines.append(f"Over {what} the average was {pct(h['mean'])}, up in {h['positive'] * 100:.0f}% of the {h['n']} cases, t = {('–' if h['t'] is None else f'{h['t']:.1f}')}{sig}.")
+            tval = "–" if h["t"] is None else f"{h['t']:.1f}"
+            lines.append(f"Over {what} the average was {pct(h['mean'])}, up in {h['positive'] * 100:.0f}% of the {h['n']} cases, t = {tval}{sig}.")
     pre = o["pre"]
     if pre.get("mean") is not None and pre.get("t") is not None and abs(pre["t"]) >= 2 and pre["n"] >= m["min_n"]:
         lines.append(f"The 5 sessions before day 0 already moved {pct(pre['mean'])} on average (t = {pre['t']:.1f}): something may have been known or guessed before the event.")

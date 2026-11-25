@@ -30,7 +30,10 @@ MARKETS: dict[str, tuple[str, str, list[tuple[time, time]]]] = {
     "EURONEXT": ("Euronext", "Europe/Paris", [(time(9, 0), time(17, 30))]),
     "SIX": ("Switzerland (SIX)", "Europe/Zurich", [(time(9, 0), time(17, 30))]),
     "TSX": ("Canada (TSX)", "America/Toronto", [(time(9, 30), time(16, 0))]),
+    "CSE": ("Sri Lanka (CSE)", "Asia/Colombo", [(time(9, 30), time(14, 30))]),
 }
+# the GLB page's timers: the major markets, plus the CSE
+MAJOR = ("US", "LSE", "XETR", "TSE", "HKEX", "SSE", "NSE", "KRX", "ASX", "CSE")
 EXCHANGE_MARKET = {"NASDAQ": "US", "NYSE": "US", "AMEX": "US", "NYSEARCA": "US", "BSE": "NSE", "SZSE": "SSE"}
 US_EXTENDED = (time(4, 0), time(20, 0))
 # NYSE / Nasdaq full-day holidays and 13:00 early closes (published calendars, 2026-2027)
@@ -105,6 +108,106 @@ def status(market: str, now: datetime | None = None) -> dict[str, Any]:
             "next_colombo": change.astimezone(COLOMBO).strftime("%a %H:%M") if change else None,
             "early_close": early.strftime("%H:%M") if early else None,
             "holidays_known": market in HOLIDAYS}
+
+
+def cse_closed_today(now: datetime) -> bool:
+    """The CSE says it is closed on a weekday during its hours, and it hasn't opened today: a Poya day or other holiday.
+    Read from the live quote loop's cached marketStatus (no network call here); False when unknown."""
+    try:
+        import time as _t
+        from . import live
+        st = live._status
+    except Exception:  # noqa: BLE001
+        return False
+    if st.get("open") is not False or _t.monotonic() - float(st.get("at") or 0) > 600:
+        return False
+    local = now.astimezone(COLOMBO)
+    o, c = MARKETS["CSE"][2][0]
+    return local.weekday() < 5 and o <= local.time() <= c and st.get("open_seen") != local.date()
+
+
+def _iso(t: datetime | None) -> str | None:
+    return t.astimezone(UTC).isoformat().replace("+00:00", "Z") if t else None
+
+
+def _day_with_sessions(market: str, d: date, ahead: int = 12) -> tuple[date, list[tuple[datetime, datetime]]] | None:
+    for k in range(ahead):
+        ss = _sessions(market, d + timedelta(days=k))
+        if ss:
+            return d + timedelta(days=k), ss
+    return None
+
+
+def session(market: str, now: datetime | None = None) -> dict[str, Any]:
+    """What a ticking timer needs, as UTC times: the current (or next) trading day's open and close, its lunch breaks,
+    the last close, the next open, and for the US the pre-market start and after-hours end. The browser counts down."""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    label, zone, _ = MARKETS[market]
+    tz = ZoneInfo(zone)
+    st = status(market, now)
+    today = now.astimezone(tz).date()
+    holiday_now = market == "CSE" and cse_closed_today(now)
+    if holiday_now:
+        st = {**st, "status": "holiday", "open": False}
+    # the day the timer is about: today while today's session is still to come or running, else the next trading day
+    todays = [] if holiday_now else _sessions(market, today)
+    if todays and now < todays[-1][1]:
+        day, ss = today, todays
+    else:
+        nxt = _day_with_sessions(market, today + timedelta(days=1))
+        day, ss = nxt if nxt else (today, [])
+    prev = None                                          # the most recent close before now
+    for k in range(0, 12):
+        p = _sessions(market, today - timedelta(days=k))
+        closes = [c for _o, c in p if c <= now]
+        if closes:
+            prev = max(closes)
+            break
+    opens = [o for o, _c in ss if o > now]
+    out = {"market": market, "label": label, "zone": zone, "status": st["status"], "local_time": st["local_time"],
+           "day": str(day), "open_at": _iso(ss[0][0]) if ss else None, "close_at": _iso(ss[-1][1]) if ss else None,
+           "breaks": [[_iso(ss[i][1]), _iso(ss[i + 1][0])] for i in range(len(ss) - 1)],
+           "next_open_at": _iso(opens[0]) if opens else None, "last_close_at": _iso(prev),
+           "early_close": st["early_close"], "holidays_known": market in HOLIDAYS or market == "CSE"}
+    if market == "US" and ss:
+        out["pre_at"] = _iso(datetime.combine(day, US_EXTENDED[0], tz))
+        out["post_until"] = _iso(datetime.combine(day, US_EXTENDED[1], tz))
+        if st["status"] == "post":                       # after hours run on from today's close
+            out["post_until"] = _iso(datetime.combine(today, US_EXTENDED[1], tz))
+    return out
+
+
+def colombo_day_segments(market: str, now: datetime | None = None) -> list[dict[str, Any]]:
+    """This market's trading hours that fall within today's Colombo calendar day (00:00-24:00 Colombo), for the
+    timeline: [{start, end (UTC ISO), kind: regular | pre | post}]."""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    cday = now.astimezone(COLOMBO).date()
+    lo = datetime.combine(cday, time(0), COLOMBO).astimezone(UTC)
+    hi = lo + timedelta(days=1)
+    tz = ZoneInfo(MARKETS[market][1])
+    segs = []
+    for k in (-1, 0, 1):
+        d = cday + timedelta(days=k)
+        ss = _sessions(market, d)
+        if market == "CSE" and d == cday and cse_closed_today(now):
+            ss = []
+        parts = [(o, c, "regular") for o, c in ss]
+        if market == "US" and ss:
+            parts += [(datetime.combine(d, US_EXTENDED[0], tz).astimezone(UTC), ss[0][0], "pre"),
+                      (ss[-1][1], datetime.combine(d, US_EXTENDED[1], tz).astimezone(UTC), "post")]
+        for o, c, kind in parts:
+            o2, c2 = max(o, lo), min(c, hi)
+            if o2 < c2:
+                segs.append({"start": _iso(o2), "end": _iso(c2), "kind": kind})
+    return sorted(segs, key=lambda x: x["start"])
+
+
+def major_board(now: datetime | None = None) -> list[dict[str, Any]]:
+    """The GLB timers: each major market's session and today's segments, soonest change first (open ones first)."""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    rows = [{**session(m, now), "segments": colombo_day_segments(m, now)} for m in MAJOR]
+    rank = {"open": 0, "lunch": 1, "pre": 2, "post": 3, "closed": 4, "holiday": 5}
+    return sorted(rows, key=lambda r: (rank.get(r["status"], 9), r["close_at"] if r["status"] == "open" else (r["next_open_at"] or "9")))
 
 
 def board(exchanges: list[str], now: datetime | None = None) -> list[dict[str, Any]]:

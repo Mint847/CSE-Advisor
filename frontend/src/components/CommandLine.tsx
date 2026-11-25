@@ -35,6 +35,16 @@ export const FUNCTIONS: { code: string; text: string; global?: boolean }[] = [
   { code: 'QLAB', text: 'Quant Lab: test a buying and selling rule on past prices (gs-quant engine)', global: true },
   { code: 'EQS', text: 'Your own screener: filter every listed stock on price, trend, risk and more', global: true },
   { code: 'RES', text: 'Results: every quarterly statement posted lately, with EPS, P/E and the earnings signal', global: true },
+  { code: 'WORK', text: 'Workspace (F7): several panels on one screen, linked to the same stock', global: true },
+  { code: 'BRIEF', text: 'The morning brief: overnight world markets, the CSE, rates, your stocks, today\'s dates', global: true },
+  { code: 'ASK', text: 'Ask a question in plain English: ASK how is my portfolio doing?', global: true },
+  { code: 'DRV', text: 'Sector drivers: tea, tourist arrivals, car registrations, remittances, exports, oil, beside their sectors', global: true },
+  { code: 'FX', text: 'FX & commodities: the rupee against the main currencies; palm oil, rubber, tea, sugar, wheat, milk powder', global: true },
+  { code: 'PARK', text: 'Where to park money: T-bills, bank FDs, dividend shares, funds, after tax and inflation', global: true },
+  { code: 'INSD', text: 'Insiders: director dealings and ownership changes across the market', global: true },
+  { code: 'FLOW', text: 'Flows: crossings (block trades) per stock and the market\'s foreign buying and selling', global: true },
+  { code: 'RV', text: 'Relative value: the stock against its peers' },
+  { code: 'DVD', text: 'Dividends: XD and payment dates for every company, dividend yield ranking, the XD-day drop', global: true },
   { code: 'RATE', text: 'Sri Lanka rates: CBSL policy rate, T-bill and bond yields, yield curve, inflation, the next decision', global: true },
   { code: 'ALRT', text: 'Alerts: your own price and pattern alerts, and the inbox', global: true },
   { code: 'NOTES', text: 'Notes on all your stocks (search, tags)', global: true },
@@ -43,9 +53,9 @@ export const FUNCTIONS: { code: string; text: string; global?: boolean }[] = [
   { code: 'ADD', text: 'Add a stock: ADD JKH', global: true },
   { code: 'HELP', text: 'Commands and keys', global: true },
 ]
-const TAB_OF: Record<string, string> = { GP: 'rec', CMP: 'cmp', SMC: 'smc', DES: 'des', LIQ: 'liq', CN: 'cn', CAT: 'cn', CACS: 'cacs', QNT: 'qnt', NOTE: 'note', PAT: 'rec' }
+const TAB_OF: Record<string, string> = { GP: 'rec', CMP: 'cmp', SMC: 'smc', DES: 'des', LIQ: 'liq', CN: 'cn', CAT: 'cn', CACS: 'cacs', QNT: 'qnt', NOTE: 'note', PAT: 'rec', RV: 'rv', PEERS: 'rv' }
 const TF_OF: Record<string, string> = { '1M': '1m', '5M': '5m', '15M': '15m', '1H': '1h', '4H': '4h', '1D': '1D', '1W': '1W' }
-const GLOBAL_ROUTE: Record<string, string> = { WL: '/', ALL: '/?view=all', PORT: '/positions', MKT: '/market', WEI: '/market', SCR: '/screener', JRN: '/journal', GLB: '/global', WORLD: '/global', HMAP: '/heatmap', NEWS: '/news', CAL: '/calendar', QLAB: '/lab', LAB: '/lab', EQS: '/eqs', SCREEN: '/eqs', RES: '/results', RESULTS: '/results', EARN: '/results', RATE: '/rates', RATES: '/rates', OPR: '/rates', BOND: '/rates', ALRT: '/alerts', ALERTS: '/alerts', NOTES: '/notes', SET: '/settings', ACCT: '/account' }
+const GLOBAL_ROUTE: Record<string, string> = { WL: '/', ALL: '/?view=all', PORT: '/positions', MKT: '/market', WEI: '/market', SCR: '/screener', JRN: '/journal', GLB: '/global', WORLD: '/global', HMAP: '/heatmap', NEWS: '/news', CAL: '/calendar', QLAB: '/lab', LAB: '/lab', EQS: '/eqs', SCREEN: '/eqs', RES: '/results', RESULTS: '/results', EARN: '/results', RATE: '/rates', RATES: '/rates', DVD: '/dividends', DIV: '/dividends', DVDS: '/dividends', WORK: '/work', WS: '/work', BRIEF: '/brief', BRF: '/brief', ASK: '/ask', DRV: '/drivers', DRIVERS: '/drivers', FX: '/fx', FXC: '/fx', CMDTY: '/fx', PARK: '/park', SAVE: '/park', INSD: '/insiders', INSIDER: '/insiders', FLOW: '/flows', XING: '/flows', OPR: '/rates', BOND: '/rates', ALRT: '/alerts', ALERTS: '/alerts', NOTES: '/notes', SET: '/settings', ACCT: '/account' }
 
 interface Props { onHelp: () => void; inputRef: React.RefObject<HTMLInputElement | null> }
 
@@ -96,6 +106,8 @@ export default function CommandLine({ onHelp, inputRef }: Props) {
   }, [q, syms, currentSym])
 
   const go = async (raw: string) => {
+    const askq = raw.trim().match(/^ask\s+(.+)$/i)                 // ASK <question>: keep the question's own wording
+    if (askq) { setOpen(false); nav(`/ask?q=${encodeURIComponent(askq[1].replace(/\s*<?go>?$/i, ''))}`); setQ(''); return }
     const parts = raw.trim().toUpperCase().replace(/<?GO>?$/, '').trim().split(/\s+/).filter(Boolean)
     if (!parts.length) return
     setOpen(false)
