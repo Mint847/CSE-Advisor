@@ -56,3 +56,23 @@ def test_the_retry_gives_up_quietly(S, monkeypatch):
         s.add(Security(symbol="MEL.N0000", cse_id=1, name="GREENTECH ENERGY PLC"))
     monkeypatch.setattr(ingest, "backfill_history", lambda s, sec: (_ for _ in ()).throw(RuntimeError("down")))
     assert ingest.retry_history("MEL.N0000", delays=(1, 1), sleep=lambda w: None) is False
+
+
+def test_a_zero_price_bar_is_ignored_and_the_stock_still_analyses(monkeypatch):
+    """MEL had one TradingView bar (2018-09-19) with open and low 0: log(0) crashed every engine, so the stock stayed
+    'pending' for ever (25 Nov 2026)."""
+    import datetime as dt
+    from cse_advisor import engine as eng
+    from cse_advisor.db import PriceDaily
+    e = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(e)
+    Ses = sessionmaker(bind=e, expire_on_commit=False)
+    with Ses.begin() as s:
+        for i in range(30):
+            d = dt.date(2018, 9, 1) + dt.timedelta(days=i)
+            bad = d == dt.date(2018, 9, 19)
+            s.add(PriceDaily(symbol="MEL.N0000", date=d, open=0.0 if bad else 2.0, high=1.9 if bad else 2.1, low=0.0 if bad else 1.9,
+                             close=1.9 if bad else 2.0, volume=1000.0, turnover=2000.0, open_estimated=False, source="tv_adj"))
+    with Ses() as s:
+        df = eng.load_prices(s, "MEL.N0000")
+    assert len(df) == 29 and (df[["open", "high", "low", "close"]] > 0).all().all()

@@ -191,6 +191,7 @@ class MacroDaily(Base):
     code: Mapped[str] = mapped_column(String(12), index=True)                # brent | ndx | spx | usdlkr | gold | nifty
     date: Mapped[date] = mapped_column(Date, index=True)                     # the series' own session date
     close: Mapped[float] = mapped_column(Float)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # monthly drivers: when the app first saw the figure (UTC)
 
 
 class FinancialReport(Base):
@@ -653,6 +654,27 @@ class IpoWatch(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(120), unique=True)
     added_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class PolicyEvent(Base):
+    """A law, budget measure or regulation read from the headlines (policy.py), with the industries / companies it hits
+    (`targets`: [{industry | symbol, dir up|down|unknown, why, by rules|llm|you, removed?}]). Shown on the charts of the
+    stocks it names (event layer); never scored."""
+    __tablename__ = "policy_events"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)          # pol:<md5 of the link>
+    at: Mapped[datetime] = mapped_column(DateTime, index=True)               # published (Colombo, naive)
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20))                            # budget | tax | trade | monetary | sector_reg
+    stage: Mapped[str] = mapped_column(String(12))                           # proposed | announced | enacted
+    importance: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    targets: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="auto")          # auto | confirmed | hidden | auto_hidden
+    sources: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    llm: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    basket: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # {group: {label, x5, n}} after 5 sessions
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class RateEvent(Base):

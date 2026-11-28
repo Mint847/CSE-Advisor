@@ -49,7 +49,7 @@ def robust_extremes(df: pd.DataFrame, wick_atr: float = 3.0, cap_atr: float = 1.
             if h[i] - top[i] > wick_atr * a[i]:
                 h[i] = top[i] + cap_atr * a[i]
             if bot[i] - l[i] > wick_atr * a[i]:
-                l[i] = bot[i] - cap_atr * a[i]
+                l[i] = max(bot[i] - cap_atr * a[i], 0.5 * bot[i])     # never at or below 0 on a low-priced stock with a big ATR
     return h, l
 
 
@@ -61,6 +61,8 @@ def dominant_leg(df: pd.DataFrame) -> dict[str, Any] | None:
     hi_i = int(np.nanargmax(h))
     up_lo_i = int(np.nanargmin(l[: hi_i + 1])) if hi_i > 0 else None
     dn_lo_i = hi_i + int(np.nanargmin(l[hi_i:])) if hi_i < n - 1 else None
+    if not (h[hi_i] > 0 and np.nanmin(l) > 0):
+        return None                          # a zero or negative price is bad data: no Fibonacci leg (log of 0)
     legs = []
     if up_lo_i is not None and up_lo_i < hi_i:
         legs.append(("up", up_lo_i, hi_i, math.log(h[hi_i] / l[up_lo_i])))

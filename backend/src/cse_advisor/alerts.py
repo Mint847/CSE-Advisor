@@ -43,6 +43,8 @@ KINDS: dict[str, dict[str, Any]] = {
     "ipo": {"label": "IPO news (filed, priced, first trade)", "when": "world", "fields": {"telegram": "yes|no"}},
     # Sri Lanka rates (lk_rates.py): symbol "*"; `telegram` = big (decisions + big moves) | all | decisions | none
     "rates": {"label": "Sri Lanka rates (policy rate, T-bills, bonds, inflation)", "when": "world", "fields": {"telegram": "big|all|decisions|none"}},
+    # the event layer (impact_alerts.py): a law / budget measure / world shock routed to your stocks; symbol "*"
+    "impact": {"label": "A law, budget measure or world shock that hits your stocks", "when": "world", "fields": {"telegram": "big|all|none"}},
     # dividends.py, each morning: symbol "@lists" (your lists and portfolio), "*" (every company) or one stock
     "dividend": {"label": "Dividend: XD in 3 trading days, and payment day", "when": "daily", "fields": {"telegram": "yes|no"}},
     # insiders.py / flows.py, each evening: symbol "@lists", "*" or one stock
@@ -60,7 +62,7 @@ _CATEGORY = {"stop": "positions", "target": "positions", "position": "positions"
              "signal_change": "signals", "verdict_change": "signals", "new_pattern": "signals", "pattern": "signals", "rsi_cross": "signals",
              "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
              "results": "results", "results_due": "results", "announcement": "news",
-             "world_results": "world", "world_move": "world", "world_news": "world", "ipo": "world", "rates": "rates",
+             "world_results": "world", "world_move": "world", "world_news": "world", "ipo": "world", "rates": "rates", "impact": "news",
              "dividend": "positions", "insider": "news", "crossing": "news"}
 
 
@@ -111,7 +113,7 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if e != "any" and e not in ENGINES:
             raise ValueError("engine must be any, original, analyst or smc")
         return {"engine": e}
-    if kind == "rates":
+    if kind in ("rates", "impact"):
         tg = p.get("telegram", "big")
         if tg is True or tg == "yes":
             tg = "big"
@@ -163,6 +165,9 @@ def describe(kind: str, params: dict[str, Any]) -> str:
     if kind == "verdict_change":
         e = p.get("engine", "any")
         return "any engine changes its verdict" if e == "any" else f"{ENGINES[e]} changes its verdict"
+    if kind == "impact":
+        return "a law, budget measure or world shock hits your stocks" + {"big": ": Telegram for big ones", "all": ": everything to Telegram",
+                                                                          "none": " (inbox only)"}.get(p.get("telegram", "big"), "")
     if kind == "rates":
         return "Sri Lanka rates change (policy rate, T-bill auctions, bond yields, inflation)" + {
             "big": ": Telegram for decisions, inflation and big moves", "all": ": everything to Telegram",

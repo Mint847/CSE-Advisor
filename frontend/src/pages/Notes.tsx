@@ -9,7 +9,7 @@ export default function Notes() {
   const [all, setAll] = useState<NoteRow[]>([])
   const onLoaded = useCallback((r: NoteRow[]) => setAll(r), [])
   useEffect(() => {
-    Promise.all([api.watchlist(), api.positions()]).then(([w, p]) => {
+    Promise.all([api.stockNames(), api.positions()]).then(([w, p]) => {
       setSyms([...new Set([...w.map(x => x.symbol), ...p.map(x => x.symbol)])].sort())
     }).catch(() => {})
   }, [])

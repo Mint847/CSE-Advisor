@@ -22,7 +22,7 @@ function Modal({ title, sub, onClose, children, label }: { title: string; sub: s
     return () => document.removeEventListener('keydown', esc)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-12" role="dialog" aria-modal="true" aria-label={label} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-12" role="dialog" aria-modal="true" aria-label={label} onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="w-full max-w-[520px] border border-amber/60 bg-panel">
         <div className="flex items-center gap-2 bg-panel-2 px-3 py-1.5">
           <b className="text-[12px] uppercase tracking-wide text-amber">{title}</b><span className="num text-[12px] text-muted">{sub}</span>

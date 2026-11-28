@@ -142,7 +142,7 @@ export function AlertDialog({ symbol, price, onClose, onChanged }: { symbol: str
     } catch (e) { setMsg(String((e as Error).message)) }
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-16" role="dialog" aria-modal="true" aria-label={`Alerts for ${ticker(symbol)}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-16" role="dialog" aria-modal="true" aria-label={`Alerts for ${ticker(symbol)}`} onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="w-full max-w-[520px] border border-amber/60 bg-panel">
         <div className="flex items-center gap-2 bg-panel-2 px-3 py-1.5">
           <b className="text-[12px] uppercase tracking-wide text-amber">Alerts · {ticker(symbol)}</b>

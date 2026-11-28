@@ -1,5 +1,6 @@
 // The home page: tabs for your portfolio, your named watchlists (Watchlist 1, 2, 3 ...) and every listed stock.
 // The tab is in the address (/?view=portfolio | all | <list id>) and remembered for next time.
+import { useHScroll } from '../useHScroll'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, type ListsInfo, type WatchList } from '../api'
@@ -41,6 +42,7 @@ function ListActions({ list, onDone, canDelete }: { list: WatchList; onDone: (vi
 }
 
 export default function Home() {
+  const tabStrip = useHScroll<HTMLDivElement>()
   const [sp, setSp] = useSearchParams()
   const [info, setInfo] = useState<ListsInfo | null>(null)
   const [adding, setAdding] = useState(false)
@@ -84,7 +86,7 @@ export default function Home() {
     <div className="mx-auto max-w-[1700px] px-3 py-3">
       <RegimeBanner />
       <div className="mb-2 flex flex-wrap items-center border-b border-line" role="tablist" aria-label="Portfolio, watchlists and all stocks">
-        <div className="scroll-thin flex min-w-0 flex-1 items-center overflow-x-auto">
+        <div ref={tabStrip} className="scroll-thin flex min-w-0 flex-1 items-center overflow-x-auto">
           {tab('portfolio', 'Portfolio', info?.portfolio)}
           {lists.map(l => tab(String(l.id), l.name, l.count))}
           {info && lists.length < info.max_lists && (

@@ -1,7 +1,8 @@
 // Large, searchable chooser for everything drawn on the chart. Opened from the stock toolbar,
 // the P key or the PAT command. Non-modal: the chart redraws live behind it.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fmt, type Analysis, type Pattern } from '../api'
+import { fmt, type Analysis, type EventMark, type Pattern } from '../api'
+import { Pin, pct, when } from './EventCards'
 import { levelLayer, smcLayer, smcOn, type Layers } from '../chart/PriceChart'
 import { smcKindOf, smcZoneStyle, type SmcKind } from '../chart/smcStyle'
 import { SmcSwatch } from './SmcSwatch'
@@ -138,7 +139,19 @@ interface Props {
   selected: string | null
   onSelect: (id: string) => void
   onClose: () => void
+  /** the event layer: every mark for this stock, those the switches let through, the selected one */
+  events?: EventMark[]
+  shownEvents?: EventMark[]
+  selectedEvent?: string | null
+  onSelectEvent?: (id: string) => void
 }
+const EV_SWITCHES: [keyof Layers, string, string][] = [
+  ['ev_company', 'Company', 'results, dividends, director deals, announcements, news'],
+  ['ev_rates', 'Rates & inflation', 'CBSL decisions, CPI, big T-bill moves'],
+  ['ev_macro', 'World & macro', 'US falls, oil, rupee, monthly drivers'],
+  ['ev_policy', 'Laws & policy', 'budget, taxes, levies, import rules, directives'],
+  ['ev_future', 'Coming up', 'results due, XD, next CBSL decision, CPI'],
+]
 
 function Group({ id, title, count, children, right, open, onToggle }: { id: string; title: string; count?: string; children: React.ReactNode; right?: React.ReactNode; open: boolean; onToggle: () => void }) {
   return (
@@ -159,7 +172,8 @@ export default function PatternDrawer(p: Props) {
   const [q, setQ] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [openSec, setOpenSec] = useState({ orig: true, anly: true, smc: true, ind: true })
+  const [openSec, setOpenSec] = useState({ orig: true, anly: true, smc: true, ind: true, ev: true })
+  const [evAll, setEvAll] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const jump = (id: 'orig' | 'anly' | 'smc' | 'ind') => {
@@ -196,13 +210,15 @@ export default function PatternDrawer(p: Props) {
   const setOverride = (id: string, v: boolean) => update({ overrides: { ...prefs.overrides, [id]: v }, preset: null })
   const bulk = (v: boolean) => update({ overrides: { ...prefs.overrides, ...Object.fromEntries(listed.map(x => [x.id, v])) }, preset: null })
 
-  const ind: [keyof Layers, string][] = [['sr', 'S/R zones'], ['vp', 'Volume profile (120d)'], ['pools', 'Liquidity pools'], ['events', 'XR / split markers'],
+  const ind: [keyof Layers, string][] = [['sr', 'S/R zones'], ['vp', 'Volume profile (120d)'], ['pools', 'Liquidity pools'], ['events', 'Splits / XR markers'],
     ['ema', 'EMA 21 / 50 / 200'], ['bb', 'Bollinger bands'], ['volume', 'Volume'], ['rsi', 'RSI pane'], ['macd', 'MACD pane'], ['zigzag', 'Zig-zag swings (price moved 2 × ATR)']]
   const indShown = ind.filter(([, l]) => match(l, 'indicator layer'))
 
   return (
+    <>
+    <div className="fixed inset-0 z-[39] bg-black/50 sm:bg-transparent" onPointerDown={p.onClose} aria-hidden="true" />
     <aside role="dialog" aria-label="Patterns and layers" aria-modal="false"
-           className="fixed bottom-0 right-0 top-0 z-40 flex w-full flex-col border-l border-amber/60 bg-black shadow-[-12px_0_30px_rgba(0,0,0,.7)] sm:w-[520px]">
+           className="fixed bottom-0 right-0 top-0 z-40 flex w-[88vw] flex-col border-l border-amber/60 bg-black shadow-[-12px_0_30px_rgba(0,0,0,.7)] sm:w-[520px]">
       <div className="flex items-center gap-2 border-b border-amber/60 bg-amber px-3 py-1.5 text-black">
         <b className="flex-1 text-[13px] tracking-wider">PAT · PATTERNS & LAYERS</b>
         <span className="text-[11px] font-semibold num">{p.drawnCount} DRAWN</span>
@@ -308,7 +324,45 @@ export default function PatternDrawer(p: Props) {
           <LevelGroups groups={sGroups} prefs={prefs} setLayer={setLayer} setLevel={setLevel} selected={p.selected} onSelect={p.onSelect} />
         </Group>
 
-        <Group id="sec-ind" title="4) Chart & indicators" open={openSec.ind} onToggle={() => setOpenSec(s => ({ ...s, ind: !s.ind }))}>
+        <Group id="sec-ev" title="4) Events & catalysts" count={` ${p.shownEvents?.length ?? 0} on chart`} open={openSec.ev} onToggle={() => setOpenSec(s => ({ ...s, ev: !s.ev }))}>
+          <div className="space-y-2 p-3">
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {EV_SWITCHES.filter(([, l, d]) => match(l, d, 'event')).map(([k, label, desc]) => (
+                <label key={k} className="flex min-h-8 cursor-pointer items-center gap-2 border border-[#1a1a1a] px-2 py-1 hover:bg-panel-2">
+                  <Switch on={prefs.layers[k]} onChange={v => setLayer(k, v)} label={label} />
+                  <span className="leading-tight">{label}<span className="block text-[10px] text-muted">{desc}</span></span>
+                </label>
+              ))}
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-[12px]">
+              <Switch on={prefs.layers.ev_measured_only} onChange={v => setLayer('ev_measured_only', v)} label="Only measured or named links" />
+              <span>Only measured or named links <span className="text-muted">(off: every market-wide event too, as grey pins)</span></span>
+            </label>
+            <p className="text-[11px] text-muted">Pins along the bottom: E results · D dividend · X ex-date · I director deal · A announcement · N news · R rate decision · % inflation · T T-bill · W world shock · $ rupee · M monthly driver · L law / policy · ? coming up. Solid ring = the company&apos;s own; dashed = routed to it. Shown beside the engines, never scored.</p>
+            {(() => {
+              const list = [...(p.shownEvents ?? [])].filter(m => match(m.title, m.kind, m.family)).reverse()
+              const cap = evAll ? list : list.slice(0, LIST_CAP)
+              return list.length === 0 ? <p className="text-muted">{(p.events?.length ?? 0) ? 'Nothing shown with these switches.' : 'No events for this stock yet.'}</p> : (
+                <ul className="divide-y divide-[#1a1a1a] border border-[#1a1a1a]">
+                  {cap.map(m => (
+                    <li key={m.id}>
+                      <button className={`flex w-full items-start gap-2 px-2 py-1 text-left hover:bg-panel-2 ${p.selectedEvent === m.id ? 'bg-panel-2 outline outline-1 outline-amber' : ''}`}
+                              onClick={() => p.onSelectEvent?.(m.id)}>
+                        <Pin m={m} />
+                        <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-fg">{m.title}</span>
+                          <span className="text-[10px] text-muted">{when(m)} · {m.link.basis === 'direct' ? 'own event' : m.link.basis}</span></span>
+                        {!m.future && m.realized?.x5 != null && <span className={`num text-[11px] ${m.realized.x5 >= 0 ? 'text-bull' : 'text-bear'}`}>{pct(m.realized.x5)}</span>}
+                      </button>
+                    </li>
+                  ))}
+                  {list.length > LIST_CAP && <li><button className="w-full px-2 py-1 text-left text-[11px] text-amber" onClick={() => setEvAll(v => !v)}>{evAll ? 'Show fewer' : `Show all ${list.length}`}</button></li>}
+                </ul>
+              )
+            })()}
+          </div>
+        </Group>
+
+        <Group id="sec-ind" title="5) Chart & indicators" open={openSec.ind} onToggle={() => setOpenSec(s => ({ ...s, ind: !s.ind }))}>
           <div className="space-y-2 p-3">
             {match('trade plan', 'plan') && (
               <div className="flex flex-wrap items-center gap-2">
@@ -340,5 +394,6 @@ export default function PatternDrawer(p: Props) {
         <button className="btn !py-0.5" onClick={() => p.applyPreset('both')}>Reset</button>
       </div>
     </aside>
+    </>
   )
 }

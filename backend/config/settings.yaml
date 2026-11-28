@@ -153,9 +153,13 @@ world_earnings:                   # GLB stocks' quarterly results (world_earning
 
 rates:                            # Sri Lanka rates (lk_rates.py): policy rate, T-bill auctions, bond yields, inflation
   enabled: true
-  feed_every_minutes: 30          # EconomyNext's market reports (bond quotes twice a day, the weekly T-bill auction)
-  from_hour: 8                    # ... read from 08:00 to 19:00 Colombo, Mon-Fri
-  to_hour: 19
+  feed_every_minutes: 5           # EconomyNext's feed: bond quotes twice a day, the weekly T-bill auction, and decision /
+                                  # inflation headlines (alerted at once, before the calendar has the figure). Conditional GET.
+  from_hour: 6                    # ... read from 06:00 to 22:00 Colombo (CBSL announces at 07:30; auction reports come in the evening)
+  to_hour: 22
+  weekends: true                  # ... every day (an unscheduled CBSL move can come any day)
+  release_every_minutes: 2        # on a decision / inflation day: the calendar and the feed this often until the figure is in
+  outage_alert_minutes: 45        # a source failing this long in the hours above -> one alert a day
   alert_bill_bp: 15               # Telegram for a T-bill auction when a tenor moves at least this many basis points on the last one
   alert_bill_4w_bp: 30            # ... or this many over 4 weeks
   alert_bond_bp: 20               # Telegram for bond yields when they move this much on average in a day

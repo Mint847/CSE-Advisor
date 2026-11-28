@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, ticker, type Curve, type Rates as R, type RateEventRow, type StudyCell } from '../api'
+import { api, ticker, type Curve, type Rates as R, type RatesWatch, type RateEventRow, type StudyCell } from '../api'
 import { useSession } from '../auth/session'
 import { COMPARE_COLORS, COMPARE_MAIN } from '../chart/PriceChart'
 import { when } from '../components/Inbox'
@@ -127,6 +127,37 @@ function Study({ st }: { st: R['study'] }) {
   )
 }
 
+const colomboTime = (utc: string | null | undefined) => utc
+  ? new Date(utc.endsWith('Z') ? utc : utc + 'Z').toLocaleTimeString('en-GB', { timeZone: 'Asia/Colombo', hour: '2-digit', minute: '2-digit' }) : '–'
+const minsAgo = (utc: string | null | undefined) => utc ? (Date.now() - new Date(utc.endsWith('Z') ? utc : utc + 'Z').getTime()) / 60000 : Infinity
+
+/** The watcher: is it reading, how often, and what is due today. */
+function WatchStrip({ w }: { w: RatesWatch }) {
+  const errs = Object.entries(w.errors ?? {})
+  const fresh = minsAgo(w.last.feed) <= Math.max(20, w.feed_every_minutes * 3)
+  const state = errs.length ? 'bad' : !w.in_hours ? 'rest' : fresh ? 'ok' : 'late'
+  const dot = state === 'ok' ? 'bg-bull' : state === 'rest' ? 'bg-muted' : 'bg-bear'
+  const name: Record<string, string> = { feed: 'EconomyNext', calendar: "TradingView's calendar" }
+  return (
+    <div className="space-y-1 border-t border-line px-3 py-1.5 text-[12px]" aria-label="Rates watcher">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted">
+        <span className="flex items-center gap-1.5"><span className={`inline-block h-2 w-2 rounded-full ${dot}`} />
+          <b className="text-fg">{state === 'ok' ? 'Watching' : state === 'rest' ? 'Resting' : state === 'late' ? 'Behind' : 'Source failing'}</b></span>
+        <span>news every {w.feed_every_minutes} min, {w.hours} Colombo{w.weekends ? ', every day' : ', Mon-Fri'}</span>
+        <span>last read <b className="text-fg">{colomboTime(w.last.feed)}</b></span>
+        <span>calendar <b className="text-fg">{colomboTime(w.last.calendar)}</b></span>
+        <span>alerts reach Telegram the moment a decision, an inflation figure or a big auction move is read</span>
+      </div>
+      {w.due.map(d => (
+        <div key={d.id} className="text-amber"><b>Due {d.date}:</b> {d.label}. Checking every {w.release_every_minutes} min (news and calendar) until it is out; if nothing has come by its usual time you get an alert saying so.</div>
+      ))}
+      {errs.map(([k, e]) => (
+        <div key={k} className="text-bear">{name[k] ?? k} has failed since {colomboTime(e.since)} ({e.error}). Rate news may be late until it recovers; you get one alert if this lasts.</div>
+      ))}
+    </div>
+  )
+}
+
 export default function Rates() {
   const admin = useSession().profile?.admin ?? true
   const [years, setYears] = useState(2)
@@ -134,7 +165,13 @@ export default function Rates() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => api.rates(years).then(x => { setD(x); setErr(null) }).catch(e => setErr(String(e.message ?? e))), [years])
-  useEffect(() => { load(); const t = window.setInterval(load, 300_000); return () => window.clearInterval(t) }, [load])
+  useEffect(() => {                                                    // every minute, and at once when the tab comes back
+    load()
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') load() }, 60_000)
+    const vis = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', vis)
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', vis) }
+  }, [load])
   if (err) return <div className="p-3"><ErrorBox msg={err} /></div>
   if (!d) return <Spinner label="Reading the rates…" />
   const c = d.charts, ld = d.last_decision, nd = d.next_decision
@@ -157,6 +194,7 @@ export default function Rates() {
           <Stat label="USD / LKR" value={d.usdlkr ? d.usdlkr.value.toFixed(2) : '–'} sub={d.usdlkr?.as_of} />
         </div>
         {ld?.text && <p className="border-t border-line px-3 py-1.5 text-[12px]"><b className="text-amber">Last decision:</b> {ld.text}.</p>}
+        {d.watch && <WatchStrip w={d.watch} />}
       </section>
 
       <OutlookSection d={d} />

@@ -1,5 +1,6 @@
 // Chart toolbar controls: compare lines, your drawings, saved layouts, PNG export.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useDismiss } from '../useDismiss'
 import { api, type EngineMask, type ChartStyle, type Timeframe } from '../api'
 import { COMPARE_COLORS, MAX_COMPARE, type ChartHandle, type Layers, type ScaleMode } from '../chart/PriceChart'
 import { DRAW_COLORS, type DrawKind } from '../chart/drawings'
@@ -11,13 +12,7 @@ interface Options { indices: Option[]; cse: Option[]; world: Option[] }
 /** A small panel that opens below its button and closes on Escape or a click elsewhere. */
 function Pop({ label, open, setOpen, children, wide = false }: { label: ReactNode; open: boolean; setOpen: (o: boolean) => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
-  }, [open, setOpen])
+  useDismiss(ref, open, () => setOpen(false))
   return (
     <div className="relative" ref={ref}>
       <button className="btn btn-menu" aria-expanded={open} onClick={() => setOpen(!open)}>{label}</button>

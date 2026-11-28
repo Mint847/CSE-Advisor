@@ -39,10 +39,11 @@ record of what happened, not a forecast.
 
 | Figure | Source | How often |
 |---|---|---|
-| Policy rate and every decision since 2003 | TradingView (economic data) | Checked every 6 hours, and every 5 minutes on a decision day |
-| Decision dates, the consensus, inflation release dates | TradingView's economic calendar | Every 6 hours |
-| T-bill auction yields (3, 6, 12 months) | EconomyNext's weekly auction report | Every 30 minutes, 08:00–19:00 on weekdays |
-| Bond yields | EconomyNext's market reports: dealers' quotes for each bond, morning and close | Every 30 minutes, 08:00–19:00 on weekdays |
+| Policy rate and every decision since 2003 | TradingView (economic data), and EconomyNext's headline on the day | Every 6 hours; every 2 minutes on a decision day |
+| Decision dates, the consensus, inflation release dates | TradingView's economic calendar | Every 6 hours; every 2 minutes on the day of a decision or an inflation release |
+| First word of a decision or an inflation figure | EconomyNext's headlines (and the article, for the new rate) | Every 5 minutes, 06:00–22:00 every day |
+| T-bill auction yields (3, 6, 12 months) | EconomyNext's weekly auction report | Every 5 minutes, 06:00–22:00 every day |
+| Bond yields | EconomyNext's market reports: dealers' quotes for each bond, morning and close | Every 5 minutes, 06:00–22:00 every day |
 
 **About these sources:**
 - **CBSL's website** refuses automated requests (since November 2026), so the app does not read it. That also means the
@@ -115,6 +116,29 @@ one of the things CBSL watches before tightening.
 
 All thresholds are in `backend/config/settings.yaml` under `rates: signals:`. They are rules of thumb, not CBSL guidance.
 
+## How fast you hear (26 Nov 2026)
+
+CBSL announces at 07:30 Colombo time; the CSE opens at 09:30. EconomyNext has reported every decision since 2019 within
+about 30 minutes (20 Nov 2026: 07:54), usually well before TradingView's calendar fills in the figure. So:
+
+- **First word.** The feed is read every 5 minutes (a conditional request, so it is light). A headline that announces a
+  decision ("Sri Lanka Central Bank raises key policy rate ...", "... keeps policy rate steady") or an inflation figure
+  goes to Telegram at once. When the new rate can be read (the headline, or "to 9.00 percent" in the article) the alert
+  is the full decision, with the consensus, the surprise, your most rate-sensitive stocks and the minutes left before the
+  open. When it can't (say, a reserve-ratio change), a short "EconomyNext reports CBSL raised ..." with the link.
+  Previews ("likely to", "analysts expect"), the US Fed and market reports are ignored: the rules are tested on about 70
+  real headlines since 2019.
+- **Confirmation.** The calendar confirms later without a second message; if its figure differs, you get a CORRECTION.
+- **Release days.** On a decision or inflation day the calendar and the feed are read every 2 minutes until the figure is
+  in. If nothing has come by its usual time (09:00 for a decision, 18:00 for inflation), you get an alert saying so, so
+  silence never means nothing happened.
+- **Heads-up** at 18:00 the evening before (and 06:15 on the day if it was missed). It used to come at 08:05, after the
+  07:30 announcement.
+- **A failing source.** If EconomyNext or the calendar can't be read for 45 minutes within the hours, one alert a day says
+  so; the RATE page and the health strip ("Rates watcher") show it too.
+
+The RATE page refreshes every minute (and as soon as you come back to it) and shows what is being watched.
+
 ## Alerts (inbox heading "Rates & macro")
 
 A rule was made for you; change it on the ALERTS page under "Sri Lanka rates". Everything goes to the inbox. The Telegram
@@ -122,7 +146,7 @@ setting decides what also reaches your phone.
 
 | Setting | Telegram gets |
 |---|---|
-| **Decisions, inflation and big moves** (default) | Each CBSL decision (with the consensus and whether it was a surprise), the heads-up the morning before, inflation releases. T-bill auctions only when a yield moves 15 bp or more on the last auction (or 30 bp in 4 weeks). Bond yields only when they move 20 bp or more on average in a day (or the 5/7-year 40 bp in a week). |
+| **Decisions, inflation and big moves** (default) | Each CBSL decision (with the consensus and whether it was a surprise), the heads-up the evening before, inflation releases, the first word from the headlines, corrections, and the "not reported yet" and "source failing" warnings. T-bill auctions only when a yield moves 15 bp or more on the last auction (or 30 bp in 4 weeks). Bond yields only when they move 20 bp or more on average in a day (or the 5/7-year 40 bp in a week). |
 | Everything | Also every weekly auction and every evening's bond close |
 | Decisions and inflation only | Only decisions, their heads-up and inflation |
 | Nothing | Inbox only |

@@ -45,24 +45,28 @@ function Tile({ m, now }: { m: WorldSession; now: number }) {
     : p.phase === 'holiday' ? `holiday · opens ${Number.isFinite(nextOpen) ? colombo(nextOpen, true) : '?'}`
     : Number.isFinite(p.lastClose ?? NaN) ? `closed at ${colombo(p.lastClose!, true)}` : 'closed'
   return (
-    <div className={`min-w-0 border px-2.5 py-2 ${live ? 'border-bull/50 bg-panel-2' : 'border-line bg-panel'}`}>
-      <div className="flex items-center gap-1.5 text-[11px]">
+    <div className={`@container min-w-0 overflow-hidden border px-2 py-1.5 ${live ? 'border-bull/50 bg-panel-2' : 'border-line bg-panel'}`}>
+      <div className="flex items-center gap-1 text-[11px] @max-[125px]:text-[10px]">
         <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${DOT[p.phase]}`} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-fg" title={m.label}>{m.label}</span>
-        <b className={`shrink-0 ${TONE[p.phase]}`}>{WORD[p.phase]}</b>
+        <span className="min-w-0 flex-1 truncate text-fg @max-[140px]:hidden" title={m.label}>{m.label}</span>
+        <span className="hidden min-w-0 flex-1 truncate text-fg @max-[140px]:inline" title={m.label}>{m.market}</span>
+        <b className={`shrink-0 ${TONE[p.phase]}`}>{p.phase === 'pre' ? <><span className="@max-[140px]:hidden">PRE-MARKET</span><span className="hidden @max-[140px]:inline">PRE</span></>
+          : p.phase === 'post' ? <><span className="@max-[140px]:hidden">AFTER HOURS</span><span className="hidden @max-[140px]:inline">AFTER</span></>
+          : p.phase === 'lunch' ? <><span className="@max-[140px]:hidden">LUNCH BREAK</span><span className="hidden @max-[140px]:inline">LUNCH</span></> : WORD[p.phase]}</b>
       </div>
-      <div className={`mt-1 num text-[22px] font-semibold leading-none tracking-wider ${live ? 'text-fg' : p.phase === 'lunch' ? 'text-amber' : 'text-muted'}`}
+      <div className={`mt-1 num whitespace-nowrap text-[clamp(13px,16cqi,22px)] font-semibold leading-none tracking-wide ${live ? 'text-fg' : p.phase === 'lunch' ? 'text-amber' : 'text-muted'}`}
            aria-label={live ? `closes in ${hms(p.left)}` : 'closed'}>{hms(p.left)}</div>
-      <div className="mt-0.5 text-[10px] text-muted">{live || p.phase === 'lunch' ? `to the close · ${colombo(t(m.close_at))} Colombo` : 'market closed'}</div>
-      <div className="mt-1 h-1.5 w-full bg-panel-3" aria-hidden="true">
-        <div className={`h-1.5 ${live ? 'bg-bull' : 'bg-muted/40'}`} style={{ width: `${Math.round(p.progress * 100)}%` }} />
+      <div className="mt-0.5 truncate text-[10px] text-muted @max-[125px]:text-[9px]">{live || p.phase === 'lunch' ? `to the close · ${colombo(t(m.close_at))}` : 'market closed'}</div>
+      <div className="mt-1 h-1 w-full bg-panel-3" aria-hidden="true">
+        <div className={`h-1 ${live ? 'bg-bull' : 'bg-muted/40'}`} style={{ width: `${Math.round(p.progress * 100)}%` }} />
       </div>
-      <div className="mt-1 text-[11px] text-muted">{sub}</div>
+      <div className="mt-1 text-[11px] leading-tight text-muted @max-[140px]:text-[10px]">{sub}</div>
       {p.phase !== 'open' && p.phase !== 'lunch' && p.phase !== 'pre' && Number.isFinite(nextOpen) && (
-        <div className="text-[11px]"><span className="text-muted">opens </span><b className="text-fg">{colombo(nextOpen, true)}</b>
+        <div className="text-[11px] leading-tight @max-[140px]:text-[10px]"><span className="text-muted">opens </span><b className="text-fg">{colombo(nextOpen, true)}</b>
           <span className="num text-muted"> · in {hms(nextOpen - now)}</span></div>
       )}
-      <div className="mt-0.5 text-[10px] text-muted">{m.local_time} local{m.early_close ? ` · early close ${m.early_close}` : ''}{m.holidays_known ? '' : ' · holidays not known'}</div>
+      <div className="mt-0.5 truncate text-[10px] text-muted @max-[140px]:hidden" title={m.holidays_known ? undefined : 'Holidays for this market are not known, so a holiday shows as a normal day'}>
+        {m.local_time} local{m.early_close ? ` · early close ${m.early_close}` : ''}{m.holidays_known ? '' : ' · holidays not known'}</div>
     </div>
   )
 }
@@ -74,13 +78,13 @@ function Timeline({ rows, now }: { rows: WorldSession[]; now: number }) {
   const order = useMemo(() => [...rows].sort((a, b) => (t(a.segments[0]?.start) || 9e15) - (t(b.segments[0]?.start) || 9e15)), [rows])
   return (
     <div className="scroll-thin overflow-x-auto">
-      <div className="min-w-[640px] px-2 py-2 text-[11px]">
-        <div className="relative ml-[150px] h-4 text-[10px] text-muted">
+      <div className="min-w-[640px] px-2 py-2 text-[11px] @max-[640px]:min-w-[440px] @max-[640px]:text-[10px] [--lw:150px] @max-[640px]:[--lw:64px]">
+        <div className="relative ml-[var(--lw)] h-4 text-[10px] text-muted @max-[640px]:text-[9px]">
           {[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => <span key={h} className="absolute -translate-x-1/2" style={{ left: `${(h / 24) * 100}%` }}>{String(h % 24).padStart(2, '0')}:00</span>)}
         </div>
         {order.map(m => (
           <div key={m.market} className="flex items-center">
-            <span className="w-[150px] shrink-0 truncate pr-2 text-fg" title={m.label}>{m.label}</span>
+            <span className="w-[var(--lw)] shrink-0 truncate pr-2 text-fg" title={m.label}><span className="@max-[640px]:hidden">{m.label}</span><span className="hidden @max-[640px]:inline">{m.market}</span></span>
             <div className="relative h-4 flex-1 border-l border-line bg-panel-2">
               {m.segments.map((s, i) => (
                 <div key={i} className={`absolute top-0.5 h-3 ${s.kind === 'regular' ? 'bg-bull/80' : 'bg-bull/25'}`}
@@ -91,7 +95,7 @@ function Timeline({ rows, now }: { rows: WorldSession[]; now: number }) {
             </div>
           </div>
         ))}
-        <div className="ml-[150px] mt-1 flex flex-wrap gap-x-3 text-[10px] text-muted">
+        <div className="ml-[var(--lw)] mt-1 flex flex-wrap gap-x-3 text-[10px] text-muted">
           <span className="flex items-center gap-1"><span className="inline-block h-2 w-4 bg-bull/80" />trading</span>
           <span className="flex items-center gap-1"><span className="inline-block h-2 w-4 bg-bull/25" />US pre-market / after hours</span>
           <span className="flex items-center gap-1"><span className="inline-block h-3 w-px bg-amber" />now ({colombo(now)} Colombo)</span>
@@ -107,13 +111,13 @@ export default function MarketTimers() {
   const [showLine, setShowLine] = useState(true)
   if (!rows?.length) return null
   return (
-    <section className="border-b border-line" aria-label="World market timers">
+    <section className="@container border-b border-line" aria-label="World market timers">
       <div className="flex items-center gap-2 px-2 pt-1.5">
-        <span className="label">Markets · Colombo time {colombo(now, true)}</span>
-        <button className="ml-auto text-[11px] text-muted hover:text-fg" aria-expanded={showLine} onClick={() => setShowLine(v => !v)}>
-          {showLine ? '▾' : '▸'} today's hours timeline</button>
+        <span className="label truncate">Markets<span className="@max-[420px]:hidden"> · Colombo time</span> {colombo(now, true)}</span>
+        <button className="ml-auto shrink-0 text-[11px] text-muted hover:text-fg" aria-expanded={showLine} onClick={() => setShowLine(v => !v)}>
+          {showLine ? '▾' : '▸'} <span className="@max-[420px]:hidden">today's hours </span>timeline</button>
       </div>
-      <div className="grid grid-cols-2 gap-1.5 p-2 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-1.5 p-2 @min-[900px]:grid-cols-5 @max-[420px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] @max-[420px]:gap-1 @max-[420px]:p-1.5">
         {rows.map(m => <Tile key={m.market} m={m} now={now} />)}
       </div>
       {showLine && <Timeline rows={rows} now={now} />}

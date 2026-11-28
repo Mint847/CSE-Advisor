@@ -206,7 +206,18 @@ def test_top_up_stores_once_a_week_and_survives_a_failure(S_, monkeypatch):
     assert "CBSL down" in broken["tbill_error"] and broken["tbill_latest"] == ["2026-08-31", 9.06]   # the old value stays
     with S_() as s:
         info = R.rate_info(s)
-        assert (info["rate_pct"], info["as_of"]) == (9.06, "2026-08-31") and "CBSL" in info["source"]
+        assert (info["rate_pct"], info["as_of"]) == (9.06, "2026-08-31") and "Treasury bill" in info["source"]
+
+
+def test_a_recent_auction_rate_means_cbsl_is_not_asked(S_, monkeypatch):
+    """The weekly auction reports keep the rate current; CBSL's site answers 403, so it is only tried when the rate is stale."""
+    from datetime import date
+    from cse_advisor.db import MacroDaily
+    monkeypatch.setattr(R, "fred_key", lambda: None)
+    with S_.begin() as s:
+        s.add(MacroDaily(code=R.TBILL, date=date.today() - timedelta(days=6), close=9.35))
+    out = R.top_up(get=lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not ask CBSL")), force=False)
+    assert "weekly T-bill auction" in out["tbill_skipped"] and "tbill_error" not in out
 
 
 def test_rate_fallbacks(S_, monkeypatch):

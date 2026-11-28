@@ -207,6 +207,15 @@ def world_candles(symbol: str, tf: str = "1D", _: User = Depends(current_user)) 
     return frame_chart(symbol, tf, raw, events=events)
 
 
+@router.get("/api/global/{symbol}/events")
+def world_events_view(symbol: str, tf: str = "1D", _: User = Depends(current_user)) -> dict[str, Any]:
+    """The event layer for a world stock: results with the surprise, big moves, major news (world_events)."""
+    from . import world_events
+    with SessionLocal() as s:
+        _own(s, symbol)
+        return _jsonable(world_events.marks(s, symbol, tf))
+
+
 @router.get("/api/global/{symbol}/quote")
 def world_quote(symbol: str, _: User = Depends(current_user)) -> dict[str, Any]:
     with SessionLocal() as s:

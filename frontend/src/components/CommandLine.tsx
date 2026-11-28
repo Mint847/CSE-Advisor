@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ticker, WATCH_CHANGED } from '../api'
+import { useDismiss } from '../useDismiss'
 
 export const FUNCTIONS: { code: string; text: string; global?: boolean }[] = [
   { code: 'GP', text: 'Price chart & recommendation' },
@@ -70,12 +71,14 @@ export default function CommandLine({ onHelp, inputRef }: Props) {
   const [msg, setMsg] = useState<string | null>(null)
   const listId = 'cmd-suggestions'
   const blurTimer = useRef<number | undefined>(undefined)
+  const wrap = useRef<HTMLDivElement>(null)
+  useDismiss(wrap, open || msg != null, () => { setOpen(false); setMsg(null); inputRef.current?.blur() })     // a tap outside (iOS never blurs the box by itself)
   const listed = useRef<{ symbol: string; name: string }[] | null>(null)
   const worldList = useRef<{ symbol: string; ticker: string }[] | null>(null)   // the GLB stocks, fetched the first time one is needed    // every CSE-listed stock, fetched the first time one is needed
 
   // the tracked stocks, fetched once and again only when the list changes (add / remove), not on every click
   useEffect(() => {
-    const load = () => api.watchlist().then(w => setSyms(w.map(x => ({ symbol: x.symbol, name: x.name })))).catch(() => {})
+    const load = () => api.stockNames().then(setSyms).catch(() => {})
     load()
     window.addEventListener(WATCH_CHANGED, load)
     return () => window.removeEventListener(WATCH_CHANGED, load)
@@ -163,7 +166,7 @@ export default function CommandLine({ onHelp, inputRef }: Props) {
   }
 
   return (
-    <div className="relative min-w-0 flex-1">
+    <div className="relative min-w-0 flex-1" ref={wrap}>
       <form className="flex min-w-0 items-stretch border border-amber/70 bg-black" onSubmit={e => { e.preventDefault(); go(q) }}>
         <span className="hidden select-none items-center bg-amber px-2 text-[11px] font-semibold text-black sm:flex">CMD</span>
         <input ref={inputRef} value={q} spellCheck={false} autoComplete="off"
@@ -180,7 +183,7 @@ export default function CommandLine({ onHelp, inputRef }: Props) {
         <ul id={listId} role="listbox" className="absolute left-0 right-0 top-full z-50 max-h-80 overflow-y-auto border border-amber/60 bg-black shadow-2xl">
           {suggestions.map((s, i) => (
             <li key={s.value} role="option" aria-selected={i === hi}
-                onMouseDown={e => { e.preventDefault(); window.clearTimeout(blurTimer.current); go(s.value) }}
+                onMouseDown={e => { e.preventDefault(); window.clearTimeout(blurTimer.current) }} onClick={() => go(s.value)}
                 onMouseEnter={() => { setHi(i); setPicked(true) }}
                 className={`flex cursor-pointer gap-3 px-2 py-1 text-[12px] ${i === hi && picked ? 'bg-amber text-black' : 'text-fg'}`}>
               <b className={`w-28 shrink-0 ${i === hi && picked ? '' : 'text-amber'}`}>{s.label}</b>

@@ -121,7 +121,7 @@ def backfill_deep_history(s: Session, sec: Security) -> dict[str, Any]:
     bars = fetch_bars(sec.symbol, "1D", int((settings().get("history") or {}).get("tv_bars", 5000)))
     if not bars:
         return {"added": 0, "error": "TradingView returned no daily bars"}
-    tv = {b["ts"].date(): b for b in bars}
+    tv = {b["ts"].date(): b for b in bars if all((b.get(k) or 0) > 0 for k in ("open", "high", "low", "close"))}     # a zero bar is bad data
     existing = {p.date: p for p in s.scalars(select(PriceDaily).where(PriceDaily.symbol == sec.symbol))}
     cse_days = sorted(d for d, p in existing.items() if p.source != "tv_adj")
     first_cse = cse_days[0] if cse_days else None

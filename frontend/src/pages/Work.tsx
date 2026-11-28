@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { api, ticker } from '../api'
 import { ErrorBox, Spinner } from '../components/ui'
+import { useHScroll } from '../useHScroll'
 import { addCell, addRow, normalize, pick, preset, PRESETS, removeCell, setCellSizes, setLink, setRowSizes, setTicker, setWidget, symbolOf,
   WIDGET_IDS, WIDGETS, type Cell, type Layout, type Link, type Saved } from '../work/layout'
 import { WidgetBody } from '../work/widgets'
@@ -62,6 +63,7 @@ export default function Work() {
   const [edit, setEdit] = useState(false)
   const [tab, setTab] = useState(0)
   const wide = useWide()
+  const panelTabs = useHScroll<HTMLDivElement>()
   const timer = useRef<number | null>(null)
   useEffect(() => { api.getPref<Saved>(PREF).then(x => setSaved(normalize(x))).catch(e => { setErr(String(e.message ?? e)); setSaved(normalize(null)) }) }, [])
   const persist = useCallback((s: Saved) => {
@@ -117,7 +119,7 @@ export default function Work() {
         </PanelGroup>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="scroll-thin flex shrink-0 gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Panels">
+          <div ref={panelTabs} className="scroll-thin flex shrink-0 gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Panels">
             {cells.map((c, i) => <button key={c.id} role="tab" aria-selected={tab === i} className="btn shrink-0 !py-0 text-[11px]" onClick={() => setTab(i)}>{WIDGETS[c.w].label}</button>)}
           </div>
           {cells[Math.min(tab, cells.length - 1)] && <div className="min-h-0 flex-1"><PanelBox c={cells[Math.min(tab, cells.length - 1)]} lay={lay} edit={edit} onChange={update} /></div>}

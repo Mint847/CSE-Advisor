@@ -117,6 +117,13 @@ def health(s: Session, now: datetime, session: date, running: bool = False, admi
         at = datetime.fromisoformat(max(x for x in (st.get("policy"), st.get("calendar")) if x))
         sources.append({"key": "lk_policy", "label": "Policy rate & calendar", "as_of": _as_utc(at), "kind": "time",
                         "stale": (datetime.utcnow() - at).total_seconds() / 3600 > 30, "optional": True})
+    if st.get("feed"):                                          # the rates news feed: every 5 min, 06:00-22:00 Colombo
+        at = datetime.fromisoformat(st["feed"])
+        err = lk_rates.errors(s).get("feed")
+        busy = lk_rates._in_hours(lk_rates._colombo_now())
+        sources.append({"key": "lk_watch", "label": "Rates watcher", "as_of": _as_utc(at), "kind": "time",
+                        "stale": busy and (datetime.utcnow() - at).total_seconds() > 20 * 60,
+                        "note": (f"failing since {err.get('since')} UTC: {err.get('error')}" if err else None)})
     bills = lk_rates.last(s, lk_rates.BILLS[3])
     if bills:
         sources.append({"key": "lk_bills", "label": "T-bill yields", "as_of": bills[0].isoformat(), "kind": "days",

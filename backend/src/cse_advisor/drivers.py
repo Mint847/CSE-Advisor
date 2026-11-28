@@ -123,8 +123,8 @@ def _put(s: Session, code: str, pts: list[tuple[date, float]]) -> int:
     have = {r.date: r for r in s.scalars(select(MacroDaily).where(MacroDaily.code == code))}
     for d, v in pts:
         r = have.get(d)
-        if r is None:
-            s.add(MacroDaily(code=code, date=d, close=float(v)))
+        if r is None:                                   # seen_at: when the market learnt it (the event layer's pin), not the month it covers
+            s.add(MacroDaily(code=code, date=d, close=float(v), seen_at=datetime.utcnow() if have else None))
         else:
             r.close = float(v)
     return len(pts)

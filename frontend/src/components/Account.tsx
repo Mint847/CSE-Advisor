@@ -1,7 +1,8 @@
 // Account pieces shown inside the app: the avatar, the account menu (header) and the "verify your email" banner.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { hasUnsyncedChanges } from '../api'
+import { useDismiss } from '../useDismiss'
 import { initials, PROVIDER_LABELS } from '../auth/rules'
 import {
   checkVerified, dismissVerifyBanner, resendVerification, signOut, useSession, verifyBannerDismissed,
@@ -36,14 +37,8 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onDown)
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown) }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(ref, open, close)
   if (!enabled || !user) return null
   return (
     <div className="relative" ref={ref}>

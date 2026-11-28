@@ -4,9 +4,12 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Logical, type SeriesMarker, type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
-import type { Analysis, Candles, ChartStyle, Engine, EngineMask, Pattern, Quote } from '../api'
-import { ALL_ENGINES, engines, fmt } from '../api'
+import type { Analysis, Candles, ChartStyle, Engine, EngineMask, EventMark, Pattern, Quote } from '../api'
+import { ALL_ENGINES, engines, fmt, fmtBig } from '../api'
 import { CHART_FONT, PatternOverlay, SESSION_CLOSE, SESSION_OPEN, TimeMapper, readPalette, type DrawnPlan, type Palette } from './overlay'
+import { EventsOverlay } from './events'
+import { eventsShown } from './eventFilter'
+import { EventPeek } from '../components/EventCards'
 import { DrawingsOverlay, MAX_DRAWINGS, TWO_POINT, newId, shifted, snapPrice, tidy, type DrawKind, type DrawPoint, type Drawing, type Hit } from './drawings'
 
 export type ScaleMode = 'normal' | 'log' | 'pct'
@@ -55,10 +58,13 @@ export interface Layers {
   sellz: boolean; avp: boolean; apat: boolean
   ob: boolean; obkey: boolean; fvg: boolean; pd: boolean; bos: boolean; sliq: boolean
   sess: boolean; zigzag: boolean
+  /** the event layer: families of events, future items, and only measured or named links (no grey market-wide pins) */
+  ev_company: boolean; ev_rates: boolean; ev_macro: boolean; ev_policy: boolean; ev_future: boolean; ev_measured_only: boolean
 }
 export const DEFAULT_LAYERS: Layers = { sr: true, vp: true, pools: false, plan: true, ema: true, bb: false, volume: true, rsi: true, macd: false,
   fib: true, tl: true, swing: false, zones: true, events: true, sellz: false, avp: false, apat: true,
-  ob: false, obkey: true, fvg: false, pd: false, bos: false, sliq: false, sess: false, zigzag: false }
+  ob: false, obkey: true, fvg: false, pd: false, bos: false, sliq: false, sess: false, zigzag: false,
+  ev_company: true, ev_rates: true, ev_macro: true, ev_policy: true, ev_future: true, ev_measured_only: true }
 
 /** CSE opening-hour and closing-hour windows for each session in an intraday series (1m / 5m / 15m only). */
 export function sessionWindows(times: string[], tf: string): { t1: string; t2: string; label: string }[] {
@@ -161,7 +167,14 @@ interface Props {
   onDrawings?: (next: Drawing[], select?: string | null) => void
   onSelectDrawing?: (id: string | null) => void
   handleRef?: { current: ChartHandle | null }
+  /** the event layer: marks from /api/stocks/{s}/events, the selected one (its impact window is shaded) */
+  events?: EventMark[]
+  selectedEvent?: string | null
+  onSelectEvent?: (id: string | null) => void
+  eventWindow?: number
 }
+const NO_EVENTS: EventMark[] = []
+export { eventsShown }
 const NO_DRAWINGS: Drawing[] = []
 const NO_COMPARE: CompareLine[] = []
 
@@ -173,7 +186,8 @@ const alpha = (hex: string, a: number) => {
 }
 
 export default function PriceChart({ candles, analysis, visible, layers, highlightId, onSelect, quote, focus, planEngine = 'both', levelOverrides = NO_OVERRIDES, chartStyle = 'candles', engineMask = ALL_ENGINES,
-  scaleMode = 'normal', compare = NO_COMPARE, drawings = NO_DRAWINGS, tool = null, drawColor = '#ffa028', selectedDrawing = null, onDrawings, onSelectDrawing, handleRef }: Props) {
+  scaleMode = 'normal', compare = NO_COMPARE, drawings = NO_DRAWINGS, tool = null, drawColor = '#ffa028', selectedDrawing = null, onDrawings, onSelectDrawing, handleRef,
+  events = NO_EVENTS, selectedEvent = null, onSelectEvent, eventWindow = 5 }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -185,9 +199,13 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
   const viewKey = useRef('')
   const [palette, setPalette] = useState<Palette>(() => readPalette())
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [legend, setLegend] = useState<{ time: string; o: number; h: number; l: number; c: number; est: boolean } | null>(null)
+  const [legend, setLegend] = useState<{ time: string; o: number; h: number; l: number; c: number; v: number | null; est: boolean } | null>(null)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
+  const onEventRef = useRef(onSelectEvent)
+  onEventRef.current = onSelectEvent
+  const evOv = useRef<EventsOverlay | null>(null)
+  const [evHover, setEvHover] = useState<{ key: string; x: number; y: number } | null>(null)
   const draw = useRef<DrawingsOverlay | null>(null)
   const compareSeries = useRef<Map<string, ISeriesApi<'Line'>>>(new Map())
   const [textAt, setTextAt] = useState<{ x: number; y: number; p: DrawPoint } | null>(null)
@@ -198,6 +216,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
   const times = useMemo(() => candles.bars.map(b => b.time), [candles])
   const mapper = useMemo(() => new TimeMapper(times), [times])
   const barByTime = useMemo(() => new Map(candles.bars.map(b => [b.time, b])), [candles])
+  const indexByTime = useMemo(() => new Map(candles.bars.map((b, i) => [b.time, i])), [candles])
   const patternById = useMemo(() => new Map((analysis?.patterns ?? []).map(p => [p.id, p])), [analysis])
   live.current = { tool, drawColor, drawings, selectedDrawing, onDrawings, onSelectDrawing, times, bars: candles.bars }
   const comparing = compare.length > 0
@@ -241,6 +260,9 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
     const dv = new DrawingsOverlay(new TimeMapper([]))
     candle.attachPrimitive(dv)
     draw.current = dv
+    const evo = new EventsOverlay(new TimeMapper([]), pal)
+    candle.attachPrimitive(evo)
+    evOv.current = evo
     markers.current = createSeriesMarkers(candle, [])
 
     // a point on the chart: the bar under the pointer (clamped to the data) and its price, snapped to that bar's OHLC
@@ -263,13 +285,18 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
         if (p) draw.current?.set({ draft: { ...d, p2: p } })
       }
       draw.current?.set({ hover: id?.startsWith('draw:') ? id.slice(5) : null })
-      setHover(id && !id.startsWith('draw:') && param.point ? { id, x: param.point.x, y: param.point.y } : null)
-      overlay.current?.set({ hoverId: id })
-      rsiOverlay.current?.set({ hoverId: id })
+      const ev = id?.startsWith('ev:') ? id.slice(3) : null
+      evOv.current?.set({ hover: ev })
+      setEvHover(ev && param.point ? { key: ev, x: param.point.x, y: param.point.y } : null)
+      const pid = id && !id.startsWith('draw:') && !ev ? id : null
+      setHover(pid && param.point ? { id: pid, x: param.point.x, y: param.point.y } : null)
+      overlay.current?.set({ hoverId: pid })
+      rsiOverlay.current?.set({ hoverId: pid })
       const t = param.time != null ? barLabel(param.time) : undefined
       if (t) {
         const d = param.seriesData.get(candle) as { open: number; high: number; low: number; close: number } | undefined
-        if (d) setLegend({ time: t, o: d.open, h: d.high, l: d.low, c: d.close, est: false })
+        const v = param.seriesData.get(volume) as { value: number } | undefined      // the volume bar under the pointer
+        if (d) setLegend({ time: t, o: d.open, h: d.high, l: d.low, c: d.close, v: v?.value ?? null, est: false })
       } else setLegend(null)
     })
     chart.subscribeClick(param => {
@@ -278,6 +305,12 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       if (L.tool) return                                            // drawing: handled on pointer up below
       if (id?.startsWith('draw:')) { L.onSelectDrawing?.(id.slice(5)); return }
       L.onSelectDrawing?.(null)
+      if (id?.startsWith('ev:')) {                                  // an event pin: select it (its impact window is shaded)
+        const g = evOv.current?.group(id.slice(3))
+        onEventRef.current?.(g ? g.marks[0].id : null)
+        return
+      }
+      onEventRef.current?.(null)
       onSelectRef.current(id)
     })
 
@@ -395,6 +428,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
     overlay.current?.set({}, mapper)
     rsiOverlay.current?.set({}, mapper)
     draw.current?.set({}, mapper)
+    evOv.current?.set({}, mapper)
     // reset the view only for a new stock / timeframe, not when the same series refreshes during the session
     const key = `${candles.symbol}|${candles.timeframe}|${candles.adjusted}`
     if (viewKey.current !== key) {
@@ -606,20 +640,36 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
     s.current.close?.update({ time: ct(t), value: bar.close })
   }, [quote, candles, palette])
 
-  // ---- zoom to a selected pattern
+  // ---- the event layer: what the switches let through, the selection, and room for the pin strip
+  const shownEvents = useMemo(() => eventsShown(events, layers), [events, layers])
+  useEffect(() => {
+    evOv.current?.set({ marks: shownEvents, first: times[0] ?? null, selected: selectedEvent, window: eventWindow }, mapper, palette)
+    chartRef.current?.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: shownEvents.length ? 0.32 : 0.22 } })
+  }, [shownEvents, selectedEvent, eventWindow, mapper, palette, times])
+
+  // ---- zoom to a selected pattern (or event)
   useEffect(() => {
     if (!focus) return
+    if (focus.id.startsWith('ev:')) {
+      const m = events.find(e => e.id === focus.id)
+      const a = m ? mapper.toLogical(m.realized?.session ?? m.time) : null
+      if (a != null) chartRef.current?.timeScale().setVisibleLogicalRange({ from: (a - 45) as Logical, to: (a + 35) as Logical })
+      return
+    }
     const p = patternById.get(focus.id)
     if (!p) return
     const a = mapper.toLogical(p.start), b = mapper.toLogical(p.end)
     if (a == null || b == null) return
     const pad = Math.max(10, (b - a) * 0.4)
     chartRef.current?.timeScale().setVisibleLogicalRange({ from: (a - pad) as Logical, to: (b + pad + 6) as Logical })
-  }, [focus, mapper, patternById])
+  }, [focus, mapper, patternById, events])
 
   const hp = hover ? patternById.get(hover.id) : null
-  const shown = legend ?? (candles.bars.length ? (() => { const b = candles.bars[candles.bars.length - 1]; return { time: b.time, o: b.open, h: b.high, l: b.low, c: b.close, est: b.est } })() : null)
+  const shown = legend ?? (candles.bars.length ? (() => { const b = candles.bars[candles.bars.length - 1]; return { time: b.time, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume, est: b.est } })() : null)
   const est = shown ? barByTime.get(shown.time)?.est : false
+  const shownVol = shown ? shown.v ?? barByTime.get(shown.time)?.volume ?? null : null
+  const prevClose = shown ? (() => { const i = indexByTime.get(shown.time); return i ? candles.bars[i - 1].close : null })() : null
+  const chg = shown && prevClose ? (shown.c / prevClose - 1) * 100 : null
 
   return (
     <div className="relative h-full w-full">
@@ -631,6 +681,8 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
           <span>H <b className="text-fg">{fmt(shown.h)}</b></span>
           <span>L <b className="text-fg">{fmt(shown.l)}</b></span>
           <span>C <b className="text-fg">{fmt(shown.c)}</b></span>
+          {chg != null && <b className={chg > 0 ? 'text-bull' : chg < 0 ? 'text-bear' : 'text-fg'}>{chg > 0 ? '+' : ''}{chg.toFixed(2)}%</b>}
+          {shownVol != null && <span>Vol <b className="text-fg" title={shownVol.toLocaleString('en-US')}>{fmtBig(shownVol)}</b></span>}
           {est && <span title="CSE history doesn't include opening prices; open ≈ previous close">* open estimated</span>}
         </div>
       )}
@@ -656,6 +708,18 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
             : tool === 'rect' ? 'Click one corner, then the opposite corner' : 'Click where the note goes'} · snaps to the bar's high / low / open / close · Esc to stop
         </div>
       )}
+      {evHover && (() => {
+        const g = evOv.current?.group(evHover.key)
+        if (!g) return null
+        const w = Math.min(340, (box.current?.clientWidth ?? 400) - 16)
+        return (
+          <div className="pointer-events-none absolute z-20 border border-amber/60 bg-black p-2 text-xs shadow-xl" style={{ width: w,
+            left: Math.max(4, Math.min(evHover.x + 14, (box.current?.clientWidth ?? 600) - w - 8)), top: Math.max(4, Math.min(evHover.y - 10, (box.current?.clientHeight ?? 400) - 230)) }}>
+            <EventPeek marks={g.marks} window={eventWindow} />
+            <div className="mt-1 text-[10px] text-muted">Click for the impact window and details</div>
+          </div>
+        )
+      })()}
       {hp && hover && (
         <div className="pointer-events-none absolute z-20 w-72 border border-amber/60 bg-black p-2.5 text-xs shadow-xl"
              style={{ left: Math.min(hover.x + 14, (box.current?.clientWidth ?? 600) - 300), top: Math.max(4, hover.y - 10) }}>

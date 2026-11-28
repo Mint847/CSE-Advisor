@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useDismiss } from '../useDismiss'
 import { INBOX_CHANGED, api, fmt, ticker, type Inbox, type InboxEvent, type InboxScope } from '../api'
 import { digest, digestText, rankResults, sections, folds } from '../alerts/group'
 import { SignalChips } from './EarningsCard'
@@ -228,13 +229,8 @@ export function Bell() {
   const { box } = useInbox(20, 'mine')          // the badge, and browser pop-ups for your own stocks only
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(ref, open, close)
   const n = box?.unread_mine ?? 0
   const market = box?.unread_market ?? 0
   return (

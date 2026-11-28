@@ -19,16 +19,16 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Integer, func, select
 
 from .strategy.recommend import plan_summary, split_engines
 from . import engine as eng
-from . import accounts, alerts_api, assist_api, auth, discovery_api, drivers_api, dividends_api, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
+from . import accounts, alerts_api, assist_api, auth, review_queue, discovery_api, drivers_api, dividends_api, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
 from .auth import User, current_user, require_admin
 from .config import FRONTEND_DIST, env, pattern_catalog, settings
 from .cse_client import CDN
 from .db import (
-    Analysis, Announcement, CorporateAction, FinancialReport, Fundamental, JobRun, MarketDaily, Note, Position, Preference, PriceDaily,
+    Analysis, Announcement, CorporateAction, FinancialReport, Fundamental, JobRun, MarketDaily, Note, Position, PositionReview, Preference, PriceDaily,
     SessionLocal, Security, WatchlistItem, init_db,
 )
 from .db import LOCAL_UID
@@ -80,18 +80,29 @@ async def lifespan(_: FastAPI):
         from . import rates_alerts, world_alerts
         world_alerts.ensure_default_rules()
         rates_alerts.ensure_default_rule()
+        from . import impact_alerts
+        impact_alerts.ensure_default_rule()
     except Exception as exc:  # noqa: BLE001
         log.warning("world alert rules: %s", exc)
-    # Sri Lanka rates: market reports every 30 min in market hours, the calendar every 6 h, decision days every 5 min
+    # Sri Lanka rates: the news feed every 5 min (06:00-22:00), the calendar every 6 h, and on a decision / inflation day
+    # both every 2 min until the figure is in; heads-ups the evening before and early on the day
     from . import lk_rates, rates_study
     rc = lk_rates.cfg()
     sched.add_job(lk_rates.poll_feed, IntervalTrigger(minutes=int(rc["feed_every_minutes"]), timezone=tz), id="rates_feed", coalesce=True,
                   max_instances=1, misfire_grace_time=None)
     sched.add_job(lk_rates.poll_policy, IntervalTrigger(hours=6, timezone=tz), id="rates_calendar", coalesce=True, max_instances=1,
                   misfire_grace_time=None)
-    sched.add_job(lk_rates.decision_watch, IntervalTrigger(minutes=5, timezone=tz), id="rates_decision", coalesce=True, max_instances=1,
+    sched.add_job(lk_rates.release_watch, IntervalTrigger(minutes=int(rc["release_every_minutes"]), timezone=tz), id="rates_decision",
+                  coalesce=True, max_instances=1, misfire_grace_time=None)
+    sched.add_job(lk_rates.heads_up, CronTrigger(hour=18, minute=0, timezone=tz), id="rates_due_eve", misfire_grace_time=2 * 3600, coalesce=True)
+    sched.add_job(lk_rates.heads_up, CronTrigger(hour=6, minute=15, timezone=tz), id="rates_due", misfire_grace_time=3600, coalesce=True)
+    # the event layer: laws / budget / regulation from the stored headlines (EconomyNext's come with the rates feed)
+    from . import policy
+    sched.add_job(policy.scan_headlines, IntervalTrigger(minutes=15, timezone=tz), id="policy_scan", coalesce=True, max_instances=1,
                   misfire_grace_time=None)
-    sched.add_job(lk_rates.heads_up, CronTrigger(hour=8, minute=5, timezone=tz), id="rates_due", misfire_grace_time=4 * 3600, coalesce=True)
+    from . import impact_alerts
+    sched.add_job(impact_alerts.shocks, CronTrigger(day_of_week="mon-fri", hour=8, minute=20, timezone=tz), id="impact_shocks",
+                  misfire_grace_time=3600, coalesce=True)
     sched.add_job(rates_study.run, CronTrigger(day=1, hour=3, minute=30, timezone=tz), id="rates_study", misfire_grace_time=24 * 3600, coalesce=True)
 
     def _rates_start() -> None:
@@ -101,6 +112,12 @@ async def lifespan(_: FastAPI):
         from . import rates_sensitivity
         if rates_sensitivity.saved() is None:
             rates_sensitivity.run()
+        from . import factor_links
+        if factor_links.saved() is None:
+            factor_links.run()                                   # the event layer's measured links (then nightly in jobs.py)
+        from . import routed_study
+        if routed_study.saved() is None:
+            routed_study.run()                                   # the held-out test of the routing (then weekly)
     # corporate actions (dividends, director dealings) for every listed company: the last week each evening, a one-time
     # backfill at start-up, and dividend alerts each morning
     from . import dividends
@@ -322,6 +339,16 @@ def get_watchlist(list_: str | None = Query(None, alias="list"), u: User = Depen
         except ValueError as exc:
             raise HTTPException(400, "list must be a list id or 'portfolio'") from exc
         return [_watch_row(s, u.uid, sym) for sym in syms]
+
+
+@app.get("/api/watchlist/names")
+def watchlist_names(u: User = Depends(current_user)) -> list[dict[str, Any]]:
+    """Every stock the account tracks, symbol and name only: for pickers and the command line. The full /api/watchlist
+    builds every engine column for every stock (seconds on the Pi), which a drop-down doesn't need."""
+    with SessionLocal.begin() as s:
+        syms = accounts.watchlist_symbols(s, u.uid)
+        names = {x.symbol: x.name for x in s.scalars(select(Security).where(Security.symbol.in_(syms)))} if syms else {}
+    return [{"symbol": x, "name": names.get(x) or x} for x in syms]
 
 
 @app.post("/api/watchlist")
@@ -822,6 +849,64 @@ def del_fundamental(symbol: str, fid: int, _: User = Depends(require_admin)) -> 
     return {"ok": True}
 
 
+@app.get("/api/stocks/{symbol}/events")
+def stock_events(symbol: str, tf: str = "1D") -> dict[str, Any]:
+    """The event layer for the chart: the stock's own events and market events routed to it, each with the move that
+    followed against the ASPI and what usually follows (event_lens; display only, never scored)."""
+    from . import event_lens
+    with SessionLocal() as s:
+        return eng._jsonable(event_lens.marks(s, symbol, tf))
+
+
+@app.get("/api/lab/routed")
+def routed_study_view() -> dict[str, Any]:
+    """Quant Lab › Routed events: does the event layer's routing call the direction, out of sample?"""
+    from . import routed_study
+    return {"result": routed_study.saved(), "running": routed_study.state["running"], "error": routed_study.state["error"]}
+
+
+@app.post("/api/lab/routed/run")
+def routed_study_run(_: User = Depends(require_admin)) -> dict[str, Any]:
+    from . import routed_study
+    return {"started": routed_study.run_async()}
+
+
+@app.get("/api/policy")
+def policy_list(days: int = 60) -> list[dict[str, Any]]:
+    """Laws, budget measures and regulations read from the headlines, with the industries / companies they hit."""
+    from . import policy
+    with SessionLocal() as s:
+        return eng._jsonable(policy.view(s, max(1, min(days, 730))))
+
+
+class PolicyFix(BaseModel):
+    status: str | None = None                    # hidden | confirmed | auto
+    target: dict[str, Any] | None = None         # {industry | symbol, dir?: up|down|unknown, removed?: bool}
+
+
+@app.put("/api/policy/{pid}")
+def policy_fix(pid: str, body: PolicyFix, _: User = Depends(require_admin)) -> dict[str, Any]:
+    """A correction from the chart: hide the event, or set a target's direction, add or remove a stock / industry.
+    Corrections are marked `by: you` and win over the rules and Claude's reading."""
+    from . import event_lens
+    from .db import PolicyEvent
+    with SessionLocal.begin() as s:
+        e = s.get(PolicyEvent, pid)
+        if e is None:
+            raise HTTPException(404, "unknown event")
+        if body.status in ("hidden", "confirmed", "auto"):
+            e.status = body.status
+        if body.target and (body.target.get("industry") or body.target.get("symbol")):
+            key = ("industry", body.target["industry"]) if body.target.get("industry") else ("symbol", body.target["symbol"])
+            ts = [t for t in (e.targets or []) if t.get(key[0]) != key[1]]
+            old = next((t for t in (e.targets or []) if t.get(key[0]) == key[1]), {})
+            ts.insert(0, {key[0]: key[1], "dir": body.target.get("dir", old.get("dir", "unknown")), "why": old.get("why") or "added by you",
+                          "by": "you", **({"removed": True} if body.target.get("removed") else {})})
+            e.targets = ts
+    event_lens.forget()
+    return {"ok": True}
+
+
 @app.get("/api/stocks/{symbol}/catalysts")
 def catalysts_view(symbol: str) -> dict[str, Any]:
     """News, results and events for one stock, with the scorecard (evidence beside the engines)."""
@@ -1039,8 +1124,23 @@ def telegram_test(_: User = Depends(require_admin)) -> dict[str, Any]:
     return {"ok": True}
 
 
+_EXIT_CACHE: dict[tuple[str, Any], list[dict[str, Any]]] = {}
+
+
 def _exit_warnings(s, symbol: str, a: Analysis | None) -> list[dict[str, Any]]:
-    """'Consider trimming' notes for a held stock (information only; see portfolio.exit_warnings)."""
+    """'Consider trimming' notes for a held stock (information only; see portfolio.exit_warnings). They change only with a
+    new evening analysis, so they are kept per (stock, analysis): loading years of prices for every row on every page load
+    made PORT slow (25 Nov 2026)."""
+    key = (symbol, getattr(a, "id", None))
+    if key in _EXIT_CACHE:
+        return _EXIT_CACHE[key]
+    if len(_EXIT_CACHE) > 500:
+        _EXIT_CACHE.clear()
+    _EXIT_CACHE[key] = out = _exit_warnings_now(s, symbol, a)
+    return out
+
+
+def _exit_warnings_now(s, symbol: str, a: Analysis | None) -> list[dict[str, Any]]:
     try:
         adj, _ = eng.load_adjusted(s, symbol)
         cl = adj["close"]
@@ -1051,12 +1151,52 @@ def _exit_warnings(s, symbol: str, a: Analysis | None) -> list[dict[str, Any]]:
         return []
 
 
+# The PORT page asks for /api/positions and /api/portfolio together; both are built from these rows, so one build is shared
+# for a few seconds. Any change to the account's positions, or a finished review, clears it.
+_POS_MEMO: dict[str, tuple[float, list[dict[str, Any]], tuple]] = {}
+_POS_LOCKS: dict[str, threading.Lock] = {}
+_POS_TTL = 10.0
+
+
+def _forget_positions(uid: str, *_: Any) -> None:
+    _POS_MEMO.pop(uid, None)
+
+
+review_queue.listeners.append(_forget_positions)
+
+
 def _positions(uid: str) -> list[dict[str, Any]]:
+    import copy
+    import time
+    with SessionLocal() as s:            # a cheap fingerprint: any add / delete / edit / sale made anywhere (account deletion too) changes it
+        fp = tuple(s.execute(select(func.count(), func.max(Position.id), func.sum(Position.quantity), func.sum(Position.entry_price),
+                                    func.sum(func.coalesce(Position.exit_price, 0)), func.sum(Position.closed.cast(Integer)))
+                             .where(Position.user_id == uid)).one())
+        fp += (s.scalar(select(func.max(Analysis.id))), s.scalar(select(func.max(CorporateAction.id))),     # a new analysis or corporate action
+               s.scalar(select(func.max(PositionReview.created_at)).where(PositionReview.user_id == uid)))  # or a finished review
+    lock = _POS_LOCKS.setdefault(uid, threading.Lock())
+    with lock:
+        hit = _POS_MEMO.get(uid)
+        if hit and hit[2] == fp and time.monotonic() - hit[0] < _POS_TTL:
+            return copy.deepcopy(hit[1])
+        rows = _positions_now(uid)
+        _POS_MEMO[uid] = (time.monotonic(), rows, fp)
+        return copy.deepcopy(rows)
+
+
+def _positions_now(uid: str) -> list[dict[str, Any]]:
+    pending = set(review_queue.busy(uid))
     with SessionLocal() as s:
         acked = accounts.get_pref(s, uid, position_ops.ACK_KEY) or {}
+        views: dict[str, Any] = {}
         out = []
         for p in s.scalars(select(Position).where(Position.user_id == uid).order_by(Position.closed, Position.entry_date.desc())):
-            a = accounts.view(s, uid, _latest(s, p.symbol))
+            if p.closed:                       # a sold position needs no analysis (the stored one is large JSON)
+                a = None
+            else:
+                if p.symbol not in views:      # ... and for open ones it is read once per stock, not once per lot
+                    views[p.symbol] = accounts.view(s, uid, _latest(s, p.symbol))
+                a = views[p.symbol]
             q = live.quotes.get(p.symbol)
             ro, ra = split_engines(a.recommendation if a else None)
             price = q["close"] if q else (ro.get("close") if a else None)
@@ -1067,8 +1207,15 @@ def _positions(uid: str) -> list[dict[str, Any]]:
                         "verdict": a.verdict if a else None, "verdict_analyst": a.verdict_analyst if a else None,
                         "verdict_smc": a.verdict_smc if a else None,
                         "warnings": [] if p.closed else _exit_warnings(s, p.symbol, a),
-                        "corp_since_entry": position_ops.corp_hints(s, p, acked.get(str(p.id), []))})
+                        "corp_since_entry": position_ops.corp_hints(s, p, acked.get(str(p.id), [])),
+                        "review_updating": (not p.closed) and p.symbol in pending})
         return eng._jsonable(out)
+
+
+def _review_later(uid: str, symbol: str) -> None:
+    """HOLD / TRIM / SELL for this position, worked out in the background (review_queue); the page refreshes itself."""
+    _forget_positions(uid)
+    review_queue.queue_review(uid, symbol, SessionLocal)
 
 
 @app.post("/api/positions")
@@ -1079,10 +1226,14 @@ def add_position(p: PositionIn, u: User = Depends(current_user)) -> dict[str, An
         n = s.scalar(select(func.count()).select_from(Position).where(Position.user_id == u.uid)) or 0
         if not u.admin and n >= _cap("max_positions", 200):
             raise HTTPException(400, "You have too many positions recorded. Delete old closed ones first.")
+        same = s.scalar(select(Position.id).where(Position.user_id == u.uid, Position.symbol == p.symbol, Position.closed.is_(False),
+                                                  Position.entry_date == p.entry_date, Position.entry_price == p.entry_price,
+                                                  Position.quantity == p.quantity))
+        if same is not None:            # a second press of Add (25 Nov 2026: one buy recorded three times)
+            raise HTTPException(400, "This exact position is already recorded: edit it instead of adding it again.")
         s.add(Position(user_id=u.uid, **p.model_dump()))
-    with SessionLocal.begin() as s:
-        accounts.refresh_review(s, u.uid, p.symbol)
-    return {"ok": True}
+    _review_later(u.uid, p.symbol)
+    return {"ok": True, "review": "updating"}
 
 
 def _own_position(s, u: User, pid: int) -> Position:
@@ -1115,9 +1266,8 @@ def edit_position(pid: int, e: PositionEdit, u: User = Depends(current_user)) ->
         if "quantity" in changes or "entry_price" in changes:       # you have dealt with any split / bonus note for it
             position_ops.acknowledge(s, p)
         sym = p.symbol
-    with SessionLocal.begin() as s:
-        accounts.refresh_review(s, u.uid, sym)
-    return {"ok": True}
+    _review_later(u.uid, sym)
+    return {"ok": True, "review": "updating"}
 
 
 @app.post("/api/positions/{pid}/corp-ack")
@@ -1125,6 +1275,7 @@ def acknowledge_corp(pid: int, u: User = Depends(current_user)) -> dict[str, Any
     """Dismiss the "a split / bonus / rights issue happened after you bought" note for a position."""
     with SessionLocal.begin() as s:
         n = position_ops.acknowledge(s, _own_position(s, u, pid))
+    _forget_positions(u.uid)
     return {"ok": True, "dismissed": n}
 
 
@@ -1141,22 +1292,52 @@ def close_position(pid: int, c: PositionClose, u: User = Depends(current_user)) 
         sym, remaining = p.symbol, (0 if p.closed else p.quantity)
         if c.review and c.review.strip():            # "what went right / wrong" becomes a note tagged review
             s.add(Note(user_id=u.uid, symbol=sym, position_id=done.id, body=c.review.strip()[:alerts_api.MAX_BODY], tags=["review"]))
-    with SessionLocal.begin() as s:
-        accounts.refresh_review(s, u.uid, sym)
-    return {"ok": True, "sold": before - remaining, "remaining": remaining}
+    _review_later(u.uid, sym)
+    return {"ok": True, "sold": before - remaining, "remaining": remaining, "review": "updating"}
+
+
+def _delete_positions(s, uid: str, rows: list[Position]) -> set[str]:
+    """Delete these positions; their notes stay, on the stock. Returns the stocks still held afterwards among those touched.
+    A stock no longer held loses its position review here and now (a quick delete, no analysis)."""
+    ids = [p.id for p in rows]
+    syms = {p.symbol for p in rows}
+    if ids:
+        for n in s.scalars(select(Note).where(Note.user_id == uid, Note.position_id.in_(ids))):
+            n.position_id = None
+        for p in rows:
+            s.delete(p)
+        s.flush()
+    still = {sym for sym in syms if accounts.open_position(s, uid, sym) is not None}
+    gone = syms - still
+    if gone:
+        for rv in s.scalars(select(PositionReview).where(PositionReview.user_id == uid, PositionReview.symbol.in_(gone))):
+            s.delete(rv)
+    return still
 
 
 @app.delete("/api/positions/{pid}")
 def delete_position(pid: int, u: User = Depends(current_user)) -> dict[str, Any]:
     with SessionLocal.begin() as s:
-        p = _own_position(s, u, pid)
-        sym = p.symbol
-        for n in s.scalars(select(Note).where(Note.user_id == u.uid, Note.position_id == p.id)):
-            n.position_id = None                     # the notes stay, on the stock
-        s.delete(p)
-    with SessionLocal.begin() as s:   # drop (or redo) the position review now, not at the next evening run
-        accounts.refresh_review(s, u.uid, sym)
-    return {"ok": True}
+        still = _delete_positions(s, u.uid, [_own_position(s, u, pid)])
+    _forget_positions(u.uid)
+    for sym in still:                     # another lot of the same stock is still open: its review is redone
+        review_queue.queue_review(u.uid, sym, SessionLocal)
+    return {"ok": True, "review": "updating" if still else None}
+
+
+@app.delete("/api/positions")
+def delete_positions(scope: str = Query("all", pattern="^(open|closed|all)$"), u: User = Depends(current_user)) -> dict[str, Any]:
+    """Delete many positions at once: the open ones, the closed ones, or all (to start the portfolio again)."""
+    with SessionLocal.begin() as s:
+        q = select(Position).where(Position.user_id == u.uid)
+        if scope != "all":
+            q = q.where(Position.closed.is_(scope == "closed"))
+        rows = list(s.scalars(q))
+        still = _delete_positions(s, u.uid, rows)
+    _forget_positions(u.uid)
+    for sym in still:
+        review_queue.queue_review(u.uid, sym, SessionLocal)
+    return {"ok": True, "deleted": len(rows)}
 
 
 @app.get("/api/catalog")
@@ -1246,9 +1427,10 @@ if FRONTEND_DIST.exists():
     @app.get("/{path:path}")
     def spa(path: str):
         f = FRONTEND_DIST / path
+        fresh = {"Cache-Control": "no-cache"}        # the page and the service worker are re-checked on every load, so an update shows at once (the /assets files carry a hash in their name)
         if path and f.is_file():
-            return FileResponse(f)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            return FileResponse(f, headers=fresh)
+        return FileResponse(FRONTEND_DIST / "index.html", headers=fresh)
 
 
 def run() -> None:

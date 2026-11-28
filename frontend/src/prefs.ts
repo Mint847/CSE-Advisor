@@ -47,6 +47,8 @@ export const PRESETS: { id: string; label: string; desc: string; patch: () => Pa
     patch: () => ({ mode: 'none', planEngine: 'analyst', engines: { original: false, analyst: true, smc: false }, layers: { ...OFF, fib: true, zones: true, sellz: true, tl: true, events: true, swing: true, apat: true, avp: true, plan: true, ema: true, volume: true, rsi: true } }) },
   { id: 'smc', label: 'SMC', desc: 'Order blocks, fair value gaps, premium/discount, BOS/CHoCH, liquidity, SMC entries',
     patch: () => ({ mode: 'none', planEngine: 'smc', engines: { original: false, analyst: false, smc: true }, layers: { ...OFF, ob: true, fvg: true, pd: true, bos: true, sliq: true, plan: true, events: true, volume: true } }) },
+  { id: 'events', label: 'Events', desc: 'Results, dividends, news, rates, world shocks and laws routed to this stock, with what followed',
+    patch: () => ({ mode: 'none', planEngine: 'both', engines: ALL_ENGINES, layers: { ...OFF, volume: true, ema: true, ev_company: true, ev_rates: true, ev_macro: true, ev_policy: true, ev_future: true, ev_measured_only: true } }) },
   { id: 'both', label: 'All 3', desc: 'Default: all three engines side by side',
     patch: () => ({ mode: 'top5', planEngine: 'both', engines: ALL_ENGINES, layers: DEFAULT_LAYERS }) },
   { id: 'everything', label: 'Everything', desc: 'Every pattern and every layer',

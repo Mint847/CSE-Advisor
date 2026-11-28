@@ -52,7 +52,8 @@ _lock = threading.Lock()
 
 
 def cfg() -> dict[str, Any]:
-    return {"enabled": True, "feed_every_minutes": 30, "from_hour": 8, "to_hour": 19, "alert_bill_bp": 15, "alert_bill_4w_bp": 30,
+    return {"enabled": True, "feed_every_minutes": 5, "from_hour": 6, "to_hour": 22, "weekends": True, "release_every_minutes": 2,
+            "outage_alert_minutes": 45, "alert_bill_bp": 15, "alert_bill_4w_bp": 30,
             "alert_bond_bp": 20, "alert_bond_5d_bp": 40, "backfill_pages": 25, **(settings().get("rates") or {})}
 
 
@@ -222,10 +223,24 @@ def _get(url: str, params: dict[str, Any] | None = None, headers: dict[str, str]
     return r
 
 
+_feed_cache: dict[str, str] = {}
+
+
 def fetch_feed(page: int | None = None, query: str | None = None) -> str:
     if query:
         return _get(SEARCH, {"s": query, "feed": "rss2", **({"paged": page} if page and page > 1 else {})}).text
-    return _get(FEED).text
+    # the front-page feed is read every few minutes: ask only for what changed (304 = the copy we have)
+    h = dict(UA)
+    if _feed_cache.get("etag"):
+        h["If-None-Match"] = _feed_cache["etag"]
+    if _feed_cache.get("modified"):
+        h["If-Modified-Since"] = _feed_cache["modified"]
+    r = httpx.get(FEED, headers=h, timeout=30, follow_redirects=True)
+    if r.status_code == 304 and "text" in _feed_cache:
+        return _feed_cache["text"]
+    r.raise_for_status()
+    _feed_cache.update({"text": r.text, "etag": r.headers.get("etag") or "", "modified": r.headers.get("last-modified") or ""})
+    return r.text
 
 
 def fetch_calendar(start: date, end: date) -> dict[str, Any]:
@@ -333,12 +348,21 @@ def store_calendar(s: Session, events: list[dict[str, Any]]) -> list[dict[str, A
     for e in events:
         row = s.get(RateEvent, e["id"])
         fresh = row is None or (row.actual is None and e["actual"] is not None)
+        fix = (row is not None and row.source == "headline" and row.actual is not None and e["actual"] is not None
+               and abs(float(row.actual) - float(e["actual"])) > 1e-9)
         if row is None:
             row = RateEvent(id=e["id"], kind=e["kind"], date=e["date"], title=e["title"], source="calendar")
             s.add(row)
-        row.at, row.actual, row.previous, row.forecast, row.updated_at = e["at"], e["actual"], e["previous"], e["forecast"], datetime.utcnow()
+        if row.source == "headline" and e["actual"] is not None:
+            row.source = "calendar"                                   # confirmed
+        row.at, row.updated_at = e["at"], datetime.utcnow()
+        row.actual = e["actual"] if e["actual"] is not None else row.actual
+        row.previous = e["previous"] if e["previous"] is not None else row.previous
+        row.forecast = e["forecast"] if e["forecast"] is not None else row.forecast
         if fresh and e["actual"] is not None:
             released.append(e)
+        elif fix:
+            released.append({**e, "correction": True})
         if e["kind"] == "decision" and e["actual"] is not None:
             _put(s, OPR, e["date"], e["actual"])
         if e["kind"] == "cpi" and e["actual"] is not None:
@@ -433,25 +457,197 @@ def decision_words(actual: float, previous: float | None, forecast: float | None
 # ---------------------------------------------------------------- the watchers
 def _in_hours(now: datetime) -> bool:
     c = cfg()
-    return now.weekday() < 5 and int(c["from_hour"]) <= now.hour < int(c["to_hour"])
+    return (bool(c.get("weekends")) or now.weekday() < 5) and int(c["from_hour"]) <= now.hour < int(c["to_hour"])
+
+
+def _colombo_now() -> datetime:
+    return datetime.now(COLOMBO).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------- first word: the headline that announces a release
+# EconomyNext reports a CBSL decision within about half an hour of the 07:30 release (20 Nov 2026: 07:54, an hour and a
+# half before the CSE opened), usually long before TradingView's calendar fills in the figure. These read the headline
+# (and the article for the rate); the calendar then confirms, and a different confirmed figure goes out as a correction.
+HEDGE = re.compile(r"\b(likely|expected|expects?|may|might|could|should|would|poll|survey|ahead of|analysts?|economists?|urges?|calls? (?:for|on|to)"
+                   r"|if|why|how|what|questions?|criticis\w+|projected|forecasts?|seen|to reach|lawmakers?|MPs?)\b|\?", re.I)
+_SL = r"^Sri Lanka(?:'s|\u2019s|\W{0,2}s)?\s+"
+_VERB = r"(raises?|hikes?|increases?|cuts?|lowers?|reduces?|slashes|keeps?|holds?|maintains?|leaves?)"
+# "Sri Lanka Central Bank raises key policy rate", "Sri Lanka CB keeps key policy rate steady", "Sri Lanka cuts policy rates 200bp",
+# "Sri Lanka's Central Bank keeps its OPR unchanged at 7.75", "Sri Lanka central bank raises reserve ratio to 3-pct"
+DECISION_HEAD = re.compile(r"(?:\b(?:central bank|CBSL|CB|monetary board)\b[^:,;]{0,12}?\s|" + _SL + r")" + _VERB +
+                           r"\b[^:;]{0,40}?\b(policy rates?|key rates?|interest rates?|OPR|overnight policy rates?|rates? (?:steady|unchanged|on hold)"
+                           r"|reserve ratio|SRR)\b", re.I)
+# "Sri Lanka policy rate unchanged, watching ...", "Sri Lanka policy rates unchanged, CB says ...", "... policy rate floor unchanged"
+# "Sri Lanka raises rates, cuts reserve ratio", "central bank cuts rates"
+RATES_HEAD = re.compile(r"(?:\b(?:central bank|CBSL|CB|monetary board)\b[^:,;]{0,12}?\s|" + _SL + r")" + _VERB + r"\s+(?:its\s+|key\s+)?(rates)\b", re.I)
+HOLD_HEAD = re.compile(_SL + r"(?:[^:;]{0,60}?,\s*)?policy rates? (?:floor )?(?:unchanged|steady|on hold)\b", re.I)
+OPR_IN_BODY = re.compile(r"(?:Overnight Policy Rate|\bOPR\b)[^.]{0,140}?\b(?:to|at)\s+(\d{1,2}(?:\.\d{1,2})?)\s*(?:percent|per cent|pct|%)", re.I)
+BP_IN_TEXT = re.compile(r"\b(\d{2,3})\s*(?:bp|bps|basis points?)\b", re.I)
+PCT_IN_TITLE = re.compile(r"\b(\d{1,2}(?:\.\d{1,2})?)\s*-?\s*(?:pct|percent|%)", re.I)
+_MONTHS = (r"(January|February|March|April|May|June|July|August|September|October|November|December"
+           r"|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)")
+_MONTH_NAME = {m[:3].lower(): m for m in ("January", "February", "March", "April", "May", "June", "July", "August", "September",
+                                          "October", "November", "December")}
+
+
+def _hedged(t: str) -> bool:
+    return bool(HEDGE.search(re.sub(_MONTHS + r"\b", " ", t)))     # "... in May" is a month, not "may"
+# "Sri Lanka's national inflation rises to 41-month high of 8.5-pct in October", "Sri Lanka inflation 5.4-pct in April 2026",
+# "Sri Lanka inflation tops 7-pct July 2026" (not food / core / "over 38-months" / forecasts)
+INFL_HEAD = re.compile(_SL + r"(national\s+|colombo\s+|consumer\s+|CCPI\s+|NCPI\s+)?inflation\b[^:;]{0,50}?\b(\d{1,2}(?:\.\d{1,2})?)\s*-?\s*(?:pct|percent|%)"
+                       r"\s+(?:in\s+)?" + _MONTHS + r"\b", re.I)
+
+
+def headline_release(item: dict[str, Any], opr_now: float | None) -> dict[str, Any] | None:
+    """A decision or an inflation figure announced in this headline, or None. Pure (tested on real EconomyNext headlines
+    since 2019: tests/test_rates_fast.py)."""
+    t = (item.get("title") or "").strip()
+    m = DECISION_HEAD.search(t) or RATES_HEAD.search(t)
+    hold_only = None if m else HOLD_HEAD.search(t)
+    if m or hold_only:
+        if _hedged(t[:(m or hold_only).end()]):                       # "analysts expect CBSL to keep ...": not the decision
+            return None
+        verb = m.group(1).lower() if m else "keeps"
+        move = "up" if verb.startswith(("rais", "hik", "increas")) else "down" if verb.startswith(("cut", "lower", "reduc", "slash")) else "hold"
+        term = m.group(2) if m else "policy rate"
+        policy = not re.search(r"reserve ratio|SRR", term, re.I) or bool(re.search(r"policy rate|key rate|\bOPR\b|\brates\b", t, re.I))
+        rate = None
+        if policy and opr_now is not None:
+            body = item.get("body") or ""
+            sign = 1 if move == "up" else -1
+            cands = [float(x) for x in PCT_IN_TITLE.findall(t)] + [float(x) for x in OPR_IN_BODY.findall(body)]
+            if move != "hold":                                        # "cuts policy rates 200bp", "raised ... by 25 basis points"
+                cands += [round(opr_now + sign * int(x) / 100, 2) for x in BP_IN_TEXT.findall(t) + BP_IN_TEXT.findall(body[:600])]
+            for v in cands:
+                quarter = abs(v * 4 - round(v * 4)) < 1e-6
+                right = (v > opr_now) if move == "up" else (v < opr_now) if move == "down" else abs(v - opr_now) < 1e-9
+                if quarter and right and abs(v - opr_now) <= 3.0 and v >= 1:
+                    rate = v
+                    break
+            if rate is None and move == "hold" and not PCT_IN_TITLE.search(t):
+                rate = opr_now                                        # a hold is the rate we have (unless the headline says otherwise)
+        return {"kind": "decision", "move": move, "policy": policy, "rate": rate, "title": t, "url": item.get("url")}
+    m = INFL_HEAD.search(t)
+    if m and not _hedged(t[:m.end()]):
+        return {"kind": "ncpi" if re.search(r"national|NCPI", m.group(1) or "", re.I) else "cpi", "value": float(m.group(2)),
+                "month": _MONTH_NAME[m.group(3)[:3].lower()], "title": t, "url": item.get("url")}
+    return None
+
+
+def store_headlines(s: Session, items: list[dict[str, Any]], now: datetime | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """New headlines that announce a decision / an inflation figure (published in the last 18 hours, each once).
+    Returns (releases with a figure, to alert as the release itself; first-word flashes without one)."""
+    now = now or datetime.utcnow()
+    releases, flashes = [], []
+    opr = last(s, OPR)
+    for it in sorted(items, key=lambda i: i.get("published") or datetime.min):
+        pub = it.get("published")
+        if pub is None or now - pub > timedelta(hours=18) or now - pub < timedelta(hours=-1):
+            continue
+        h = headline_release(it, opr[1] if opr else None)
+        if h is None:
+            continue
+        key = f"rates_head:{it['url'][:200]}"
+        if s.get(Preference, key) is not None:
+            continue
+        s.add(Preference(key=key, value=pub.isoformat(timespec="seconds")))
+        d = colombo_date(pub)
+        h["date"], h["published"] = d, pub
+        if h["kind"] == "decision" and h["rate"] is not None:
+            rid = f"decision:{d}"
+            row = s.get(RateEvent, rid)
+            if row is not None and row.actual is not None:
+                continue                                              # already in from the calendar
+            if row is None:
+                row = RateEvent(id=rid, kind="decision", date=d, title="Interest Rate Decision", previous=opr[1] if opr else None)
+                s.add(row)
+            row.actual, row.source, row.updated_at = h["rate"], "headline", datetime.utcnow()
+            row.previous = row.previous if row.previous is not None else (opr[1] if opr else None)
+            _put(s, OPR, d, h["rate"])
+            releases.append({"id": rid, "kind": "decision", "date": d, "actual": h["rate"], "previous": row.previous,
+                             "forecast": row.forecast, "source": "headline", "url": h["url"], "title": h["title"]})
+        elif h["kind"] in ("cpi", "ncpi"):
+            row = s.scalar(select(RateEvent).where(RateEvent.kind == h["kind"], RateEvent.actual.is_(None),
+                                                   RateEvent.date >= d - timedelta(days=4), RateEvent.date <= d + timedelta(days=1)))
+            if row is not None and (row.previous is None or abs(h["value"] - float(row.previous)) <= 4):
+                row.actual, row.source, row.updated_at = h["value"], "headline", datetime.utcnow()
+                if h["kind"] == "cpi":
+                    _put(s, CPI, row.date, h["value"])
+                releases.append({"id": row.id, "kind": h["kind"], "date": row.date, "actual": h["value"], "previous": row.previous,
+                                 "forecast": row.forecast, "source": "headline", "url": h["url"], "title": h["title"]})
+            else:
+                flashes.append(h)
+        else:
+            flashes.append(h)
+        s.flush()
+    return releases, flashes
+
+
+# ---------------------------------------------------------------- the watchers' own health
+def _ok(s: Session, src: str) -> None:
+    _mark(s, src)
+    s.merge(Preference(key=f"rates_err:{src}", value=None))
+
+
+def _failed(src: str, exc: Exception) -> None:
+    """Remember a failed read; after `outage_alert_minutes` of failures in the watching hours, tell the owner (once a day)."""
+    now = datetime.utcnow()
+    try:
+        with SessionLocal.begin() as s:
+            p = s.get(Preference, f"rates_err:{src}")
+            since = (p.value or {}).get("since") if p is not None and isinstance(p.value, dict) else None
+            since = since or now.isoformat(timespec="seconds")
+            s.merge(Preference(key=f"rates_err:{src}", value={"since": since, "at": now.isoformat(timespec="seconds"), "error": str(exc)[:200]}))
+        mins = (now - datetime.fromisoformat(since)).total_seconds() / 60
+        if mins >= float(cfg()["outage_alert_minutes"]) and _in_hours(_colombo_now()):
+            from . import rates_alerts
+            rates_alerts.outage(src, datetime.fromisoformat(since), str(exc)[:160])
+    except Exception as e2:  # noqa: BLE001 - the watchdog must never break the watcher
+        log.warning("rates watchdog %s: %s", src, e2)
+
+
+def errors(s: Session) -> dict[str, Any]:
+    out = {}
+    for src in ("feed", "calendar"):
+        p = s.get(Preference, f"rates_err:{src}")
+        if p is not None and isinstance(p.value, dict):
+            out[src] = p.value
+    return out
 
 
 def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
-    """Every 30 minutes in market hours: new bond / T-bill reports -> stored, and alerted."""
-    now = datetime.now(COLOMBO).replace(tzinfo=None)
+    """Every 5 minutes, 06:00-22:00 Colombo: new bond / T-bill reports -> stored, and alerted; a headline announcing a
+    policy decision or an inflation figure -> alerted at once (before the calendar has it)."""
+    now = _colombo_now()
     if not cfg()["enabled"] or (not force and xml is None and not _in_hours(now)):
         return {"skipped": "outside the hours"}
     if not _lock.acquire(blocking=False):
         return {"skipped": "already running"}
     try:
-        items = feed_items(xml if xml is not None else fetch_feed())
+        try:
+            items = feed_items(xml if xml is not None else fetch_feed())
+        except Exception as exc:
+            if xml is None:
+                _failed("feed", exc)
+            raise
         with SessionLocal.begin() as s:
             new = store_items(s, items)
-            _mark(s, "feed")
+            rel, flashes = store_headlines(s, items)
+            _ok(s, "feed")
         from . import rates_alerts
+        first = rates_alerts.releases(rel) if rel else {}
+        fl = rates_alerts.flashes(flashes) if flashes else {}
         sent = rates_alerts.markets(new)
-        sig = rates_alerts.signals(new_bills=new["bills"]) if new["bills"] else None
-        return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), **sent, **({"signals": sig} if sig else {})}
+        try:                                                     # laws / budget / regulation in the same feed (event layer)
+            from . import policy
+            recent = [i for i in items if kind_of(i["title"]) == "other" and i.get("published") and datetime.utcnow() - i["published"] < timedelta(days=2)]
+            if recent:
+                policy.scan_feed(recent)
+        except Exception as exc:  # noqa: BLE001 - never in the way of the rates alerts
+            log.warning("policy scan: %s", exc)
+        sig = rates_alerts.signals(new_bills=new["bills"]) if (new["bills"] or rel) else None
+        return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), "releases": len(rel), "flashes": len(flashes), **sent,
+                **({"first_word": first} if first else {}), **({"flash_alerts": fl} if fl else {}), **({"signals": sig} if sig else {})}
     except Exception as exc:
         log.warning("rates feed: %s", exc)
         return {"error": str(exc)[:200]}
@@ -460,7 +656,7 @@ def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
 
 
 def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | None = None,
-                monthly: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+                monthly: dict[str, list[dict[str, Any]]] | None = None, light: bool = False, policy: bool = True) -> dict[str, Any]:
     """The calendar (decisions, inflation), the policy-rate history and the monthly credit / money / reserves figures;
     alerts what was just released, then any change in the rate signals (rates_alerts.signals)."""
     out: dict[str, Any] = {}
@@ -468,16 +664,21 @@ def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | N
     live = bars is None                       # tests pass their own bars and never reach the network for the monthly figures
     try:
         today = date.today()
-        js = js if js is not None else fetch_calendar(today - timedelta(days=45), today + timedelta(days=120))
+        if js is None:
+            try:
+                js = fetch_calendar(today - timedelta(days=45), today + timedelta(days=120))
+            except Exception as exc:
+                _failed("calendar", exc)
+                raise
         with SessionLocal.begin() as s:
             released = store_calendar(s, calendar_events(js))
-            _mark(s, "calendar")
+            _ok(s, "calendar")
         out["released"] = len(released)
     except Exception as exc:
         log.warning("rates calendar: %s", exc)
         out["calendar_error"] = str(exc)[:200]
     try:
-        bars = bars if bars is not None else fetch_policy_bars(60)
+        bars = bars if bars is not None else (fetch_policy_bars(60) if policy else [])
         if bars:
             with SessionLocal.begin() as s:
                 hist = store_policy(s, bars)
@@ -489,7 +690,7 @@ def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | N
         log.warning("rates policy: %s", exc)
         out["policy_error"] = str(exc)[:200]
     try:
-        monthly = monthly if monthly is not None else (fetch_monthly() if live else {})
+        monthly = monthly if monthly is not None else (fetch_monthly() if live and not light else {})
         if monthly:
             with SessionLocal.begin() as s:
                 out["monthly"] = store_monthly(s, monthly)
@@ -503,20 +704,69 @@ def poll_policy(js: dict[str, Any] | None = None, bars: list[dict[str, Any]] | N
     return out
 
 
-def decision_watch(now: datetime | None = None) -> dict[str, Any]:
-    """Every 5 minutes: on a decision day, from an hour before the calendar time until the actual is in, read both."""
-    now = now or datetime.utcnow()
+WATCH_KINDS = ("decision", "cpi", "ncpi")
+# when the figure should be out by (Colombo): CBSL announces at 07:30; the statistics office in the afternoon
+EXPECTED_BY = {"decision": (9, 0), "cpi": (18, 0), "ncpi": (18, 0)}
+
+
+def due_today(s: Session, today: date) -> list[RateEvent]:
+    return list(s.scalars(select(RateEvent).where(RateEvent.kind.in_(WATCH_KINDS), RateEvent.actual.is_(None),
+                                                  RateEvent.date >= today - timedelta(days=1), RateEvent.date <= today)
+                          .order_by(RateEvent.date)))
+
+
+def release_watch(now: datetime | None = None) -> dict[str, Any]:
+    """Every 2 minutes. On the day a policy decision or an inflation figure is due (06:00-23:00 Colombo): the calendar and
+    the news feed until the figure is in, whichever has it first; the day after, every 15 minutes. Past the time it should
+    be out by, with nothing from any source, one alert says so (silence must never read as "nothing happened")."""
+    now = now or _colombo_now()
+    today = now.date()
     with SessionLocal() as s:
-        due = s.scalar(select(RateEvent).where(RateEvent.kind == "decision", RateEvent.actual.is_(None),
-                                               RateEvent.date >= (now - timedelta(days=1)).date(), RateEvent.date <= (now + timedelta(days=1)).date()))
-        due_at = due.at if due is not None else None
-    if due is None or (due_at and not (due_at - timedelta(hours=12) <= now <= due_at + timedelta(hours=36))):
+        due = due_today(s, today)
+        info = [(r.id, r.kind, r.date) for r in due]
+    if not info:
         return {"due": False}
-    return {"due": True, **poll_policy()}
+    on_day = [x for x in info if x[2] == today]
+    if on_day and not (6 <= now.hour < 23):
+        return {"due": True, "skipped": "night"}
+    if not on_day and now.minute % 15 >= int(cfg()["release_every_minutes"]):
+        return {"due": True, "skipped": "every 15 minutes the day after"}
+    out: dict[str, Any] = {"due": True, "watching": [x[0] for x in info]}
+    out["calendar"] = poll_policy(light=True, policy=any(x[1] == "decision" for x in info))
+    out["feed"] = poll_feed(force=True)
+    out["missing"] = missing_check(now)
+    return out
+
+
+def missing_check(now: datetime | None = None) -> dict[str, Any]:
+    now = now or _colombo_now()
+    with SessionLocal() as s:
+        late = []
+        for r in due_today(s, now.date()):
+            h, m = EXPECTED_BY[r.kind]
+            by = datetime.combine(r.date, datetime.min.time()).replace(hour=h, minute=m)
+            if now >= by:
+                late.append({"id": r.id, "kind": r.kind, "date": r.date, "by": by})
+    if not late:
+        return {"late": 0}
+    from . import rates_alerts
+    return rates_alerts.missing(late)
+
+
+def watch_status(s: Session, now: datetime | None = None) -> dict[str, Any]:
+    """For the RATE page: what is being watched, how often, and whether the sources answer."""
+    now = now or _colombo_now()
+    c = cfg()
+    due = due_today(s, now.date())
+    return {"feed_every_minutes": int(c["feed_every_minutes"]), "release_every_minutes": int(c["release_every_minutes"]),
+            "hours": f"{int(c['from_hour']):02d}:00-{int(c['to_hour']):02d}:00", "weekends": bool(c.get("weekends")),
+            "in_hours": _in_hours(now), "last": source_status(s), "errors": errors(s),
+            "due": [{"id": r.id, "kind": r.kind, "label": KIND_LABEL.get(r.kind, r.kind), "date": str(r.date)} for r in due]}
 
 
 def heads_up(today: date | None = None) -> dict[str, Any]:
-    """08:05 Colombo: a decision or an inflation release due today or tomorrow."""
+    """18:00 the day before and 06:15 on the day (Colombo): a decision or an inflation release due today or tomorrow
+    (each once). It used to run at 08:05, after CBSL's 07:30 announcement."""
     from . import rates_alerts
     today = today or date.today()
     with SessionLocal() as s:

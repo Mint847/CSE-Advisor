@@ -99,7 +99,7 @@ def test_edit_route_clears_stop_and_keeps_the_rest(DB):
 def test_partial_sell_splits_the_position_and_the_profit_is_worked_out_by_hand(DB):
     pid = add_pos(DB, quantity=1000, entry_price=100.0, stop=90.0)
     out = main.close_position(pid, main.PositionClose(exit_date=date(2026, 6, 1), exit_price=120.0, quantity=400, review="took some off"), ME)
-    assert out == {"ok": True, "sold": 400, "remaining": 600}
+    assert out == {"ok": True, "sold": 400, "remaining": 600, "review": "updating"}
     with DB() as s:
         rows = s.scalars(select(Position).order_by(Position.id)).all()
         notes = s.scalars(select(Note)).all()
@@ -128,7 +128,7 @@ def test_selling_the_whole_quantity_is_a_plain_close_and_overselling_is_refused(
     with pytest.raises(HTTPException):
         main.close_position(pid, main.PositionClose(exit_date=date(2026, 6, 1), exit_price=120.0, quantity=0), ME)
     out = main.close_position(pid, main.PositionClose(exit_date=date(2026, 6, 1), exit_price=120.0, quantity=500), ME)
-    assert out == {"ok": True, "sold": 500, "remaining": 0}
+    assert out == {"ok": True, "sold": 500, "remaining": 0, "review": "updating"}
     with DB() as s:
         assert len(s.scalars(select(Position)).all()) == 1 and s.get(Position, pid).closed
     with pytest.raises(HTTPException) as e:

@@ -101,6 +101,27 @@ export interface CalendarRow { date: string; kind: string; title: string; detail
 export interface ResultsDue { period_end: string; expected: string; window: [string, string]; days: number; lag_days: number; history_lags: number[]; status: 'expected' | 'overdue'; basis: string }
 export interface ResultRow { period_end: string; revenue: number | null; net_profit: number | null; eps: number | null; profit_yoy_pct: number | null; source: string; needs_review: boolean; checks?: string[] | null; url?: string | null }
 export interface Reaction { session: string; r0: number; r5: number; x0?: number; x5?: number; complete: boolean }
+/** The event layer (backend event_lens.py): one dated event on a stock's chart, with why it is linked to the stock,
+ *  what the price did afterwards against the ASPI, and what usually follows. Display only. */
+export type EventFamily = 'company' | 'rates' | 'macro' | 'policy' | 'future'
+export interface EventMark {
+  id: string; family: EventFamily; kind: string; scope: 'company' | 'sector' | 'market'
+  at: string; timed: boolean; session: string | null; time: string
+  title: string; detail: string; url: string | null; source: string; importance: number; tone: number | null; letter: string
+  link: { basis: 'direct' | 'measured' | 'industry' | 'driver' | 'llm' | 'you' | 'rules' | 'market'; text: string }
+  realized: { session: string; done: number; r0?: number; x0?: number; r5?: number; x5?: number; r20?: number; x20?: number; so_far?: { sessions: number; r: number; x?: number } } | null
+  expected?: { dir: 'up' | 'down' | 'none' | 'unknown'; text: string; n: number; basis: 'this_stock' | 'pooled' | 'rule' | 'llm' | 'none' } | null
+  window?: { from: string; to: string } | null; future: boolean; others?: string[]; grade?: string | null
+  route_family?: EventFamily; stage?: 'proposed' | 'enacted'; policy_id?: string; basket?: { label: string; x5?: number | null; n: number } | null
+}
+export interface RoutedStats { n: number; events?: number; mean?: number; hit?: number; t?: number | null; first_half?: number | null; second_half?: number | null }
+export interface RoutedStudy {
+  made: string; train: [string, string]; test: [string, string]; stocks: number; caveats: string[]
+  families: { family: string; label: string; events: number; linked_stocks?: number; in_sample?: boolean
+    horizons: Record<string, { linked: RoutedStats; linked_abs: number | null; others_abs: number | null }> }[]
+}
+export interface StockEvents { symbol: string; tf: string; events: EventMark[]; families: Record<string, number>; asof: string }
+
 export interface CatalystsCompact { overall: Overall; total: number; reasons: string[]; risk_lines: string[]; next: CalendarRow[]; results_due: ResultsDue | null; latest_results: ResultRow | null }
 export interface Catalysts {
   currency?: string; symbol: string; asof: string; close: number | null
@@ -221,7 +242,7 @@ export interface AnnouncementRow { id: number; date: string | null; title: strin
 /** A split, bonus or rights issue recorded after the buy date; for a split/bonus, the quantity and price in today's shares. */
 export interface CorpHint { id: number; kind: string; ex_date: string; ratio: string | null; share_multiplier: number | null; text: string; suggest?: { quantity: number; entry_price: number } }
 export interface CostInfo { per_side_pct: number; slippage_pct: number; parts: { label: string; pct: number }[] }
-export interface PositionRow { id: number; symbol: string; entry_date: string; entry_price: number; quantity: number; stop: number | null; target: number | null; closed: boolean; exit_date: string | null; exit_price: number | null; notes: string | null; price: number | null; review: PositionReview | null; verdict: Verdict | null; review_analyst?: PositionReview | null; verdict_analyst?: Verdict | null; review_smc?: PositionReview | null; verdict_smc?: Verdict | null; warnings?: ExitWarning[]; corp_since_entry?: CorpHint[] }
+export interface PositionRow { id: number; symbol: string; entry_date: string; entry_price: number; quantity: number; stop: number | null; target: number | null; closed: boolean; exit_date: string | null; exit_price: number | null; notes: string | null; price: number | null; review: PositionReview | null; verdict: Verdict | null; review_analyst?: PositionReview | null; verdict_analyst?: Verdict | null; review_smc?: PositionReview | null; verdict_smc?: Verdict | null; warnings?: ExitWarning[]; corp_since_entry?: CorpHint[]; review_updating?: boolean }
 export interface ExitWarning { kind: 'pattern' | 'trend'; id: string | null; title: string; text: string; crossed_today?: boolean }
 /** One year of daily prices: volatility, Sharpe, beta to the ASPI and the worst fall (same maths as the QNT tab). */
 export interface QuantCols { vol: number | null; sharpe: number | null; beta: number | null; mdd: number | null }
@@ -334,10 +355,18 @@ export interface Rates {
   mine_since_decision: { symbol: string; change: number; as_of: string }[]
   headlines: { title: string; link: string; outlet: string | null; published: string | null }[]
   sources: { feed: string | null; calendar: string | null; policy: string | null; monthly?: string | null }; years: number
+  watch?: RatesWatch
   outlook: RatesOutlook | null; vs_bills: RatesVsBills | null; auctions: RatesAuctions | null; monthly: RatesMonthly | null
   sensitivity: RatesSensitivity | null
 }
 export type PricingVerdict = 'hike' | 'cut' | 'none' | 'unknown'
+/** What the rates watcher is doing: times are UTC ISO without a zone. */
+export interface RatesWatch {
+  feed_every_minutes: number; release_every_minutes: number; hours: string; weekends: boolean; in_hours: boolean
+  last: { feed: string | null; calendar: string | null; policy: string | null; monthly?: string | null }
+  errors: Record<string, { since: string; at: string; error: string }>
+  due: { id: string; kind: string; label: string; date: string }[]
+}
 export interface RatesPricingLeg {
   date: string; spread_bp: number; usual_bp: number | null; excess_bp: number | null; n: number; stale: boolean; verdict: PricingVerdict
   settling: boolean; yield: number | null; history: [string, number][]
@@ -729,6 +758,8 @@ const changed = <T,>(p: Promise<T>) => p.then(r => { window.dispatchEvent(new Ev
 export const api = {
   /** Every stock tracked; or one list (its id), or 'portfolio' (stocks with an open position). */
   watchlist: (list?: number | 'portfolio') => req<WatchItem[]>(`/api/watchlist${list != null ? `?list=${list}` : ''}`),
+  /** The tracked stocks' symbols and names only: quick (for pickers and the command line). */
+  stockNames: () => req<{ symbol: string; name: string }[]>('/api/watchlist/names'),
   addStock: (query: string, listId?: number) => changed(req<{ symbol: string }>('/api/watchlist', { method: 'POST', body: JSON.stringify({ query, list_id: listId ?? null }) })),
   /** Off one list (it stops being tracked when that was its last list), or off every list. */
   removeStock: (s: string, listId?: number) => changed(req<{ removed: string; untracked: boolean }>(`/api/watchlist/${s}${listId != null ? `?list=${listId}` : ''}`, { method: 'DELETE' })),
@@ -747,6 +778,8 @@ export const api = {
   setSector: (s: string, sector: string | null) => req(`/api/stocks/${s}/sector`, { method: 'PUT', body: JSON.stringify({ sector }) }),
   reanalyze: (s: string) => req(`/api/stocks/${s}/analyze`, { method: 'POST' }),
   fundamentals: (s: string) => req<Fundamentals>(`/api/stocks/${s}/fundamentals`),
+  routedStudy: () => req<{ result: RoutedStudy | null; running: boolean; error: string | null }>('/api/lab/routed'),
+  runRoutedStudy: () => req<{ started: boolean }>('/api/lab/routed/run', { method: 'POST' }),
   earningsStudy: () => req<{ result: EarningsStudy | null; running: boolean; progress: string | null; error: string | null }>('/api/lab/earnings-study'),
   runEarningsStudy: () => req<{ started: boolean; message?: string }>('/api/lab/earnings-study/run', { method: 'POST' }),
   results: (days = 14) => req<{ days: number; currency?: string; rows: StatementRow[]; due: ResultDue[] }>(`/api/results?days=${days}`),
@@ -757,6 +790,12 @@ export const api = {
   deleteFundamental: (s: string, id: number) => req(`/api/stocks/${s}/fundamentals/${id}`, { method: 'DELETE' }),
   announcements: (s: string) => req<AnnouncementRow[]>(`/api/stocks/${s}/announcements`),
   catalysts: (s: string) => req<Catalysts>(`/api/stocks/${s}/catalysts`),
+  /** The event layer for the chart (company events and market events routed to the stock). */
+  stockEvents: (s: string, tf = '1D') => req<StockEvents>(`/api/stocks/${s}/events?tf=${tf}`),
+  /** A correction to a law / policy event from the chart (admin): hide it, or set / remove a stock's or industry's link. */
+  policyFix: (id: string, body: { status?: 'hidden' | 'confirmed' | 'auto'; target?: { symbol?: string; industry?: string; dir?: 'up' | 'down' | 'unknown'; removed?: boolean } }) =>
+    req<{ ok: boolean }>(`/api/policy/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  worldEvents: (s: string, tf = '1D') => req<StockEvents>(`/api/global/${encodeURIComponent(s)}/events?tf=${tf}`),
   headlines: () => req<Headline[]>('/api/market/headlines'),
   confirmFundamental: (s: string, id: number) => req(`/api/stocks/${s}/fundamentals/${id}/confirm`, { method: 'POST' }),
   extractFundamentals: (s: string) => req<{ parsed: string[]; review: string[]; unreadable: string[] }>(`/api/stocks/${s}/fundamentals/extract`, { method: 'POST' }),
@@ -771,7 +810,8 @@ export const api = {
   regime: () => req<Regime>('/api/regime'),
   world: () => req<World>('/api/world'),
   health: () => req<Health>('/api/health'),
-  addPosition: (p: Partial<PositionRow>) => req('/api/positions', { method: 'POST', body: JSON.stringify(p) }),
+  addPosition: (p: Partial<PositionRow>) => req<{ ok: boolean; review?: string }>('/api/positions', { method: 'POST', body: JSON.stringify(p) }),
+  deleteAllPositions: (scope: 'open' | 'closed' | 'all') => req<{ ok: boolean; deleted: number }>(`/api/positions?scope=${scope}`, { method: 'DELETE' }),
   closePosition: (id: number, exit_date: string, exit_price: number, review?: string, quantity?: number) => req<{ ok: boolean; sold: number; remaining: number }>(`/api/positions/${id}/close`, { method: 'POST', body: JSON.stringify({ exit_date, exit_price, review: review || null, quantity: quantity ?? null }) }),
   editPosition: (id: number, changes: Record<string, unknown>) => req<{ ok: boolean }>(`/api/positions/${id}`, { method: 'PUT', body: JSON.stringify(changes) }),
   costs: () => req<CostInfo>('/api/costs'),

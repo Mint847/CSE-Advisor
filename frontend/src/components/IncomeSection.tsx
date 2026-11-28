@@ -79,12 +79,12 @@ function Cash({ c, onChange }: { c: Income['cash']; onChange: () => void }) {
   )
 }
 
-export default function IncomeSection() {
+export default function IncomeSection({ version = 0 }: { version?: number }) {
   const [d, setD] = useState<Income | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [by, setBy] = useState<'months' | 'years'>('months')
-  const load = useCallback(() => api.income().then(setD).catch(e => setErr(String(e.message ?? e))), [])
-  useEffect(() => { load() }, [load])
+  const load = useCallback(() => api.income().then(x => { setD(x); setErr(null) }).catch(e => setErr(String(e.message ?? e))), [])
+  useEffect(() => { const t = window.setTimeout(load, version > 0 ? 2000 : 0); return () => window.clearTimeout(t) }, [load, version])
   if (err) return <ErrorBox msg={err} />
   if (!d) return <Section title="Income"><Spinner label="Reading your dividends…" /></Section>
   const t = d.totals, p = d.profit

@@ -1,4 +1,5 @@
 // CN · Catalysts: news, results and events for one stock, as evidence beside the engines.
+import { useHScroll } from '../useHScroll'
 import { useEffect, useMemo, useState } from 'react'
 import { api, fmt, type Catalysts, type Overall, type Reaction } from '../api'
 import { Ccy, ErrorBox, Section, Spinner, Stat } from './ui'
@@ -25,6 +26,7 @@ function ReactionChip({ r }: { r: Reaction | null | undefined }) {
 }
 
 export default function CatalystsTab({ symbol }: { symbol: string }) {
+  const chips = useHScroll<HTMLDivElement>()
   const [c, setC] = useState<Catalysts | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [cat, setCat] = useState<string>('all')
@@ -203,7 +205,7 @@ export default function CatalystsTab({ symbol }: { symbol: string }) {
       </Section>
 
       <Section title="CSE announcements" right={<input className="input w-40 !py-0.5 text-[12px]" placeholder="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search announcements" />}>
-        <div className="scroll-thin mb-2 flex gap-1 overflow-x-auto pb-1">
+        <div ref={chips} className="scroll-thin mb-2 flex gap-1 overflow-x-auto pb-1">
           {[['all', c.announcements.length] as [string, number], ...cats].map(([k, n]) => (
             <button key={k} className={`chip shrink-0 border ${cat === k ? 'border-amber bg-amber text-black' : 'border-line bg-panel-2 text-muted hover:text-fg'}`} onClick={() => setCat(k)}>{label(k)} {n}</button>
           ))}

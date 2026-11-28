@@ -46,7 +46,9 @@ def load_prices(s: Session, symbol: str) -> pd.DataFrame:
         "volume": r.volume or 0.0, "turnover": r.turnover, "trades": r.trades, "open_estimated": r.open_estimated,
         "source": r.source, "tv_close": r.tv_close,
     } for r in rows]).set_index("date")
-    return df
+    # A bar with a zero (or negative) price is bad data, not a price: MEL had one TradingView bar of 2018-09-19 with open
+    # and low 0, which crashed every engine (log of 0) so the stock stayed "pending" for ever (25 Nov 2026).
+    return df[(df[["open", "high", "low", "close"]] > 0).all(axis=1)]
 
 
 def load_actions(s: Session, symbol: str) -> list[dict[str, Any]]:

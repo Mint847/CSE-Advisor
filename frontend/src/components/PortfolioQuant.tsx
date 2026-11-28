@@ -29,10 +29,15 @@ function QStat({ k, value, sub, tone }: { k: string; value: ReactNode; sub?: Rea
 
 const line = (label: string, color: string, points: QPoint[] = [], more: Partial<TSeries> = {}): TSeries => ({ label, color, points, ...more })
 
-export default function PortfolioQuant() {
+export default function PortfolioQuant({ version = 0 }: { version?: number }) {
   const [d, setD] = useState<PQ | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { api.portfolioQuant().then(setD).catch(e => setErr(String(e.message ?? e))) }, [])
+  const [stale, setStale] = useState(false)
+  useEffect(() => {        // the first load at once; after a change, wait for the clicks to stop (2 s), keep the old figures meanwhile
+    if (version > 0) setStale(true)
+    const t = window.setTimeout(() => { api.portfolioQuant().then(x => { setD(x); setErr(null) }).catch(e => setErr(String(e.message ?? e))).finally(() => setStale(false)) }, version > 0 ? 2000 : 0)
+    return () => window.clearTimeout(t)
+  }, [version])
   const bear = useMemo(() => css('--bear') || '#ff433d', [])
   const amber = useMemo(() => css('--amber') || '#ffa028', [])
   const ch = d?.curve.charts
@@ -47,7 +52,7 @@ export default function PortfolioQuant() {
   const c = d.curve, r = d.risk
   return (
     <>
-      <Section title={<>Performance vs the ASPI <span className="font-normal normal-case text-muted">· time-weighted, after fees, dividends included</span></>}>
+      <Section title={<>Performance vs the ASPI <span className="font-normal normal-case text-muted">· time-weighted, after fees, dividends included</span>{stale && <span className="ml-2 font-normal normal-case text-warn">updating…</span>}</>}>
         {!c.available || !series ? <p className="text-sm text-muted">{c.reason}</p> : (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5 text-[11px]">

@@ -40,7 +40,7 @@ export default function Calendar() {
   const [sel, setSel] = useState<string | null>(null)
   const [f, setF] = useState({ date: iso(new Date()), title: '', symbol: '' })
   useEffect(() => { api.calendar(scope, 120).then(d => { setData(d); setErr(null) }).catch(e => setErr(String(e.message ?? e))) }, [scope])
-  useEffect(() => { api.watchlist().then(w => setSyms(w.map(x => x.symbol).sort())).catch(() => {}) }, [])
+  useEffect(() => { api.stockNames().then(w => setSyms(w.map(x => x.symbol).sort())).catch(() => {}) }, [])
   useEffect(() => { api.getPref<MyEvent[]>(PREF).then(v => setMine(Array.isArray(v) ? v : [])).catch(() => {}) }, [])
 
   const saveMine = (next: MyEvent[]) => { setMine(next); api.putPref(PREF, next).catch(e => setErr(String(e.message ?? e))) }

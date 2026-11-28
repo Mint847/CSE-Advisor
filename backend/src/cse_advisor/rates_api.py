@@ -90,6 +90,7 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
                                       .order_by(Headline.published.desc()).limit(600)) if macro_theme(h.title) == "rates_inflation"][:20]
         mine = _mine_since(s, u.uid, last_dec.date) if last_dec else []
         status = L.source_status(s)
+        watch = L.watch_status(s)
         from . import rates_outlook as O
         extra: dict[str, Any] = {}
         for key, fn in (("outlook", lambda: O.outlook(s, today)), ("vs_bills", lambda: O.vs_bills(s, u.uid, today)),
@@ -108,7 +109,7 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
         "decisions": decisions, "upcoming": upcoming, "releases": recent, "study": saved(), "mine_since_decision": mine,
         "headlines": [{"title": h.title, "link": h.link, "outlet": h.outlet or h.source, "published": h.published.isoformat(timespec="minutes") if h.published else None}
                       for h in heads],
-        "sources": status, "years": years, **extra, "sensitivity": _sens_summary()})
+        "sources": status, "watch": watch, "years": years, **extra, "sensitivity": _sens_summary()})
 
 
 def _sens_summary() -> dict[str, Any] | None:

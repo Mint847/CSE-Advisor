@@ -53,7 +53,7 @@ export default function Market() {
   const fbox = useRef<HTMLDivElement>(null)
   const load = () => api.market().then(setM).catch(() => {})
   useEffect(() => { api.headlines().then(setHl).catch(() => {}) }, [])
-  useEffect(() => { load(); api.watchlist().then(w => setWl(new Set(w.map(x => x.symbol)))).catch(() => {}) }, [])
+  useEffect(() => { load(); api.stockNames().then(w => setWl(new Set(w.map(x => x.symbol)))).catch(() => {}) }, [])
   useEffect(() => {
     if (!m || !box.current) return
     const chart = baseChart(box.current)

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { afterSignIn } from './auth/rules'
 import { AccountMenu, VerifyBanner } from './components/Account'
@@ -36,6 +36,8 @@ import Settings from './pages/Settings'
 import { AFTER_KEY } from './pages/SignIn'
 import StockDetail from './pages/StockDetail'
 import Home from './pages/Home'
+import { GO, GO_LETTER_OF, SEQUENCE_MS, step, type SeqState } from './shortcuts'
+import { useHScroll } from './useHScroll'
 
 /** Function keys; entries with no key are menu-only (the command line reaches them too). */
 const FKEYS: { key: string; label: string; to?: string; help?: boolean }[] = [
@@ -75,8 +77,8 @@ function useClock() {
 
 function HelpPanel({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/70 p-4 pt-16" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Commands and keys" className="card w-full max-w-2xl" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-16" onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div role="dialog" aria-modal="true" aria-label="Commands and keys" className="card w-full max-w-2xl">
         <div className="panel-title"><span className="flex-1">HELP: COMMANDS & KEYS</span><button className="btn !py-0" onClick={onClose}>ESC ✕</button></div>
         <div className="grid gap-4 p-3 text-[12px] sm:grid-cols-2">
           <div>
@@ -93,7 +95,9 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
             </tbody></table>
             <div className="label mb-1">Keys</div>
             <table className="bb-table [&_td]:whitespace-normal"><tbody>
-              <tr><td className="text-amber">/</td><td>focus the command line</td></tr>
+              <tr><td className="text-amber">/ · CTRL+K</td><td>focus the command line (Cmd+K on a Mac or iPad keyboard)</td></tr>
+              <tr><td className="text-amber">?</td><td>this help</td></tr>
+              <tr><td className="text-amber">G, then a letter</td><td>go to a page without the mouse (the list is below); press the two keys one after the other</td></tr>
               {FKEYS.filter(k => k.key).map(k => <tr key={k.key}><td className="text-amber">{k.key}</td><td>{k.label}</td></tr>)}
               <tr><td className="text-amber">GLB HMAP NEWS CAL</td><td>world stocks, heatmap, news feed, calendar (menu or command line)</td></tr>
               <tr><td className="text-amber">WORK (F7)</td><td>Workspace: several panels on one screen, linked to the same stock; saved layouts</td></tr>
@@ -114,11 +118,27 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
               <tr><td className="text-amber">H T B N</td><td>draw a horizontal line, trendline, box, note (drag a drawing to move it)</td></tr>
               <tr><td className="text-amber">DEL · CTRL+Z</td><td>delete the selected drawing · undo</td></tr>
               <tr><td className="text-amber">↑ ↓ ENTER</td><td>watchlist: move and open</td></tr>
-              <tr><td className="text-amber">ESC</td><td>close a panel / clear the command line</td></tr>
+              <tr><td className="text-amber">ESC</td><td>close a panel, menu or dialog / clear the command line</td></tr>
+              <tr><td className="text-amber">TAP OUTSIDE</td><td>closes an open menu, panel or dialog (phone and iPad too)</td></tr>
             </tbody></table>
+          </div>
+          <div className="sm:col-span-2">
+            <div className="label mb-1">Go to a page: press G, then</div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-4">
+              {GO.map(g => <div key={g.letter} className="flex gap-2"><kbd className="w-9 shrink-0 bg-panel-3 px-1 text-center text-amber">G {g.letter.toUpperCase()}</kbd><span className="truncate">{g.label}</span></div>)}
+            </div>
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** The small "G …" reminder shown for a moment after G is pressed. */
+function GoHint() {
+  return (
+    <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-9 left-1/2 z-[70] max-w-[94vw] -translate-x-1/2 border border-amber/70 bg-black/95 px-2.5 py-1.5 text-[11px] shadow-xl">
+      <b className="text-amber">G</b> then <span className="text-fg">{GO.map(g => `${g.letter.toUpperCase()} ${g.label}`).join(' · ')}</span>
     </div>
   )
 }
@@ -127,6 +147,11 @@ export default function App() {
   const nav = useNavigate()
   const cmdRef = useRef<HTMLInputElement>(null)
   const [help, setHelp] = useState(false)
+  const [goHint, setGoHint] = useState(false)
+  const loc = useLocation()
+  const navStrip = useRef<HTMLDivElement | null>(null)
+  const wheelRef = useHScroll<HTMLDivElement>()                // the wheel and a mouse drag slide the menu bar sideways
+  const setStrip = useCallback((el: HTMLDivElement | null) => { navStrip.current = el; wheelRef(el) }, [wheelRef])
   const [status, setStatus] = useState<{ open: boolean; eod: string | null; telegram: boolean } | null>(null)
   const clock = useClock()
   const health = useHealth()
@@ -149,9 +174,16 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    let seq: SeqState = { armedAt: null }
+    let hintTimer = 0
+    const disarm = () => { window.clearTimeout(hintTimer); setGoHint(false) }
+    // capture phase: the second key of "G then P" must not also reach a page's own single-letter keys (P, C, L ...)
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return
       const typing = e.target instanceof HTMLElement && (e.target.closest('input, textarea, select, [contenteditable="true"]') != null)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdRef.current?.focus(); cmdRef.current?.select(); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) { seq = step(seq, e.key, Date.now(), false).state; disarm(); return }
+      if (e.repeat) return
       const fk = FKEYS.find(k => k.key === e.key)
       if (fk) {
         e.preventDefault()
@@ -159,12 +191,30 @@ export default function App() {
         else if (fk.to) nav(fk.to)
         return
       }
-      if (e.key === 'Escape' && help) { setHelp(false); return }
-      if (!typing && e.key === '/') { e.preventDefault(); cmdRef.current?.focus() }
+      if (e.key === 'Escape') { disarm(); seq = { armedAt: null }; if (help) setHelp(false); return }
+      if (typing) return
+      if (e.key === '/') { e.preventDefault(); cmdRef.current?.focus(); return }
+      if (e.key === '?') { e.preventDefault(); setHelp(h => !h); return }
+      const r = step(seq, e.key, Date.now(), !e.shiftKey || e.key.length === 1)
+      seq = r.state
+      if (r.action.type === 'armed') {
+        setGoHint(true); window.clearTimeout(hintTimer); hintTimer = window.setTimeout(() => { setGoHint(false); seq = { armedAt: null } }, SEQUENCE_MS)
+      } else if (r.action.type === 'go') {
+        e.preventDefault(); e.stopImmediatePropagation(); disarm(); setHelp(false); nav(r.action.to)
+      } else disarm()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => { window.removeEventListener('keydown', onKey, true); window.clearTimeout(hintTimer) }
   }, [nav, help])
+
+  // keep the open page's button in view when the bar is scrolled sideways (a page opened by a shortcut, say)
+  useEffect(() => {
+    const strip = navStrip.current, on = strip?.querySelector<HTMLElement>('a[aria-current="page"]')
+    if (!strip || !on) return
+    const l = on.offsetLeft - strip.offsetLeft, r = l + on.offsetWidth
+    if (l < strip.scrollLeft + 8) strip.scrollTo({ left: Math.max(0, l - 24), behavior: 'smooth' })
+    else if (r > strip.scrollLeft + strip.clientWidth - 8) strip.scrollTo({ left: r - strip.clientWidth + 24, behavior: 'smooth' })
+  }, [loc.pathname])
 
   const link = ({ isActive }: { isActive: boolean }) =>
     `flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${isActive ? 'bg-amber text-black' : 'text-fg hover:bg-panel-3'}`
@@ -186,13 +236,13 @@ export default function App() {
           </div>
         </div>
         <nav className="border-t border-line bg-panel" aria-label="Functions">
-          <div className="scroll-thin mx-auto flex max-w-[1700px] items-center gap-1 overflow-x-auto px-3 py-1">
+          <div ref={setStrip} className="scroll-thin mx-auto flex max-w-[1700px] cursor-grab items-center gap-1 overflow-x-auto px-3 py-1" title="Scroll with the mouse wheel, or drag sideways">
             {FKEYS.map(k => k.help ? (
-              <button key={k.key} className="flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-fg hover:bg-panel-3" onClick={() => setHelp(true)}>
+              <button key={k.key} className="flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-fg hover:bg-panel-3" onClick={() => setHelp(true)} title="F1 · or press ?">
                 <span className="bg-menu px-1 text-white">{k.key}</span>{k.label}
               </button>
             ) : (
-              <NavLink key={k.key} to={k.to!} end={k.to === '/'} className={link}>
+              <NavLink key={k.label} to={k.to!} end={k.to === '/'} className={link} title={`${k.key ? `${k.key} · ` : ''}G then ${(GO_LETTER_OF(k.to!) ?? '').toUpperCase()}`}>
                 {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS', RATE: 'RATES', SET: 'SETTINGS', WORK: 'WORKSPACE', DVD: 'DIVIDENDS', INSD: 'INSIDERS', FLOW: 'FLOWS', DRV: 'DRIVERS', FX: 'FX', PARK: 'PARK', BRIEF: 'BRIEF', ASK: 'ASK AI' } as Record<string, string>)[k.label] ?? k.label}
               </NavLink>
             ))}
@@ -246,6 +296,7 @@ export default function App() {
         </div>
       </footer>
       {help && <HelpPanel onClose={() => setHelp(false)} />}
+      {goHint && !help && <GoHint />}
     </div>
   )
 }

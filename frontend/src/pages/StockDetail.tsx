@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { TF_LABEL, TIMEFRAMES, api, engines, fmt, isIntraday, ticker, type Analysis, type GlobalQuote, type Candles, type Coverage, type EngineRec, type LiveOverlay, type LiveStatus, type Timeframe } from '../api'
-import PriceChart, { COMPARE_COLORS, engineOf, levelPatterns, smcPatterns, type ChartHandle, type CompareLine, type ScaleMode } from '../chart/PriceChart'
+import { TF_LABEL, TIMEFRAMES, api, engines, fmt, isIntraday, ticker, type Analysis, type GlobalQuote, type Candles, type Coverage, type EngineRec, type LiveOverlay, type LiveStatus, type StockEvents, type Timeframe } from '../api'
+import PriceChart, { COMPARE_COLORS, engineOf, eventsShown, levelPatterns, smcPatterns, type ChartHandle, type CompareLine, type ScaleMode } from '../chart/PriceChart'
 import type { DrawKind } from '../chart/drawings'
 import { CompareLegend, CompareMenu, DrawBar, LayoutsMenu, exportPng, type Layout } from '../components/ChartTools'
 import { AlertDialog } from '../components/AlertForm'
+import { EventDetail, PolicyFixes } from '../components/EventCards'
 import WorldNews, { WorldStats } from '../components/WorldNews'
 import WorldEarnings from '../components/WorldEarnings'
 import WorldFilings from '../components/WorldFilings'
@@ -111,12 +112,16 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const [err, setErr] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
+  const [evs, setEvs] = useState<StockEvents | null>(null)          // the event layer (company events + routed market events)
+  const [selEvent, setSelEvent] = useState<string | null>(null)
+  const [evWindow, setEvWindow] = useState(5)
   const [busy, setBusy] = useState(false)
   const { prefs, update, applyPreset, saveAsDefault, loadMyDefault } = useStockPrefs(symbol)
   const { enabled } = useCatalog()
   const { quotes, open } = useLive(world ? [] : [symbol])        // the CSE quote stream; a world stock polls its delayed quote
   const quote = quotes[symbol] ?? null
   const chipStrip = useHScroll<HTMLDivElement>()
+  const tabStrip = useHScroll<HTMLElement>()
   const [alertDlg, setAlertDlg] = useState(false)
   const [wq, setWq] = useState<GlobalQuote | null>(null)
   const dr = useDrawings(symbol)
@@ -181,6 +186,16 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
     .map(id => ({ id, label: cmpData[id].label, color: COMPARE_COLORS[cmpIds.indexOf(id)], dash: cmpIds.indexOf(id) as 0 | 1 | 2, points: cmpData[id].points })), [cmpIds, cmpData, tf])
   const loadCandles = useCallback(() => (world ? api.worldCandles(symbol, tf) : api.candles(symbol, tf, raw)).then(setCandles).catch(e => setErr(String(e.message ?? e))), [symbol, tf, raw, world])
   useEffect(() => { loadCandles() }, [loadCandles])
+  const reloadEvents = useCallback(() => (world ? api.worldEvents(symbol, tf) : api.stockEvents(symbol, tf)).then(setEvs).catch(() => setEvs(null)), [symbol, tf, world])
+  useEffect(() => {
+    let alive = true
+    setSelEvent(null)
+    ;(world ? api.worldEvents(symbol, tf) : api.stockEvents(symbol, tf)).then(r => { if (alive) setEvs(r) }).catch(() => { if (alive) setEvs(null) })
+    return () => { alive = false }
+  }, [symbol, tf, world])
+  const shownEvents = useMemo(() => eventsShown(evs?.events ?? [], prefs.layers), [evs, prefs.layers])
+  const selEv = evs?.events.find(e => e.id === selEvent) ?? null
+  const pickEvent = (id: string | null) => { setSelEvent(id); if (id) setFocus({ id, nonce: Date.now() }) }
   // the active analysis: the chart timeframe's own on intraday charts, the nightly one on 1D / 1W
   const a: Analysis | null = intra ? (ia && !ia.error ? ia : null) : daily
   // during the session, intraday charts re-read today's trades and re-run the engines once a minute
@@ -452,11 +467,14 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
                                  planEngine={prefs.planEngine} levelOverrides={prefs.levelOverrides} chartStyle={prefs.chartStyle} engineMask={mask}
                                  scaleMode={prefs.scale ?? 'normal'} compare={compareLines} drawings={raw ? [] : dr.drawings} tool={raw ? null : tool} drawColor={drawColor}
                                  selectedDrawing={dr.selected} onDrawings={(next, sel) => { dr.commit(next, sel); setTool(null) }} onSelectDrawing={dr.select}
-                                 handleRef={chartHandle} /> : <Spinner label="Loading chart…" />}
+                                 handleRef={chartHandle} events={shownEvents} selectedEvent={selEvent} onSelectEvent={setSelEvent} eventWindow={evWindow} /> : <Spinner label="Loading chart…" />}
         </div>
         {chips.some(c => c.swatch) && <SmcKey />}
       </section>
 
+      {selEv && <div className="mt-2"><EventDetail m={selEv} window={evWindow} setWindow={setEvWindow} onClose={() => setSelEvent(null)}
+                                                   onOpen={o => go(`/stock/${encodeURIComponent(o)}`)}
+                                                   extra={isAdmin && selEv.policy_id ? <PolicyFixes m={selEv} symbol={symbol} onDone={reloadEvents} /> : undefined} /></div>}
       {sel && (
         <div className="card mt-2 p-2.5 text-[12px]">
           <div className="flex flex-wrap items-center gap-2">
@@ -479,7 +497,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
         </div>
       )}
 
-      <nav className="mt-3 flex gap-px overflow-x-auto border-b border-line" role="tablist">
+      <nav ref={tabStrip} className="scroll-thin mt-3 flex gap-px overflow-x-auto border-b border-line" role="tablist">
         {tabList.map(t => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className="tab" onClick={() => setQuery({ tab: t.id })}>
             <span className="text-amber">{t.code}</span> <span className="hidden sm:inline">{t.label}</span>
@@ -504,7 +522,8 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
       {drawer && a && (
         <PatternDrawer a={a} prefs={prefs} update={update} applyPreset={applyPreset} saveAsDefault={saveAsDefault} loadMyDefault={loadMyDefault}
                        listed={f.listed} analystPatterns={f.analystPatterns} isVisible={f.isVisible} isAnalystVisible={f.isAnalystVisible}
-                       drawnCount={drawnCount} selected={selected} onSelect={id => selectPattern(id === selected ? null : id)} onClose={() => setDrawer(false)} />
+                       drawnCount={drawnCount} selected={selected} onSelect={id => selectPattern(id === selected ? null : id)} onClose={() => setDrawer(false)}
+                       events={evs?.events ?? []} shownEvents={shownEvents} selectedEvent={selEvent} onSelectEvent={id => pickEvent(id === selEvent ? null : id)} />
       )}
     </div>
   )

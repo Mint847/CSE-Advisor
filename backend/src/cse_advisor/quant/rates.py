@@ -37,6 +37,7 @@ MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "
                                        "october", "november", "december"], 1)}
 REFRESH_DAYS = 7          # read CBSL at most weekly
 STALE_DAYS = 75           # the monthly table lags about a month; older than this is stale
+AUCTION_FRESH_DAYS = 21   # the auctions are weekly: a rate this recent needs no CBSL read
 # FRED series offered: FRED id -> (MacroDaily code, label). Codes are at most 12 characters (the column's size).
 FRED_SERIES = {"DGS10": ("us10y", "US 10-year Treasury yield"), "DFF": ("us_fedfunds", "US Fed funds rate"),
                "VIXCLS": ("vix", "VIX (US volatility index)"), "DTWEXBGS": ("usd_index", "US dollar index (broad)"),
@@ -167,7 +168,14 @@ def top_up(get: Any = None, force: bool = False) -> dict[str, Any]:
         lt = latest(s)
         p = s.get(Preference, "rates_fetched_at")
         fetched_at = datetime.fromisoformat(p.value) if p and p.value else None
-    if force or lt is None or fetched_at is None or datetime.utcnow() - fetched_at > timedelta(days=REFRESH_DAYS):
+    # Since Nov 2026 the weekly auction reports (lk_rates, EconomyNext) keep lk_tbill_3m current, and CBSL's website answers
+    # this app with 403 Forbidden. CBSL is only tried when the stored rate has gone stale, and a failure counts as an
+    # error only then.
+    fresh = lt is not None and (date.today() - lt[0]).days <= AUCTION_FRESH_DAYS
+    if fresh and not force:
+        out["tbill_skipped"] = f"kept current by the weekly T-bill auction reports (latest {lt[0]}: {lt[1]:.2f}%)"
+        out["tbill_latest"] = [str(lt[0]), lt[1]]
+    elif force or lt is None or fetched_at is None or datetime.utcnow() - fetched_at > timedelta(days=REFRESH_DAYS):
         try:
             ser = fetch_tbill(get)
             with SessionLocal.begin() as s:
@@ -200,7 +208,7 @@ def rate_info(s: Session) -> dict[str, Any]:
     lt = latest(s)
     if lt:
         stale = (date.today() - lt[0]).days > STALE_DAYS
-        return {"rate_pct": lt[1], "as_of": str(lt[0]), "source": "CBSL 3-month Treasury bill", "stale": stale}
+        return {"rate_pct": lt[1], "as_of": str(lt[0]), "source": "3-month Treasury bill (weekly auction)", "stale": stale}
     manual = cfg().get("risk_free_manual_pct")
     if manual is not None:
         return {"rate_pct": float(manual), "as_of": None, "source": "manual setting (quant.risk_free_manual_pct)", "stale": False}

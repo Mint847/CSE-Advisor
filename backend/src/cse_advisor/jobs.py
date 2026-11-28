@@ -175,7 +175,7 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             from .quant import rates
             out["rates"] = rates.top_up()
             if out["rates"].get("tbill_error"):
-                raise RuntimeError("CBSL T-bill rate: " + out["rates"]["tbill_error"])
+                raise RuntimeError("T-bill rate is out of date and CBSL could not be read: " + out["rates"]["tbill_error"])
         with steps.step("world series"):
             from . import macro
             with SessionLocal.begin() as s:
@@ -266,6 +266,15 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             from . import rates_alerts, rates_sensitivity
             out["rates_sensitivity"] = len((rates_sensitivity.run() or {}).get("rows") or [])
             out["rates_signals"] = rates_alerts.signals()
+        with steps.step("factor links (event layer)"):
+            from . import event_lens, factor_links
+            out["factor_links"] = len((factor_links.run() or {}).get("rows") or [])
+            from . import policy
+            out["policy_baskets"] = policy.basket_moves()
+            if date.today().weekday() == 5:                     # the held-out test of the routing, once a week (Saturday)
+                from . import routed_study
+                out["routed_study"] = len((routed_study.run() or {}).get("families") or [])
+            event_lens.forget()
         with steps.step("backup"):
             out["backup"] = backup_db()
         with steps.step("offsite backup"):
@@ -533,10 +542,15 @@ def world_catch_up() -> dict[str, Any]:
 def history_catch_up(force: bool = False) -> dict[str, Any]:
     """Older daily history (TradingView, back to ~2012) for watchlist stocks that don't have it yet, plus
     the ASPI; then re-analyse those stocks so the engines use it."""
-    from sqlalchemy import func, select
-    from .db import MarketDaily, Security
+    from sqlalchemy import delete, func, or_, select
+    from .db import MarketDaily, PriceDaily, Security
     out: dict[str, Any] = {}
     try:
+        with SessionLocal.begin() as s:           # TradingView bars with a zero price (bad data) saved before they were filtered out
+            gone = s.execute(delete(PriceDaily).where(PriceDaily.source == "tv_adj",
+                                                      or_(PriceDaily.open <= 0, PriceDaily.high <= 0, PriceDaily.low <= 0, PriceDaily.close <= 0))).rowcount
+            if gone:
+                out["bad_bars_removed"] = gone
         with SessionLocal() as s:
             todo = [x for x in ingest.watchlist_symbols(s) if force or not ingest.has_deep_history(s, x)]
             n_market = s.scalar(select(func.count()).select_from(MarketDaily)) or 0
@@ -549,7 +563,17 @@ def history_catch_up(force: bool = False) -> dict[str, Any]:
                 out[sym] = ingest.backfill_deep_history(s, sec) if sec else {"error": "unknown"}
             with SessionLocal.begin() as s:
                 analyze_symbol(s, sym)
-        if todo:
+        with SessionLocal() as s:                  # tracked stocks that never got an analysis ("pending"): try them again
+            unanalysed = [x for x in ingest.watchlist_symbols(s) if x not in todo and s.scalar(select(func.count()).select_from(Analysis).where(Analysis.symbol == x)) == 0]
+        for sym in unanalysed:
+            try:
+                with SessionLocal.begin() as s:
+                    r = analyze_symbol(s, sym)
+                out[sym] = "analysed" if r else "no result"
+            except Exception as exc:  # noqa: BLE001
+                log.warning("analysis of %s failed: %s", sym, exc)
+                out[sym] = f"failed: {exc}"
+        if todo or unanalysed:
             intraday._CACHE.clear()
             log.info("history catch-up: %s", out)
     except Exception as exc:

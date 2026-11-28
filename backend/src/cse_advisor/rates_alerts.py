@@ -60,6 +60,40 @@ def _study_line(kind: str) -> str | None:
     return txt + (" (few cases)" if a["n"] < 5 else "")
 
 
+def _before_open(now: datetime | None = None) -> str | None:
+    """'The CSE opens at 09:30, in 1 h 36 min.' on a weekday morning before the open."""
+    now = now or L._colombo_now()
+    if now.weekday() >= 5:
+        return None
+    opens = now.replace(hour=9, minute=30, second=0, microsecond=0)
+    if not (now.replace(hour=5, minute=0) <= now < opens):
+        return None
+    mins = int((opens - now).total_seconds() // 60)
+    return f"The CSE opens at 09:30, in {mins // 60} h {mins % 60:02d} min" if mins >= 60 else f"The CSE opens at 09:30, in {mins} min"
+
+
+def _mine_sensitive(s: Session, kind: str, n: int = 4) -> str | None:
+    """The owner's stocks (watch lists and holdings) with a clear link to T-bill yields, most sensitive first."""
+    from . import accounts
+    from .rates_sensitivity import saved
+    rows = [r for r in ((saved() or {}).get("rows") or []) if r.get("clear") and r.get("beta") is not None]
+    if not rows:
+        return None
+    try:
+        owner = accounts.telegram_owner(s)
+        mine = set(accounts.watchlist_symbols(s, owner))
+        from .db import Position
+        mine |= set(s.scalars(select(Position.symbol).where(Position.user_id == owner, Position.closed.is_(False))))
+    except Exception:  # noqa: BLE001
+        return None
+    hit = sorted((r for r in rows if r["symbol"] in mine), key=lambda r: r["beta"])[:n]
+    if not hit:
+        return None
+    side = "rising" if kind == "hike" else "falling"
+    parts = [f"{r['symbol'].split('.')[0]} {r['beta'] * 100:+.1f}%" for r in hit]
+    return f"Your most rate-sensitive stocks (weekly move per 1 pp of {side} T-bill yields, past years): " + ", ".join(parts)
+
+
 def decision_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
     w = L.decision_words(float(e["actual"]), e.get("previous"), e.get("forecast"))
     kind = "hike" if (w["change_bp"] or 0) > 0 else "cut" if (w["change_bp"] or 0) < 0 else "hold"
@@ -69,11 +103,22 @@ def decision_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
         extra.append(f"12-month T-bill {tb[1]:.2f}% ({tb[0]:%d %b})")
     line = _study_line(kind) if kind != "hold" else None
     text = w["text"] + "." + (f" {'; '.join(extra)}." if extra else "") + (f" History: {line}." if line else "")
+    if kind != "hold" and (mine := _mine_sensitive(s, kind)):
+        text += f" {mine}."
+    if (bo := _before_open()):
+        text += f" {bo}."
+    src = ""
+    if e.get("source") == "headline":
+        src = f" (First word: EconomyNext, \u201c{e.get('title', '')[:120]}\u201d; the calendar confirms later.)"
+    text += src
     icon = "🔺" if kind == "hike" else "🔻" if kind == "cut" else "⏸️"
-    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:decision:{e['date']}", "tg_level": "decision", "rank": 100,
-            "data": {"type": "decision", "rate": e["actual"], "previous": e.get("previous"), "forecast": e.get("forecast"),
-                     "change_bp": w["change_bp"], "surprise_bp": w["surprise_bp"], "date": str(e["date"])},
-            "telegram": f"{icon} <b>Policy rate</b> {text}"}
+    key = f"rates:decision:{e['date']}" + (":correction" if e.get("correction") else "")
+    head = "Policy rate CORRECTION" if e.get("correction") else "Policy rate"
+    return {"kind": "rates", "symbol": None, "inbox": ("Correction: " if e.get("correction") else "") + text, "key": key, "tg_level": "decision",
+            "rank": 100, "data": {"type": "decision", "rate": e["actual"], "previous": e.get("previous"), "forecast": e.get("forecast"),
+                                  "change_bp": w["change_bp"], "surprise_bp": w["surprise_bp"], "date": str(e["date"]), "url": e.get("url"),
+                                  "source": e.get("source") or "calendar"},
+            "telegram": f"{icon} <b>{head}</b> {text}"}
 
 
 def inflation_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
@@ -82,7 +127,14 @@ def inflation_item(s: Session, e: dict[str, Any]) -> dict[str, Any]:
     real = f"; real policy rate {opr[1] - float(e['actual']):+.2f}%" if opr else ""
     fc = f", forecast {e['forecast']}%" if e.get("forecast") is not None else ""
     text = f"{name} inflation {e['actual']}% a year (previous {e.get('previous')}%{fc}){real}."
-    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:{e['kind']}:{e['date']}", "tg_level": "decision", "rank": 80,
+    if e.get("previous") is not None and (gap := float(e["actual"]) - float(e["previous"])):
+        text += f" {'Up' if gap > 0 else 'Down'} {abs(gap):.1f} pp on the month before."
+    if e.get("source") == "headline":
+        text += " (First word: EconomyNext headline; the calendar confirms later.)"
+    if e.get("correction"):
+        text = "Correction: " + text
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:{e['kind']}:{e['date']}" + (":correction" if e.get("correction") else ""),
+            "tg_level": "decision", "rank": 80,
             "data": {"type": e["kind"], "actual": e["actual"], "previous": e.get("previous"), "date": str(e["date"])},
             "telegram": f"📈 <b>Inflation</b> {text}"}
 
@@ -119,11 +171,71 @@ def releases(events: list[dict[str, Any]]) -> dict[str, Any]:
         for e in events:
             if e["actual"] is None or e["date"] < recent:
                 continue
+            if not e.get("correction") and _sent(s, f"rates:{e['kind']}:{e['date']}"):
+                continue                                              # the headline had it first
             if e["kind"] == "decision":
                 items.append(decision_item(s, e))
             elif e["kind"] in ("cpi", "ncpi"):
                 items.append(inflation_item(s, e))
     return send(items)
+
+
+def _sent(s: Session, key: str) -> bool:
+    from .db import AlertEvent
+    return s.scalar(select(AlertEvent.id).where(AlertEvent.key == key).limit(1)) is not None
+
+
+def flashes(hs: list[dict[str, Any]]) -> dict[str, Any]:
+    """A headline announcing a CBSL action (or an inflation figure) the app could not turn into a confirmed number: say
+    so at once, with the link; the figures follow from the calendar. One per kind a day."""
+    items = []
+    with SessionLocal() as s:
+        for h in hs:
+            if h["kind"] == "decision":
+                if _sent(s, f"rates:decision:{h['date']}"):
+                    continue
+                what = {"up": "raised", "down": "cut", "hold": "kept"}[h["move"]]
+                text = (f"EconomyNext reports CBSL {what} {'the policy rate' if h['policy'] else 'a policy setting'}: \u201c{h['title']}\u201d. "
+                        "The app has no confirmed figure yet; it follows from the calendar.")
+                if (bo := _before_open()):
+                    text += f" {bo}."
+                items.append({"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:flash:decision:{h['date']}", "tg_level": "decision",
+                              "rank": 110, "data": {"type": "flash", "url": h.get("url"), "date": str(h["date"])},
+                              "telegram": f"⚡ <b>CBSL</b> {text}" + (f"\n{h['url']}" if h.get("url") else "")})
+            else:
+                if _sent(s, f"rates:{h['kind']}:{h['date']}"):
+                    continue
+                name = "National (NCPI)" if h["kind"] == "ncpi" else "Colombo (CCPI)"
+                text = f"{name} inflation {h['value']}% in {h['month']}, per EconomyNext: \u201c{h['title']}\u201d."
+                items.append({"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:flash:{h['kind']}:{h['month']}", "tg_level": "decision",
+                              "rank": 85, "data": {"type": "flash", "url": h.get("url"), "date": str(h["date"])},
+                              "telegram": f"⚡ <b>Inflation</b> {text}" + (f"\n{h['url']}" if h.get("url") else "")})
+    return send(items)
+
+
+def missing(late: list[dict[str, Any]]) -> dict[str, Any]:
+    """A decision / inflation figure past the time it is normally out, with nothing from any source: one alert each."""
+    items = []
+    with SessionLocal() as s:
+        for x in late:
+            if _sent(s, f"rates:flash:decision:{x['date']}") and x["kind"] == "decision":
+                continue
+            what = L.KIND_LABEL.get(x["kind"], x["kind"])
+            text = (f"{what} was due today, but by {x['by']:%H:%M} none of the app's sources (EconomyNext, TradingView's calendar) has "
+                    "reported it. It may be late or postponed; the app keeps checking every few minutes. CBSL's own site: cbsl.gov.lk.")
+            items.append({"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:missing:{x['id']}", "tg_level": "decision", "rank": 60,
+                          "data": {"type": "missing", "date": str(x["date"])}, "telegram": f"❓ <b>Rates</b> {text}"})
+    return send(items)
+
+
+def outage(src: str, since: datetime, error: str) -> dict[str, Any]:
+    """A source the rates watcher depends on has failed for a while: once a day per source (level decision: Telegram)."""
+    name = {"feed": "EconomyNext (bond and T-bill reports, decision headlines)", "calendar": "TradingView's calendar (decisions, inflation)"}.get(src, src)
+    local = since.replace(tzinfo=None) + timedelta(hours=5, minutes=30)
+    text = (f"The rates watcher cannot read {name} since {local:%H:%M} ({error}). Rate news may reach you late until it recovers; "
+            "the app keeps trying.")
+    return send([{"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:outage:{src}:{date.today()}", "tg_level": "decision", "rank": 40,
+                  "data": {"type": "outage", "source": src}, "telegram": f"⚠️ <b>Rates watcher</b> {text}"}])
 
 
 def bills_item(s: Session, b: dict[str, Any]) -> dict[str, Any]:

@@ -17,7 +17,7 @@ export default function Alerts() {
   const loadRules = useCallback(() => { api.alerts().then(d => { setRules(d.rules); setKinds(d.kinds) }).catch(e => setErr(String(e.message))) }, [])
   useEffect(() => {
     loadRules()
-    Promise.all([api.watchlist(), api.positions()]).then(([w, p]) => {
+    Promise.all([api.stockNames(), api.positions()]).then(([w, p]) => {
       setSyms([...new Set([...w.map(x => x.symbol), ...p.filter(x => !x.closed).map(x => x.symbol)])].sort())
     }).catch(() => {})
   }, [loadRules])
