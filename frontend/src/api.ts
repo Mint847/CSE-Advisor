@@ -238,6 +238,80 @@ export interface Fundamentals {
   market_valuation?: { per: number | null; pbv: number | null; date: string } | null
 }
 export interface FundDetail { report_id?: number; title?: string; url?: string; column?: string | null; evidence?: Record<string, string>; checks?: string[]; comparative?: boolean; confirmed?: boolean; nav_per_share?: number | null }
+/** One cash flow period (amounts in LKR, outflows negative). type: Q one quarter, YTD as printed, FY a full year, TTM last 12 months. */
+export interface CashFlowRow { period_end: string; type: 'Q' | 'YTD' | 'FY' | 'TTM'; months: number | null; cfo: number | null; cfi: number | null; cff: number | null
+  capex: number | null; fcf: number | null; dividends_paid: number | null; net_change: number | null; source: 'pdf' | 'derived' | 'tv' | 'manual'
+  status: 'verified' | 'unverified' | 'mismatch'; entity: string | null; check: string | null; tv: Record<string, number> | null; evidence: Record<string, string> | null; report_id: number | null }
+export type FlowVerdict = 'positive' | 'negative' | 'normal' | 'normal for this industry' | 'not meaningful' | 'watch' | 'neutral'
+/** The DES "Cash flows" card (display only: not in the fundamental score or BUY/HOLD). */
+export interface CashFlowReading {
+  symbol: string; industry: string | null; sector: string | null; available: boolean; note: string; sources_note: string
+  profile: { key: string; label: string; why: string }
+  ttm: { cfo: number | null; cfi: number | null; cff: number | null; capex: number | null; fcf: number | null; dividends_paid: number | null
+    period_end: string; basis: string; sources: string[]; verified: boolean } | null
+  flows?: { key: 'cfo' | 'cfi' | 'cff' | 'fcf'; label: string; value: number; sign: string; verdict: FlowVerdict; text: string; industry: string }[]
+  stage?: { key: string; label: string; text: string; note: string | null }
+  ratios?: { cfo_to_profit: number | null; fcf_yield_pct: number | null; capex_to_cfo: number | null; dividend_cover_fcf: number | null; fcf_5y: number | null
+    fcf_to_profit_5y: number | null; capex_to_revenue_pct?: number | null; fcf_margin_pct?: number | null }
+  vs_industry?: { group: string; by: string; peers: number; median: Record<string, number>; n: Record<string, number>; words: string[] } | null
+  overall?: { label: string; tone: 'bull' | 'bear' | null; text: string }
+  flags: string[]; quarters: CashFlowRow[]; years_cf: CashFlowRow[]
+  years: { fy_end: string; revenue: number | null; net_income: number | null; fcf: number | null; ebitda: number | null; total_debt: number | null; dps: number | null }[]
+  fy_end: string | null; statements_unread?: number
+  /** the four periods the card offers (2 Dec 2026), each with its exact dates and how it was worked out */
+  periods?: Partial<Record<CashPeriodKey, CashPeriod | null>>
+  default_period?: CashPeriodKey | null
+  quarterly?: { period_end: string; cfo: number | null; cfi: number | null; cff: number | null; fcf: number | null; source: string
+    cfo_12m: number | null; cfo_last_year: number | null; cfo_change: number | null; mixed_basis: boolean }[]
+  annual?: { fy_end: string; cfo: number | null; cfi: number | null; cff: number | null; capex: number | null; fcf: number | null
+    dividends_paid: number | null; net_income: number | null; source: string | null; restated: boolean }[]
+  vs_tradingview?: { period: string; period_end: string; key: 'cfo' | 'cfi' | 'cff'; label: string; statement: number; tradingview: number
+    diff_pct: number | null; band: 'matches' | 'differs' | 'differs a lot' }[]
+  freshness?: { report: string | null; posted: string | null; path: string | null
+    next: { period: string; expected: string; deadline: string; overdue: boolean } | null }
+  bank?: BankReading | null
+}
+export type CashPeriodKey = 'ttm' | 'ytd' | 'quarter' | 'fy'
+export interface CashPeriod {
+  label: string; from: string; to: string; months: number; how: string; source: string; status: string | null
+  cfo: number | null; cfi: number | null; cff: number | null; capex: number | null; fcf: number | null; dividends_paid: number | null
+  net_change: number | null; borrowing_raised: number | null; cash_end: number | null
+  report: string | null; posted: string | null; path: string | null; restated: string[]
+  parts: { sign: '+' | '−'; what: string; cfo: number | null; cfi: number | null; cff: number | null; report: string | null; posted: string | null; restated?: boolean }[]
+  flows?: CashFlowReading['flows']; stage?: { key: string; label: string; text: string } | null
+  vs_last_year?: { period_end: string; cfo: number | null; cfi: number | null; cff: number | null; fcf: number | null; source: string }
+  mixed_basis?: boolean
+}
+export interface BankReading {
+  available: boolean; as_at: string | null; loans: number | null; deposits: number | null; loans_to_deposits: number | null; entity?: string | null
+  growth: Partial<Record<'12m' | 'ytd' | 'quarter', { since: string; loans_pct: number | null; deposits_pct: number | null }>>
+  borrowing_12m: number | null; borrowing_ytd: number | null; dividends_12m: number | null; cash_end: number | null
+  history: { period_end: string; loans: number | null; deposits: number | null }[]; words: string[]; statements_needed: boolean
+}
+export interface IntrinsicModel { label: string; value: number | null; bear: number | null; bull: number | null; weight: number; used: boolean }
+/** The DES "Intrinsic value" card: the model matched to the industry, its inputs, scenarios and sensitivity (display only). */
+export interface Intrinsic {
+  symbol: string; price: number | null; profile: string; available: boolean; reason?: string; note: string; asof: string
+  industry: string | null; sector: string | null
+  base?: number; bear?: number; bull?: number; mos_pct?: number; verdict?: 'below' | 'lower half' | 'upper half' | 'above'
+  main_model?: 'dcf' | 'ri' | 'nav' | 'ddm' | 'epv'; why_model?: string; weights: Record<string, number>
+  models: Record<string, IntrinsicModel>
+  inputs?: { rf_pct: number; rf_source: string; rf_as_of: string | null; beta_raw: number | null; beta: number; beta_source: string; erp_pct: number
+    ke_pct: number; kd_pct: number; wacc_pct: number; debt_weight_pct: number; tax_pct: number; g1_pct: number; g1_from: string[]; tg_pct: number
+    payout_pct: number | null; roe_pct: number | null; roe_source: string; net_debt: number | null; total_debt: number | null; cash: number | null
+    shares: number; market_cap: number | null; nav: number | null; nav_as_of: string | null; eps_ttm: number | null; dividend_12m: number | null
+    fcff_years: number; base_fcff: number | null; fcf_ttm: number | null }
+  sensitivity?: { tg_pct: number[]; rows: { ke_pct: number; values: (number | null)[] }[] }
+  implied?: { what: string; pct: number | null; text: string }
+  references?: { graham_number: number | null; graham_revised: number | null; note: string }
+  grade?: 'A' | 'B' | 'C'; grade_why?: string; notes: string[]
+}
+export interface IntrinsicOverrides { erp?: number; g1?: number; tg?: number; beta?: number }
+export interface ValueStudyStats { years: number; n: number; from?: number; to?: number; groups?: { group: string; mean: number }[]; spread?: number; t?: number | null
+  hit_years?: number; early?: number | null; held_out?: number; held_out_years?: number[]; by_year?: Record<string, number>; held?: boolean }
+/** Quant Lab › Value: margin of safety and cash flow readings against the next 12 months' return vs the ASPI. */
+export interface ValueStudy { made: string; observations: number; companies: number; years: number[]; round_trip_cost: number
+  tests: Record<string, { label: string; all: ValueStudyStats; liquid: ValueStudyStats }>; verdict: string[]; caveats: string[] }
 export interface AnnouncementRow { id: number; date: string | null; title: string; body: string | null; category: string | null; sentiment: number | null; materiality: number | null }
 /** A split, bonus or rights issue recorded after the buy date; for a split/bonus, the quantity and price in today's shares. */
 export interface CorpHint { id: number; kind: string; ex_date: string; ratio: string | null; share_multiplier: number | null; text: string; suggest?: { quantity: number; entry_price: number } }
@@ -269,7 +343,23 @@ export interface AllStock {
   symbol: string; name: string; price: number | null; change_pct: number | null; volume: number | null; turnover: number | null
   trades: number | null; market_cap: number | null; traded: string | null; sector?: string | null; industry?: string | null
   lists: number[]; held: boolean; candidate: { qualifies: boolean; hits: number; rs_rank: number | null } | null; quant?: QuantCols | null; earn?: EarnCompact | null
+  /** The S&P/CSE-style sector code (BNK, DF, CG …; OTH = unclassified): sectors.py, display only. */
+  cse_sector?: string
+  iv?: { base: number | null; grade: string | null; stage: string | null; fcf_yield: number | null; model: string | null; price: number | null } | null
 }
+export interface SectorIndex { value: number | null; change_pct: number | null; date: string | null; turnover?: number | null; live?: boolean }
+export interface SectorSummary {
+  code: string; name: string; count: number; index: SectorIndex | null; up: number; down: number; flat: number
+  median_change: number | null; turnover: number; market_cap: number | null; median_pe: number | null; median_iv_mos: number | null
+  best: { symbol: string; change_pct: number } | null; worst: { symbol: string; change_pct: number } | null; tracked: number
+}
+export interface SectorWatch {
+  verdict: Verdict | null; score: number | null; verdict_analyst: Verdict | null; score_analyst: number | null; verdict_smc: Verdict | null
+  score_smc: number | null; agreement: Agreement | null; trend: string | null; liquidity_grade: string | null
+  top_pattern: { name: string; direction: string; status: string; priority: number } | null; plan: PlanSummary | null; analysis_date: string | null
+}
+export type SectorStock = AllStock & { iv_mos: number | null; tracked: boolean; watch?: SectorWatch }
+export interface SectorViewData { sector: SectorSummary; rows: SectorStock[]; sectors: { code: string; name: string }[] }
 export interface HeatStock { symbol: string; name: string; price: number; change_pct: number; turnover: number; market_cap: number; sector: string; industry: string | null; mine: boolean }
 export interface Heatmap { stocks: HeatStock[]; meta_age_days: number | null; indices: { code: string; name: string; change_pct: number | null; value: number | null }[]; indices_date: string | null }
 export interface FeedItem { type: 'announcement' | 'headline'; id: string; at: string | null; title: string; source: string; symbols: string[]; category: string | null; tone: number | null; importance: number | null; link: string | null; detail: string | null }
@@ -638,6 +728,12 @@ export interface Earnings {
   latest?: EarnQuarter; quarters?: EarnQuarter[]; card?: EarnCard; card_quarters?: EarnQuarter[]
   peers?: { sector: string | null; sector_median: number | null; sector_n: number; market_median: number | null; market_pe: number | null; ref_pe: number | null; ref_label: string }
   grid?: { label: string; per: number; value: number; increase: number }[]
+  /** what the value table is based on (4 Dec 2026): the forward or last 12 months' EPS, book value for a loss-maker, or
+   *  nothing (grid_note says why) */
+  grid_basis?: 'forward' | 'ttm' | 'book' | null; grid_note?: string | null
+  book_grid?: { label: string; per: number; value: number; increase: number }[]
+  pe_history?: { points: { period: string; label: string; ttm: number; price: number | null; pe: number | null; loss: boolean }[]
+    median: number | null; now: number | null; basis: string }
   extras?: { revenue_yoy: number | null; margin: number | null; margin_year_ago: number | null; earnings_yield: number | null; tbill_pct: number | null
     nav?: { value: number; as_of: string; source: string | null } | null; pbv?: number | null
     peg: number | null; consistency: { up: number; of: number }; seasonality: { ratio: number; years: number; warning?: string; note?: string } | null
@@ -728,16 +824,59 @@ export interface InboxEvent {
   mine?: boolean
   /** Structured details (results: label, eps, yoy_q, pe, grade, valuation, reaction, rank, needs_check, why, url...). */
   data?: Record<string, unknown> | null
+  /** 'lk' = a Sri Lankan stock (or Sri Lankan rates / news), 'world' = a world (GLB) stock or IPO (4 Dec 2026) */
+  market?: InboxMarket
+  /** needs attention: a high-priority breakout, a stop / target hit, a position review, a verdict change, your price rule */
+  high?: boolean
 }
-export type InboxScope = 'mine' | 'market' | 'all'
-export interface Inbox { unread: number; unread_mine?: number; unread_market?: number; scope?: InboxScope; events: InboxEvent[] }
+export type InboxScope = 'mine' | 'market' | 'breakouts' | 'all'
+export type InboxMarket = 'lk' | 'world' | 'both'
+export interface Inbox { unread: number; unread_mine?: number; unread_market?: number; unread_breakouts?: number; scope?: InboxScope; events: InboxEvent[]
+  market?: InboxMarket; high?: boolean
+  /** unread in this tab for each market (ignoring the market switch), for the switch's own numbers */
+  markets?: Record<InboxMarket, number>
+  unread_high?: number }
+/** One breakout-watcher level (breakouts/levels.py) with how far the price is from it now. */
+export interface WatchLevel {
+  id: string; scenario: 'pattern' | 'smc' | 'level' | 'trendline'; kind: string; name: string; dir: 'up' | 'down'; price: number; tf: string
+  target?: number | null; invalidation?: number | null; also?: string[]; distance_pct: number | null; distance_atr: number | null; broken: boolean | null
+}
+export interface BreakoutEventRow {
+  id: number; symbol?: string; market?: string; stage: string; dir: 'up' | 'down'; scenario: string; kind: string; name: string; level: number; price: number
+  rvol: number | null; volume_ok?: boolean; priority: 'high' | 'normal'; day: string; at: string; r1?: number | null; r5: number | null; r20?: number | null
+  data?: Record<string, unknown> | null
+}
+export interface StockLevels {
+  symbol: string; market: 'cse' | 'glb' | null; date: string | null; atr: number | null; avg_vol: number | null; source: string | null
+  price: number | null; levels: WatchLevel[]; events: BreakoutEventRow[]
+}
+export interface BreakoutStudy {
+  made: string; breaks: number; stocks: number; from: string; to: string; round_trip_cost: number; held_out_from: string; verdict: string[]; caveats: string[]
+  groups: { scenario: string; kind: string; dir: string; vol: string; h5: StudyCell; h20: StudyCell }[]
+  volume_effect: { scenario: string; kind: string; dir: string; with_volume: number; without: number; diff: number }[]
+  /** the BoS definition the table uses, and all three side by side (fractal / tjr_close / tjr) */
+  style?: string | null
+  styles?: { style: string; name: string; kind: string; dir: string; per_stock_year: number; all: StudyCell; vol2: StudyCell; h5_vol2: StudyCell }[]
+  style_verdict?: string[]
+}
+export interface StudyCell { n: number; mean?: number; net?: number; hit?: number; t?: number | null; early?: number | null; held_out?: number | null; n_held_out?: number }
+export interface BreakoutLive { stages: { stage: string; n: number; n5: number; r5: number | null; hit5: number | null; r20: number | null }[]; total: number }
 export interface NoteRow { id: number; symbol: string | null; position_id: number | null; body: string; tags: string[]; pinned: boolean; created_at: string; updated_at: string }
+
+export const UNREACHABLE = "Couldn't reach the app. It may be restarting (that takes about a minute) or the Pi may be off the network. Try again shortly."
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const write = !!init?.method && init.method !== 'GET'
   if (write) writesInFlight++
   try {
-    const r = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...(await authHeader()), ...(init?.headers ?? {}) } })
+    let r: Response
+    try {
+      r = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...(await authHeader()), ...(init?.headers ?? {}) } })
+    } catch (e) {
+      // the browser's bare "Failed to fetch": the app didn't answer at all (restarting, or the Pi unreachable)
+      if (e instanceof TypeError) throw new Error(UNREACHABLE)
+      throw e
+    }
     if (!r.ok) {
       let msg = `${r.status} ${r.statusText}`
       try { const j = await r.json(); msg = j.detail ?? msg } catch { /* not json */ }
@@ -768,6 +907,10 @@ export const api = {
   renameList: (id: number, name: string) => req<{ id: number; name: string }>(`/api/lists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
   deleteList: (id: number) => changed(req<{ ok: boolean; untracked: string[] }>(`/api/lists/${id}`, { method: 'DELETE' })),
   allStocks: () => req<AllStocksData>('/api/stocks/all'),
+  /** The Sectors tab: every S&P/CSE-style sector (chips), and one sector's stocks. */
+  sectors: () => req<{ sectors: SectorSummary[]; count: number }>('/api/sectors'),
+  sector: (code: string) => req<SectorViewData>(`/api/sectors/${encodeURIComponent(code)}`),
+  assignSector: (symbol: string, code: string | null) => req<{ ok: boolean }>('/api/sectors/assign', { method: 'PUT', body: JSON.stringify({ symbol, code }) }),
   candles: (s: string, tf: string, raw = false) => req<Candles>(`/api/stocks/${s}/candles?tf=${tf}${raw ? '&raw=true' : ''}`),
   corporateActions: (s: string) => req<CorpAction[]>(`/api/stocks/${s}/corporate-actions`),
   saveCorporateAction: (s: string, a: Partial<CorpAction>, id?: number) => req(`/api/stocks/${s}/corporate-actions${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body: JSON.stringify(a) }),
@@ -778,7 +921,21 @@ export const api = {
   setSector: (s: string, sector: string | null) => req(`/api/stocks/${s}/sector`, { method: 'PUT', body: JSON.stringify({ sector }) }),
   reanalyze: (s: string) => req(`/api/stocks/${s}/analyze`, { method: 'POST' }),
   fundamentals: (s: string) => req<Fundamentals>(`/api/stocks/${s}/fundamentals`),
+  cashflow: (s: string) => req<CashFlowReading>(`/api/stocks/${s}/cashflow`),
+  /** Intrinsic value; the overrides are a what-if for this view only (never saved). */
+  intrinsic: (s: string, o: IntrinsicOverrides = {}) => {
+    const q = Object.entries(o).filter(([, v]) => v != null && Number.isFinite(v)).map(([k, v]) => `${k}=${v}`).join('&')
+    return req<Intrinsic>(`/api/stocks/${s}/intrinsic${q ? '?' + q : ''}`)
+  },
+  readCashflows: (s: string) => req<{ read: number; verified: number; more: boolean }>(`/api/stocks/${s}/cashflow/read`, { method: 'POST' }),
   routedStudy: () => req<{ result: RoutedStudy | null; running: boolean; error: string | null }>('/api/lab/routed'),
+  valueStudy: () => req<{ result: ValueStudy | null; running: boolean; error: string | null }>('/api/lab/value'),
+  /** The breakout watcher's levels for a stock (CSE or GLB) and its recent breakout events. */
+  stockLevels: (s: string) => req<StockLevels>(`/api/stocks/${encodeURIComponent(s)}/levels`),
+  breakouts: (days = 5) => req<{ events: BreakoutEventRow[] }>(`/api/breakouts?days=${days}`),
+  breakoutStudy: () => req<{ result: (BreakoutStudy & { live: BreakoutLive }) | null; running: boolean; error: string | null; live: BreakoutLive }>('/api/lab/breakouts'),
+  runBreakoutStudy: () => req<{ started: boolean }>('/api/lab/breakouts/run', { method: 'POST' }),
+  runValueStudy: () => req<{ started: boolean }>('/api/lab/value/run', { method: 'POST' }),
   runRoutedStudy: () => req<{ started: boolean }>('/api/lab/routed/run', { method: 'POST' }),
   earningsStudy: () => req<{ result: EarningsStudy | null; running: boolean; progress: string | null; error: string | null }>('/api/lab/earnings-study'),
   runEarningsStudy: () => req<{ started: boolean; message?: string }>('/api/lab/earnings-study/run', { method: 'POST' }),
@@ -901,8 +1058,10 @@ export const api = {
   addAlert: (a: { symbol: string; kind: string; params: Record<string, number | string>; once: boolean }) => req<AlertRule>('/api/alerts', { method: 'POST', body: JSON.stringify(a) }),
   editAlert: (id: number, a: { active?: boolean; once?: boolean; params?: Record<string, number | string> }) => req<AlertRule>(`/api/alerts/${id}`, { method: 'PUT', body: JSON.stringify(a) }),
   deleteAlert: (id: number) => req(`/api/alerts/${id}`, { method: 'DELETE' }),
-  inbox: (limit = 60, scope: InboxScope = 'all') => req<Inbox>(`/api/alerts/inbox?limit=${limit}&scope=${scope}`),
-  markRead: (ids?: number[], scope?: InboxScope) => inboxChanged(req('/api/alerts/read', { method: 'POST', body: JSON.stringify({ ids: ids ?? null, scope: scope ?? null }) })),
+  inbox: (limit = 60, scope: InboxScope = 'all', market: InboxMarket = 'both', high = false) =>
+    req<Inbox>(`/api/alerts/inbox?limit=${limit}&scope=${scope}&market=${market}${high ? '&high=true' : ''}`),
+  markRead: (ids?: number[], scope?: InboxScope, market?: InboxMarket, high = false) =>
+    inboxChanged(req('/api/alerts/read', { method: 'POST', body: JSON.stringify({ ids: ids ?? null, scope: scope ?? null, market: market ?? null, high }) })),
   clearInbox: () => inboxChanged(req<{ removed: number }>('/api/alerts/clear', { method: 'POST' })),
   notes: (f: { symbol?: string; position_id?: number; tag?: string; q?: string; limit?: number } = {}) => {
     const sp = new URLSearchParams(); Object.entries(f).forEach(([k, v]) => { if (v != null && v !== '') sp.set(k, String(v)) })

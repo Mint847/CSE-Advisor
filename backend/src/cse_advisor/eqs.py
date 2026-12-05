@@ -41,7 +41,20 @@ def _e(k: str, scale: float = 1.0) -> Callable[[dict[str, Any]], Any]:
     return g
 
 
+def _iv_mos(r: dict[str, Any]) -> float | None:
+    """Margin of safety at today's price: last night's intrinsic value (base) against the row's price."""
+    iv = r.get("iv") or {}
+    px = r.get("price") or iv.get("price")
+    return (iv["base"] / px - 1) * 100 if iv.get("base") and px else None
+
+
+def _iv(k: str) -> Callable[[dict[str, Any]], Any]:
+    return lambda r: (r.get("iv") or {}).get(k)
+
+
+STAGE_WORDS = {"mature": "Mature", "growth": "Growth", "introduction": "Early stage", "shake_out": "Shake-out", "decline": "Decline"}
 EARN = "Earnings (latest quarter)"
+VALUE = "Value and cash flow (display, untested)"
 # id -> definition. `get` returns the value in the units shown to the user (percent as 12.5, not 0.125).
 FIELDS: dict[str, dict[str, Any]] = {
     "price": {"label": "Price", "kind": "num", "unit": "LKR", "group": "Market today", "get": _base("price"), "help": "Last traded or closing price."},
@@ -51,6 +64,8 @@ FIELDS: dict[str, dict[str, Any]] = {
     "market_cap": {"label": "Market cap", "kind": "num", "unit": "LKR", "group": "Size and sector", "get": _base("market_cap"), "help": "Shares issued × price."},
     "sector": {"label": "Sector", "kind": "text", "unit": "", "group": "Size and sector", "get": _base("sector"), "help": "The sector the stock belongs to."},
     "industry": {"label": "Industry", "kind": "text", "unit": "", "group": "Size and sector", "get": _base("industry"), "help": "A finer split of the sector."},
+    "cse_sector": {"label": "S&P/CSE sector", "kind": "text", "unit": "", "group": "Size and sector", "get": _base("cse_sector"),
+                   "help": "The S&P/CSE sector code: BNK Banks, DF Diversified Financials, INS Insurance, CG Capital Goods, FBT Food Beverage & Tobacco, CS Consumer Services, RE Real Estate, MAT Materials, UTI Utilities …"},
     "name": {"label": "Name", "kind": "text", "unit": "", "group": "Size and sector", "get": _base("name"), "help": "The company's name."},
     "median_turnover": {"label": "Typical daily turnover", "kind": "num", "unit": "LKR", "group": "Trend and strength (liquid stocks)", "get": _scr("turn"),
                         "help": "Median rupees traded a day: how easy it is to trade."},
@@ -84,6 +99,14 @@ FIELDS: dict[str, dict[str, Any]] = {
                 "help": "STRONG BEAT, TURNAROUND, BEAT, IN LINE, MISS or LOSS (the EPS card's grade; only confirmed figures are graded)."},
     "e_valuation": {"label": "Valuation vs sector", "kind": "text", "unit": "", "group": EARN, "get": _e("valuation"),
                     "help": "CHEAP, FAIR or RICH: forward P/E against the sector's median P/E."},
+    "iv_mos": {"label": "Intrinsic value margin of safety", "kind": "num", "unit": "%", "group": VALUE, "get": _iv_mos,
+               "help": "How far the price is below (+) or above (−) the intrinsic value on the Fundamentals tab (last night's value, today's price). Not tested as a signal."},
+    "fcf_yield": {"label": "Free cash flow yield", "kind": "num", "unit": "%", "group": VALUE, "get": _iv("fcf_yield"),
+                  "help": "Last 12 months' free cash flow (operating cash less capex) ÷ market cap."},
+    "cf_stage": {"label": "Cash flow stage", "kind": "text", "unit": "", "group": VALUE, "get": lambda r: STAGE_WORDS.get((r.get("iv") or {}).get("stage") or ""),
+                 "help": "Mature, Growth, Early stage, Shake-out or Decline, from the signs of the three cash flows."},
+    "iv_grade": {"label": "Intrinsic value grade", "kind": "text", "unit": "", "group": VALUE, "get": _iv("grade"),
+                 "help": "A good inputs, B fair, C rough (thin history, or the models disagree)."},
     "mine": {"label": "On one of my lists or held", "kind": "bool", "unit": "", "group": "Mine", "get": lambda r: bool(r.get("mine")), "help": "You follow or hold it."},
 }
 BASE_COLUMNS = ["price", "change_pct", "turnover"]
@@ -112,6 +135,8 @@ def availability(field: str) -> str:
         return "no quarterly EPS is known for them (or the figures are not confirmed / they made a loss)"
     if g.startswith("One-year"):
         return "this figure exists only for the liquid stocks and the stocks you track"
+    if g.startswith("Value"):
+        return "no intrinsic value or cash flows are known for them yet (filled in each night)"
     return "the CSE gave no value for them"
 
 

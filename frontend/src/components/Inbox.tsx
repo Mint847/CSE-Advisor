@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useDismiss } from '../useDismiss'
-import { INBOX_CHANGED, api, fmt, ticker, type Inbox, type InboxEvent, type InboxScope } from '../api'
+import { INBOX_CHANGED, api, fmt, ticker, type Inbox, type InboxEvent, type InboxMarket, type InboxScope } from '../api'
 import { digest, digestText, rankResults, sections, folds } from '../alerts/group'
+import { FILTER_EVENT, MARKET_HINT, MARKET_LABEL, emptyText, exchangeOf, readFilter, writeFilter } from '../alerts/inboxFilter'
+import { brkLook, rvolText } from '../alerts/breakoutStyle'
 import { SignalChips } from './EarningsCard'
 import { growthCell } from './FundCells'
 
@@ -36,15 +38,27 @@ export function when(iso: string): string {
 /** The inbox (one tab of it), refreshed every 30 s and whenever something marks entries read. New unread entries about your
  *  own stocks become a browser notification (only if switched on and allowed); market-wide results never pop up, and the
  *  first load never notifies about old ones. */
-export function useInbox(limit = 60, scope: InboxScope = 'all') {
+/** The Sri Lanka / World / Both choice and the high-priority filter, shared by every inbox on the page. */
+export function useInboxFilter() {
+  const [f, setF] = useState(readFilter)
+  useEffect(() => {
+    const on = () => setF(readFilter())
+    window.addEventListener(FILTER_EVENT, on)
+    window.addEventListener('storage', on)                  // another tab changed it
+    return () => { window.removeEventListener(FILTER_EVENT, on); window.removeEventListener('storage', on) }
+  }, [])
+  return { market: f.market, high: f.high, setMarket: (m: InboxMarket) => writeFilter({ market: m }), setHigh: (h: boolean) => writeFilter({ high: h }) }
+}
+
+export function useInbox(limit = 60, scope: InboxScope = 'all', market: InboxMarket = 'both', high = false) {
   // the list is kept with the tab it was loaded for, so switching tabs shows "Loading…" rather than the previous tab's alerts
-  const key = `${scope}:${limit}`
+  const key = `${scope}:${limit}:${market}:${high}`
   const [got, setGot] = useState<{ key: string; box: Inbox } | null>(null)
   const box = got && got.key === key ? got.box : null
   const seen = useRef<number | null>(null)
   const load = useCallback(() => {
-    api.inbox(limit, scope).then(b => {
-      setGot({ key: `${scope}:${limit}`, box: b })
+    api.inbox(limit, scope, market, high).then(b => {
+      setGot({ key: `${scope}:${limit}:${market}:${high}`, box: b })
       const top = b.events.reduce((m, e) => Math.max(m, e.id), 0)
       if (seen.current != null && notifyOn() && scope === 'mine') {
         b.events.filter(e => e.id > seen.current! && !e.read).slice(0, 3).forEach(e => {
@@ -53,7 +67,7 @@ export function useInbox(limit = 60, scope: InboxScope = 'all') {
       }
       seen.current = Math.max(seen.current ?? 0, top)
     }).catch(() => {})
-  }, [limit, scope])
+  }, [limit, scope, market, high])
   useEffect(() => {
     load()
     const t = window.setInterval(load, POLL_MS)
@@ -79,13 +93,26 @@ function stockLink(e: InboxEvent): { to: string; label: string } | null {
   return e.symbol ? { to: `/stock/${e.symbol}`, label: ticker(e.symbol) } : null
 }
 
+/** "🌍 WORLD · NASDAQ" on a world (GLB) alert, so it is never taken for a CSE stock when both are shown. */
+export function WorldTag({ e }: { e: InboxEvent }) {
+  if (e.market !== 'world') return null
+  const ex = exchangeOf(e.symbol)
+  return <span className="mr-1.5 inline-flex items-center gap-0.5 border border-blue/50 px-1 text-[9px] font-semibold uppercase tracking-wide text-blue"
+               title="A world (GLB) stock">🌍 World{ex ? ` · ${ex}` : ''}</span>
+}
+
+/** ⚑ on alerts that need attention (high-priority breakouts carry their own badge). */
+const HighFlag = ({ e }: { e: InboxEvent }) => e.high && e.kind !== 'breakout'
+  ? <span className="mr-1 text-[10px] font-bold text-amber" title="High priority" aria-label="High priority">⚑</span> : null
+
 export function EventLine({ e, onOpen }: { e: InboxEvent; onOpen?: () => void }) {
   const ln = stockLink(e)
   return (
-    <div className={`flex gap-2 border-t border-line/60 px-2.5 py-1.5 text-[12px] ${e.read ? 'text-muted' : ''}`}>
+    <div className={`flex gap-2 border-t border-line/60 px-2.5 py-1.5 text-[12px] ${e.read ? 'text-muted' : ''} ${e.high && !e.read ? 'border-l-2 border-l-amber' : ''}`}>
       <Dot read={e.read} />
       <div className="min-w-0 flex-1">
         <div>
+          <HighFlag e={e} /><WorldTag e={e} />
           {ln && <Link to={ln.to} onClick={onOpen} className="mr-1.5 font-semibold text-amber">{ln.label}</Link>}
           <span className={e.read ? '' : 'text-fg'}>{e.text}</span>
         </div>
@@ -97,6 +124,34 @@ export function EventLine({ e, onOpen }: { e: InboxEvent; onOpen?: () => void })
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const str = (v: unknown) => (typeof v === 'string' ? v : null)
+
+/** A breakout / break-of-structure alert: its own colour bar and badge (cyan up, magenta down, violet heads-up, orange
+ *  fake-out), so it never looks like any other alert. High priority ones are bold with a ring. */
+export function BreakoutLine({ e, onOpen }: { e: InboxEvent; onOpen?: () => void }) {
+  const d = e.data ?? {}
+  const look = brkLook(str(d.stage) ?? 'break', str(d.dir) ?? 'up', str(d.kind), str(d.priority))
+  const ln = stockLink(e)
+  const rv = rvolText(num(d.rvol))
+  const tf = str(d.tf)
+  return (
+    <div className={`flex gap-2 border-t border-line/60 py-1.5 pl-1.5 pr-2.5 text-[12px] ${e.read ? 'opacity-70' : ''}`}
+         style={{ borderLeft: `3px solid ${look.color}`, background: e.read ? undefined : `color-mix(in srgb, ${look.color} ${look.loud ? 12 : 6}%, transparent)` }}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <WorldTag e={e} />
+          <span className={`px-1 text-[10px] font-bold text-black ${look.loud && !e.read ? 'ring-1 ring-offset-1 ring-offset-black' : ''}`}
+                style={{ background: look.color, ...(look.loud ? { ['--tw-ring-color' as string]: look.color } : {}) }}>{look.icon} {look.word}</span>
+          {ln && <Link to={ln.to} onClick={onOpen} className="font-semibold" style={{ color: look.color }}>{ln.label}</Link>}
+          {tf && tf !== '1D' && <span className="text-[10px] text-muted">{tf === '1W' ? 'weekly' : tf}</span>}
+          {rv && <span className="num text-[10px]" style={{ color: look.color }}>{rv}</span>}
+          {look.loud && <span className="text-[10px] font-semibold uppercase" style={{ color: look.color }}>high priority</span>}
+        </div>
+        <div className={e.read ? 'text-muted' : 'text-fg'}>{e.text}</div>
+        <div className="text-[10px] text-muted">{when(e.at)}</div>
+      </div>
+    </div>
+  )
+}
 
 /** A results alert as one compact line: quarter, EPS, growth, P/E and the signal as chips. Older entries fall back to text. */
 function ResultLine({ e, onOpen }: { e: InboxEvent; onOpen?: () => void }) {
@@ -170,26 +225,31 @@ function SectionBlock({ label, unread, total, children, startOpen = true }: { la
   )
 }
 
-const TABS: { id: InboxScope; label: string }[] = [{ id: 'mine', label: 'My stocks' }, { id: 'market', label: 'Market results' }, { id: 'all', label: 'All' }]
-const readTab = (): InboxScope => { try { const v = localStorage.getItem(TAB_KEY); return v === 'market' || v === 'all' ? v : 'mine' } catch { return 'mine' } }
+const TABS: { id: InboxScope; label: string }[] = [{ id: 'mine', label: 'My stocks' }, { id: 'breakouts', label: '⚡ Breakouts' }, { id: 'market', label: 'Market results' },
+  { id: 'all', label: 'All' }]
+const readTab = (): InboxScope => { try { const v = localStorage.getItem(TAB_KEY); return v === 'market' || v === 'all' || v === 'breakouts' ? v : 'mine' } catch { return 'mine' } }
 
 /** The inbox, split into My stocks (your lists, holdings and rules) and Market results (other companies' results, best first),
  *  each under headings. Shared by the bell's panel and the ALERTS page. */
 export function InboxView({ limit = 60, onlyUnread = false, onOpen, maxHeight = '60vh' }: { limit?: number; onlyUnread?: boolean; onOpen?: () => void; maxHeight?: string }) {
   const [tab, setTabState] = useState<InboxScope>(readTab)
   const setTab = (t: InboxScope) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t) } catch { /* private window */ } }
-  const { box } = useInbox(limit, tab)
+  const { market, high, setMarket, setHigh } = useInboxFilter()
+  const { box } = useInbox(limit, tab, market, high)
   const open = (e: InboxEvent) => () => { onOpen?.(); if (!e.read) api.markRead([e.id]) }
   const events = (box?.events ?? []).filter(e => !onlyUnread || !e.read)
-  const counts: Record<InboxScope, number | undefined> = { mine: box?.unread_mine, market: box?.unread_market, all: box?.unread }
+  const counts: Record<InboxScope, number | undefined> = { mine: box?.unread_mine, market: box?.unread_market, breakouts: box?.unread_breakouts, all: box?.unread }
   const tabUnread = counts[tab] ?? 0
-  const line = (e: InboxEvent) => e.kind === 'results' ? <ResultLine key={e.id} e={e} onOpen={open(e)} /> : <EventLine key={e.id} e={e} onOpen={open(e)} />
+  const line = (e: InboxEvent) => e.kind === 'results' ? <ResultLine key={e.id} e={e} onOpen={open(e)} />
+    : e.kind === 'breakout' ? <BreakoutLine key={e.id} e={e} onOpen={open(e)} /> : <EventLine key={e.id} e={e} onOpen={open(e)} />
 
   let body: React.ReactNode
   if (!box) body = <p className="p-3 text-[12px] text-muted">Loading…</p>
-  else if (!events.length) body = <p className="p-3 text-[12px] text-muted">{onlyUnread ? 'Nothing unread here.' : tab === 'market'
-    ? 'No results for other companies yet. They arrive as statements are posted (checked every 5 minutes).'
-    : 'Nothing yet. Alerts about your stocks (stops, signals, your price rules, results, announcements) appear here.'}</p>
+  else if (!events.length) body = <p className="p-3 text-[12px] text-muted">{onlyUnread ? 'Nothing unread here.' : emptyText(tab, market, high)}
+    {!onlyUnread && market !== 'both' && (box.markets?.[market === 'lk' ? 'world' : 'lk'] ?? 0) > 0 && (
+      <button className="ml-1 text-amber hover:underline" onClick={() => setMarket(market === 'lk' ? 'world' : 'lk')}>
+        {box.markets![market === 'lk' ? 'world' : 'lk']} unread in {MARKET_LABEL[market === 'lk' ? 'world' : 'lk']} →</button>)}</p>
+  else if (tab === 'breakouts') body = events.map(line)
   else if (tab === 'market') {
     const d = digest(events)
     body = (
@@ -212,11 +272,30 @@ export function InboxView({ limit = 60, onlyUnread = false, onOpen, maxHeight = 
       <div className="flex flex-wrap items-center gap-1 px-2 py-1" role="tablist" aria-label="Inbox">
         {TABS.map(t => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                  className={`px-2 py-0.5 text-[11px] ${tab === t.id ? 'bg-amber font-semibold text-black' : 'text-muted hover:text-fg'}`}>
-            {t.label}{counts[t.id] ? <span className={`ml-1 ${tab === t.id ? '' : 'text-amber'}`}>{counts[t.id]}</span> : null}
+                  className={`px-2 py-0.5 text-[11px] ${tab === t.id ? (t.id === 'breakouts' ? 'bg-brk-up font-semibold text-black' : 'bg-amber font-semibold text-black')
+                    : t.id === 'breakouts' ? 'text-brk-up hover:text-fg' : 'text-muted hover:text-fg'}`}>
+            {t.label}{counts[t.id] ? <span className={`ml-1 ${tab === t.id ? '' : t.id === 'breakouts' ? 'text-brk-up' : 'text-amber'}`}>{counts[t.id]}</span> : null}
           </button>
         ))}
-        {tabUnread > 0 && <button className="ml-auto text-[11px] text-amber hover:underline" onClick={() => api.markRead(undefined, tab)}>Mark these read</button>}
+        {tabUnread > 0 && <button className="ml-auto text-[11px] text-amber hover:underline" onClick={() => api.markRead(undefined, tab, market, high)}>Mark these read</button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line/60 px-2 py-1">
+        <span className="flex border border-line" role="radiogroup" aria-label="Which stocks">
+          {(['lk', 'world', 'both'] as InboxMarket[]).map(m => {
+            const n = box?.markets?.[m] ?? 0
+            return (
+              <button key={m} role="radio" aria-checked={market === m} onClick={() => setMarket(m)} title={MARKET_HINT[m]}
+                      className={`border-l border-line px-2 py-0.5 text-[11px] first:border-l-0 ${market === m ? 'bg-panel-3 font-semibold text-fg' : 'text-muted hover:text-fg'}`}>
+                {m === 'world' ? '🌍 ' : ''}{MARKET_LABEL[m]}{n ? <span className={`ml-1 ${m === 'world' ? 'text-blue' : 'text-amber'}`}>{n}</span> : null}
+              </button>
+            )
+          })}
+        </span>
+        <button role="switch" aria-checked={high} onClick={() => setHigh(!high)}
+                title="Only what needs attention: high-priority breakouts, stops and targets hit, position reviews, verdict changes and your own price rules"
+                className={`border px-2 py-0.5 text-[11px] ${high ? 'border-amber bg-amber font-semibold text-black' : 'border-line text-muted hover:text-fg'}`}>
+          ⚑ High priority{!high && box?.unread_high ? <span className="ml-1 text-amber">{box.unread_high}</span> : null}
+        </button>
       </div>
       <div className="overflow-y-auto" style={{ maxHeight }}>{body}</div>
     </div>
@@ -226,29 +305,36 @@ export function InboxView({ limit = 60, onlyUnread = false, onOpen, maxHeight = 
 /** The bell in the header: unread alerts about your own stocks, and the inbox in a small panel. */
 export function Bell() {
   const nav = useNavigate()
-  const { box } = useInbox(20, 'mine')          // the badge, and browser pop-ups for your own stocks only
+  const { market, high } = useInboxFilter()
+  const { box } = useInbox(20, 'mine', market, high)  // the badge, and browser pop-ups: your own stocks, in the market you chose
+  const worldWaiting = market === 'lk' ? box?.markets?.world ?? 0 : 0
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
   useDismiss(ref, open, close)
   const n = box?.unread_mine ?? 0
-  const market = box?.unread_market ?? 0
+  const others = box?.unread_market ?? 0
+  const brk = box?.unread_breakouts ?? 0                      // unread breakouts turn the badge to the breakout colour
   return (
     <div className="relative" ref={ref}>
       <button className="relative flex items-center px-1 text-fg hover:text-amber" onClick={() => setOpen(o => !o)}
-              aria-label={`Alerts: ${n ? `${n} unread about your stocks` : 'nothing new about your stocks'}${market ? `, ${market} market results` : ''}`} aria-expanded={open}
-              title={market ? `${n} about your stocks · ${market} market results` : 'Alerts inbox'}>
+              aria-label={`Alerts: ${n ? `${n} unread about your stocks` : 'nothing new about your stocks'}${others ? `, ${others} market results` : ''}`} aria-expanded={open}
+              title={others ? `${n} about your stocks · ${others} market results` : 'Alerts inbox'}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
-        {n > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-[15px] bg-amber px-1 text-center text-[10px] font-bold leading-[15px] text-black">{n > 99 ? '99+' : n}</span>}
-        {n === 0 && market > 0 && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-muted" aria-hidden="true" />}
+        {n > 0 && <span className={`absolute -right-1.5 -top-1.5 min-w-[15px] px-1 text-center text-[10px] font-bold leading-[15px] text-black ${brk > 0 ? 'animate-pulse bg-brk-up' : 'bg-amber'}`}
+                        title={brk > 0 ? `${brk} breakout alert${brk > 1 ? 's' : ''} unread` : undefined}>{n > 99 ? '99+' : n}</span>}
+        {n === 0 && others > 0 && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-muted" aria-hidden="true" />}
+        {worldWaiting > 0 && <span className="absolute -bottom-1 -right-1.5 text-[9px] leading-none" title={`${worldWaiting} world (GLB) alert${worldWaiting > 1 ? 's' : ''} waiting`}
+                                   aria-hidden="true">🌍</span>}
       </button>
       {open && (
         <div className="absolute right-0 top-full z-40 mt-1.5 w-[min(92vw,400px)] border border-amber/60 bg-panel shadow-lg" role="dialog" aria-label="Alerts">
           <div className="flex items-center gap-2 bg-panel-2 px-2.5 py-1 text-[11px]">
             <b className="uppercase tracking-wide text-amber">Alerts</b>
-            <span className="text-muted">{n ? `${n} new about your stocks` : 'nothing new about your stocks'}</span>
+            <span className="text-muted">{n ? `${n} new about your ${market === 'lk' ? 'Sri Lankan ' : market === 'world' ? 'world ' : ''}stocks` : `nothing new${market === 'lk' ? ' in Sri Lanka' : market === 'world' ? ' in world stocks' : ''}`}
+              {worldWaiting > 0 && <span className="text-blue"> · 🌍 {worldWaiting} world</span>}</span>
           </div>
           <InboxView limit={80} onOpen={() => setOpen(false)} />
           <button className="w-full border-t border-line bg-panel-2 px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-amber hover:bg-panel-3" onClick={() => { setOpen(false); nav('/alerts') }}>

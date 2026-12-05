@@ -6,6 +6,7 @@ import type { DrawKind } from '../chart/drawings'
 import { CompareLegend, CompareMenu, DrawBar, LayoutsMenu, exportPng, type Layout } from '../components/ChartTools'
 import { AlertDialog } from '../components/AlertForm'
 import { EventDetail, PolicyFixes } from '../components/EventCards'
+import BreakoutWatch from '../components/BreakoutWatch'
 import WorldNews, { WorldStats } from '../components/WorldNews'
 import WorldEarnings from '../components/WorldEarnings'
 import WorldFilings from '../components/WorldFilings'
@@ -23,7 +24,7 @@ import { SmcKey, SmcSwatch } from '../components/SmcSwatch'
 import RecommendationTab, { type RecView } from '../components/RecommendationTab'
 import { AgreeBadge, ENGINE_TEXT, EngineBadge, ErrorBox, Spinner, VerdictBadge } from '../components/ui'
 import { EarningsChip } from '../components/EarningsChip'
-import { filterPatterns, useCatalog, useDrawings, useStockPrefs } from '../prefs'
+import { CLEAR_PRESET, filterPatterns, useCatalog, useDrawings, useStockPrefs } from '../prefs'
 import { useHScroll } from '../useHScroll'
 import { useLive } from '../useLive'
 import { useSession } from '../auth/session'
@@ -62,6 +63,27 @@ function CoverageLine({ c }: { c: Coverage }) {
 }
 
 const LIVE_WARN = new Set(['stop_level_hit', 't1_reached', 'above_max_chase', 'invalidated', 'target'])
+
+/** A tracked stock with no analysis yet (its first one failed when it was added, e.g. the database was busy): one press
+ *  fetches its price history if needed and analyses it, instead of a dead end until the evening run. */
+function NoAnalysis({ symbol, onDone }: { symbol: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  return (
+    <section className="card max-w-[720px]">
+      <div className="panel-title"><h3>{ticker(symbol)}: no analysis yet</h3></div>
+      <div className="space-y-2 px-3 py-2 text-[12px]">
+        <p className="text-muted">A stock is analysed when it is added and again every evening. This one's first analysis didn't finish (usually
+          the database was busy with another stock being set up); the app retries by itself within a few minutes, or you can run it now.</p>
+        <button className="btn" disabled={busy} onClick={async () => {
+          setBusy(true); setMsg(null)
+          try { await api.reanalyze(symbol); onDone() } catch (e) { setMsg(String((e as Error).message ?? e)) } finally { setBusy(false) }
+        }}>{busy ? 'Analysing… (up to a minute on the Pi)' : 'Analyse now'}</button>
+        {msg && <p className="text-bear">{msg}</p>}
+      </div>
+    </section>
+  )
+}
 
 function EnginePanel({ r, engine, onOpen, tfTag, live }: { r: EngineRec | null; engine: 'original' | 'analyst' | 'smc'; onOpen: () => void; tfTag?: string; live?: LiveStatus }) {
   const title = PANEL_TITLE[engine]
@@ -114,6 +136,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null)
   const [evs, setEvs] = useState<StockEvents | null>(null)          // the event layer (company events + routed market events)
   const [selEvent, setSelEvent] = useState<string | null>(null)
+  const [watchLv, setWatchLv] = useState<{ price: number; dir: 'up' | 'down'; label: string }[]>([])
   const [evWindow, setEvWindow] = useState(5)
   const [busy, setBusy] = useState(false)
   const { prefs, update, applyPreset, saveAsDefault, loadMyDefault } = useStockPrefs(symbol)
@@ -284,7 +307,14 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const rs = daily?.recommendation.relative_strength ?? null
   const cov = (intra ? ia?.coverage : null) ?? candles?.coverage ?? null
 
-  if (err && !daily && !world) return <div className="p-3"><ErrorBox msg={err} /><Link to={world ? '/global' : '/'} className="mt-3 inline-block text-amber">{world ? '← GLB' : '← WL'} &lt;GO&gt;</Link></div>
+  if (err && !daily && !world) return (
+    <div className="p-3">
+      {/^No analysis yet/.test(err)
+        ? <NoAnalysis symbol={symbol} onDone={() => window.location.reload()} />
+        : <ErrorBox msg={err} />}
+      <Link to={world ? '/global' : '/'} className="mt-3 inline-block text-amber">{world ? '← GLB' : '← WL'} &lt;GO&gt;</Link>
+    </div>
+  )
 
   // active-drawings strip: everything currently drawn, removable with one click
   const allChips: { key: string; label: string; cls: string; off: () => void; id?: string; swatch?: LevelItem['swatch'] }[] = [
@@ -294,6 +324,11 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
       off: () => update({ levelOverrides: { ...prefs.levelOverrides, [i.key]: false }, preset: null }) }))),
     ...(mask.smc ? sGroups : []).flatMap(g => g.items.filter(i => i.on).map(i => ({ key: i.key, id: i.patternId, label: i.label, cls: 'text-plan-smc', swatch: i.swatch,
       off: () => update({ levelOverrides: { ...prefs.levelOverrides, [i.key]: false }, preset: null }) }))),
+    // lines that aren't patterns, listed too so the strip shows everything on the chart (and each has its ✕)
+    ...(prefs.layers.plan && (mask.original || mask.analyst || mask.smc) ? [{ key: 'layer:plan', label: 'Trade plan lines (C: / L: / S:)', cls: 'text-fg',
+      off: () => update({ layers: { ...prefs.layers, plan: false }, preset: null }) }] : []),
+    ...(prefs.layers.brk && watchLv.length ? [{ key: 'layer:brk', label: '⚡ Breakout watch lines', cls: 'text-brk-up',
+      off: () => update({ layers: { ...prefs.layers, brk: false }, preset: null }) }] : []),
   ]
   const chips = [...new Map(allChips.map(c => [c.key, c])).values()]
 
@@ -307,9 +342,10 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
           {world && <span className="chip bg-panel-3 text-muted">{symbol.split(':')[0]}{wq?.currency ? ` · ${wq.currency}` : ''}</span>}
           {world && <MarketChip exchange={symbol.split(':')[0]} />}
           <span className="truncate text-[12px] text-muted">{daily?.name}</span>
-          {daily?.sector && <span className="chip bg-panel-3 text-muted" title={`${daily.sector.name} sector index, ${daily.sector.date ?? ''}`}>
+          {daily?.sector && <Link to={`/?view=sectors&sector=${encodeURIComponent(daily.sector.code)}`} className="chip bg-panel-3 text-muted hover:text-fg"
+                                  title={`${daily.sector.name} sector index, ${daily.sector.date ?? ''}: open every stock in this sector`}>
             {daily.sector.code}{daily.sector.change_pct != null && <b className={`ml-1 ${daily.sector.change_pct >= 0 ? 'text-bull' : 'text-bear'}`}>{daily.sector.change_pct >= 0 ? '+' : ''}{daily.sector.change_pct.toFixed(2)}%</b>}
-          </span>}
+          </Link>}
           {cat && <button onClick={() => setQuery({ tab: 'cn' })} title={`Catalysts: ${cat.reasons.join(' · ') || 'no strong signal'}`}><OverallBadge o={cat.overall} small /></button>}
           {!world && <EarningsChip symbol={symbol} onOpen={() => setQuery({ tab: 'des' })} />}
           {rs && rs.label !== 'n/a' && <span className={`chip bg-panel-3 ${rs.label === 'leader' ? 'text-bull' : rs.label === 'laggard' ? 'text-bear' : 'text-muted'}`} title={rs.text}>
@@ -460,6 +496,8 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
             </span>
           ))}
           <button className="chip shrink-0 border border-amber/60 text-amber hover:bg-amber hover:text-black" onClick={() => setDrawer(true)}>+ Patterns</button>
+          {chips.length > 0 && <button className="chip shrink-0 border border-line text-muted hover:border-bear hover:text-bear" onClick={() => applyPreset(CLEAR_PRESET)}
+                  title="Candles and volume only: every engine drawing, plan line and breakout line off (your own drawings and position lines stay)">Clear chart ✕</button>}
         </div>
         <div className="h-[64vh] min-h-[420px]">
           {candles && candles.bars.length === 0 ? <p className="p-4 text-[12px] text-muted">No price bars yet.</p> : candles ? <PriceChart candles={candles} analysis={a} visible={drawn} layers={prefs.layers} highlightId={selected}
@@ -467,10 +505,13 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
                                  planEngine={prefs.planEngine} levelOverrides={prefs.levelOverrides} chartStyle={prefs.chartStyle} engineMask={mask}
                                  scaleMode={prefs.scale ?? 'normal'} compare={compareLines} drawings={raw ? [] : dr.drawings} tool={raw ? null : tool} drawColor={drawColor}
                                  selectedDrawing={dr.selected} onDrawings={(next, sel) => { dr.commit(next, sel); setTool(null) }} onSelectDrawing={dr.select}
-                                 handleRef={chartHandle} events={shownEvents} selectedEvent={selEvent} onSelectEvent={setSelEvent} eventWindow={evWindow} /> : <Spinner label="Loading chart…" />}
+                                 handleRef={chartHandle} events={shownEvents} selectedEvent={selEvent} onSelectEvent={setSelEvent} eventWindow={evWindow}
+                                 watchLevels={tf === '1D' || intra ? watchLv : undefined} /> : <Spinner label="Loading chart…" />}
         </div>
         {chips.some(c => c.swatch) && <SmcKey />}
       </section>
+      <BreakoutWatch symbol={symbol} onLevels={setWatchLv} on={prefs.layers.brk}
+                     onToggle={v => update({ layers: { ...prefs.layers, brk: v }, preset: null })} />
 
       {selEv && <div className="mt-2"><EventDetail m={selEv} window={evWindow} setWindow={setEvWindow} onClose={() => setSelEvent(null)}
                                                    onOpen={o => go(`/stock/${encodeURIComponent(o)}`)}

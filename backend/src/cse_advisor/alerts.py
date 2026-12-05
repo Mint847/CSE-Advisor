@@ -50,20 +50,46 @@ KINDS: dict[str, dict[str, Any]] = {
     # insiders.py / flows.py, each evening: symbol "@lists", "*" or one stock
     "insider": {"label": "Directors buy (or sell) shares", "when": "daily", "fields": {"side": "buy|sell|any", "telegram": "yes|no"}},
     "crossing": {"label": "An unusually large crossing (block trade)", "when": "daily", "fields": {"telegram": "yes|no"}},
+    # breakouts/: live every minute (CSE) / 5 minutes (GLB) and at the close; symbol "@lists" (your stocks), "*" (adds the
+    # liquid market) or one stock. stages: setup, break, break_novol, confirmed, fakeout, failed; telegram: high | all | none
+    "breakout": {"label": "Breakout / break of structure (live, with volume)", "when": "breakout",
+                 "fields": {"stages": "setup,break,break_novol,confirmed,fakeout,failed", "telegram": "high|all|none"}},
 }
-SCOPED = ("results", "dividend", "insider", "crossing")       # kinds that can cover the whole market or your lists
+SCOPED = ("results", "dividend", "insider", "crossing", "breakout")   # kinds that can cover the whole market or your lists
 WORLD = {k for k, v in KINDS.items() if v["when"] == "world"}
 MARKET, MY_LISTS = "*", "@lists"
 GRADE_MIN = {"any": None, "beat": ("STRONG BEAT", "TURNAROUND", "BEAT"), "strong": ("STRONG BEAT",)}
 LIVE = {k for k, v in KINDS.items() if v["when"] == "live"}
 # the inbox's headings, in display order, and which alert kinds sit under each (engine kinds included)
-CATEGORIES = ("positions", "signals", "price", "results", "rates", "world", "news", "other")
+CATEGORIES = ("breakouts", "positions", "signals", "price", "results", "rates", "world", "news", "other")
 _CATEGORY = {"stop": "positions", "target": "positions", "position": "positions",
              "signal_change": "signals", "verdict_change": "signals", "new_pattern": "signals", "pattern": "signals", "rsi_cross": "signals",
              "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
              "results": "results", "results_due": "results", "announcement": "news",
              "world_results": "world", "world_move": "world", "world_news": "world", "ipo": "world", "rates": "rates", "impact": "news",
-             "dividend": "positions", "insider": "news", "crossing": "news"}
+             "dividend": "positions", "insider": "news", "crossing": "news", "breakout": "breakouts"}
+
+
+# ------------------------------------------------------------------ Sri Lanka or world, and high priority (4 Dec 2026)
+# The inbox can show Sri Lankan stocks only (the default), world (GLB) stocks only, or both; and only what needs
+# attention. These rules are mirrored as SQL in alerts_api (market_clause / high_clause): keep the two in step.
+WORLD_KINDS = ("world_results", "world_move", "world_news", "ipo")
+HIGH_KINDS = ("stop", "target", "position", "signal_change", "verdict_change", "price_above", "price_below")
+
+
+def market_of(kind: str | None, symbol: str | None, data: dict[str, Any] | None = None) -> str:
+    """'world' for a world (GLB) stock or IPO (symbols look like NASDAQ:NVDA), 'lk' for everything else: CSE stocks
+    and Sri Lankan rates and news."""
+    if (kind or "") in WORLD_KINDS or (symbol and ":" in symbol) or (data or {}).get("market") == "glb":
+        return "world"
+    return "lk"
+
+
+def is_high(kind: str | None, data: dict[str, Any] | None = None) -> bool:
+    """Needs attention: a breakout marked high priority, a stop or target hit, a position review, a verdict change, or
+    one of your own price rules."""
+    k = kind or ""
+    return k in HIGH_KINDS or (k == "breakout" and (data or {}).get("priority") == "high")
 
 
 def category(kind: str | None) -> str:
@@ -113,6 +139,17 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
         if e != "any" and e not in ENGINES:
             raise ValueError("engine must be any, original, analyst or smc")
         return {"engine": e}
+    if kind == "breakout":
+        allowed = ("setup", "break", "break_novol", "confirmed", "fakeout", "failed")
+        st = p.get("stages") or list(allowed)
+        if isinstance(st, str):
+            st = [x.strip() for x in st.split(",") if x.strip()]
+        if not st or any(x not in allowed for x in st):
+            raise ValueError("stages must be some of " + ", ".join(allowed))
+        tg = p.get("telegram", "high")
+        if tg not in ("high", "all", "none"):
+            raise ValueError("telegram must be high, all or none")
+        return {"stages": [x for x in allowed if x in st], "telegram": tg}
     if kind in ("rates", "impact"):
         tg = p.get("telegram", "big")
         if tg is True or tg == "yes":
@@ -187,7 +224,15 @@ def describe(kind: str, params: dict[str, Any]) -> str:
     if kind == "results":
         g = p.get("min_grade", "any")
         return "new quarterly results" + {"any": "", "beat": " graded BEAT or better", "strong": " graded STRONG BEAT"}[g]
-    return f"RSI(14) crosses {p['dir']} {p['level']:g}"
+    if kind == "breakout":
+        st = p.get("stages") or []
+        words = {"setup": "heads-ups", "break": "breaks with a volume spike", "break_novol": "breaks without volume", "confirmed": "the close's confirmation",
+                 "fakeout": "fake-outs", "failed": "failed breakouts"}
+        return ("a breakout or break of structure (live): " + ", ".join(words[x] for x in st if x in words)
+                + {"high": "; Telegram for high priority", "all": "; everything to Telegram", "none": " (inbox only)"}.get(p.get("telegram", "high"), ""))
+    if kind == "rsi_cross":
+        return f"RSI(14) crosses {p['dir']} {p['level']:g}"
+    return KINDS.get(kind, {}).get("label", kind)
 
 
 _live_cache: dict[str, float] = {"at": 0.0, "n": 0}
@@ -238,9 +283,13 @@ def deliver(events: list[dict[str, Any]]) -> None:
         return
     with SessionLocal() as s:
         owner = accounts.telegram_owner(s)
+    from .breakouts.deliver import world_tag
     for ev in events:
         if ev["user_id"] == owner:
-            telegram_bot.send_text(f"🔔 <b>{html.escape(ev['symbol'] or '')}</b> {html.escape(ev['text'])}".replace("  ", " ").strip())
+            sym = ev["symbol"] or ""
+            world = market_of(ev.get("kind"), sym, ev.get("data")) == "world"
+            tag = f"{world_tag(sym)}\n" if world else ""      # a world stock's price rule says so first
+            telegram_bot.send_text(tag + f"🔔 <b>{html.escape(sym.split(':')[-1] if world else sym)}</b> {html.escape(ev['text'])}".replace("  ", " ").strip())
 
 
 def engine_event(uid: str, symbol: str, kind: str, text: str, day: str) -> bool:

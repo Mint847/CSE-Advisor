@@ -340,6 +340,14 @@ def poll(now: datetime | None = None, rows: dict[str, dict[str, Any]] | None = N
             _mark(s, True, active=len(active), at=now.isoformat(timespec="seconds"))
         from . import world_alerts
         sent = world_alerts.emit_many(items, head="🌍 <b>{n} world alerts</b>") if items else {"events": 0, "telegram": 0}
+        try:                                       # breakouts / breaks of structure, regular session only (breakouts/live.py)
+            from .breakouts.live import check_glb
+            open_rows = {g.symbol: rows[g.symbol] for g in active if g.symbol in rows
+                         and states.get(wm.market_of(gx.split(g.symbol)[0]) or "", "closed") == "open"}
+            if open_rows:
+                out["breakouts"] = len(check_glb(open_rows, now))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("GLB breakout watch failed: %s", exc)
         return {**out, **sent}
     except Exception as exc:
         log.warning("world live: %s", exc)

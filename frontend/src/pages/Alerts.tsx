@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type AlertKind, type AlertRule } from '../api'
 import { AlertForm, RuleRow } from '../components/AlertForm'
-import { InboxView, notifyOn, setNotify, useInbox } from '../components/Inbox'
+import { InboxView, notifyOn, setNotify, useInbox, useInboxFilter } from '../components/Inbox'
 import { ErrorBox, Spinner } from '../components/ui'
 
 export default function Alerts() {
-  const { box, reload } = useInbox(1)                   // the "N new" count and a reload after "Clear read"; the list is InboxView
+  const { market, high } = useInboxFilter()
+  const { box, reload } = useInbox(1, 'all', market, high)   // the "N new" count (for the market shown) and a reload after "Clear read"
   const [rules, setRules] = useState<AlertRule[] | null>(null)
   const [kinds, setKinds] = useState<Record<string, AlertKind>>({})
   const [syms, setSyms] = useState<string[]>([])

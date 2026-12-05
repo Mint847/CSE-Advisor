@@ -21,6 +21,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import cashflow_data
 from .analysis.eps_reader import q_back, read_quarter_eps
 from .analysis.report_parser import extract_figures, period_from_title
 from .cse_client import client, ms_to_local
@@ -33,7 +34,7 @@ logging.getLogger("pypdf").setLevel(logging.ERROR)          # malformed-but-read
 TV_URL = "https://scanner.tradingview.com/srilanka/scan"
 TV_COLS = ["name", "description", "close", "earnings_per_share_diluted_fq_h", "net_income_fq_h", "total_revenue_fq_h",
            "fiscal_period_end_current", "total_shares_outstanding_fundamental", "book_value_per_share_fq", "debt_to_equity_fq",
-           "current_ratio_fq", "cash_f_operating_activities_ttm", "net_income_ttm", "net_margin_ttm"]
+           "current_ratio_fq", "cash_f_operating_activities_ttm", "net_income_ttm", "net_margin_ttm"] + cashflow_data.TV_CF_COLS
 MAX_Q = 32
 TV_KEY = "earnings_tv_at"
 INTERIM = re.compile(r"interim|quarter|months\s+ended|period\s+ended", re.I)
@@ -78,6 +79,7 @@ def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str
     comps = {c.symbol: c for c in s.scalars(select(EarningsCompany))}
     now = datetime.utcnow()
     out: dict[str, Any] = {"companies": 0, "added": 0, "changed": 0, "revised": []}
+    q_ends: dict[str, date] = {}
     for r in rows:
         sym, hist, end_ts = r.get("name"), r.get("earnings_per_share_diluted_fq_h"), r.get("fiscal_period_end_current")
         if not sym:
@@ -90,6 +92,8 @@ def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str
         c.shares = r.get("total_shares_outstanding_fundamental") or c.shares
         c.updated_at = now
         end = datetime.fromtimestamp(end_ts, tz=timezone.utc).date() if end_ts else None
+        if end is not None:
+            q_ends[sym] = end
         if end is not None:                                  # display-only ratios, as at the quarter TradingView has
             c.debt_to_equity, c.current_ratio = r.get("debt_to_equity_fq"), r.get("current_ratio_fq")
             c.cfo_ttm, c.net_income_ttm, c.ratios_at = r.get("cash_f_operating_activities_ttm"), r.get("net_income_ttm"), end
@@ -139,6 +143,11 @@ def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str
         nav, q_end = r.get("book_value_per_share_fq"), have.get((sym, end))
         if nav is not None and q_end is not None and q_end.source != "manual":
             set_nav(s, q_end, float(nav), "tv")
+    s.flush()
+    try:                                                     # cash flows, balance-sheet figures and the 20-year history (display only)
+        out["cash_flows"] = cashflow_data.store_tv_all(s, rows, q_ends)
+    except Exception as exc:                                 # never lose the EPS history over these
+        log.warning("TradingView cash flows not stored: %s", exc)
     pref = s.get(Preference, TV_KEY) or Preference(key=TV_KEY, value=None)
     pref.value = now.isoformat()
     s.add(pref)
@@ -159,7 +168,9 @@ def tv_top_up(max_age_hours: float = 12) -> dict[str, Any]:
         loaded = s.scalar(select(func.count()).select_from(EarningsCompany).where(EarningsCompany.ratios_at.is_not(None))) or 0
     with SessionLocal() as s:
         sharpened = s.get(Preference, PRECISION_KEY) is not None
-    if age is not None and age < max_age_hours and loaded and sharpened:   # recent, and it already holds the book values and ratios
+        from .db import AnnualFigure
+        has_cash = s.scalar(select(func.count()).select_from(AnnualFigure)) or 0          # the cash flow fields (29 Nov 2026) loaded once
+    if age is not None and age < max_age_hours and loaded and sharpened and has_cash:   # recent, and it already holds the book values and ratios
         return {"skipped": f"fresh ({age:.1f} h old)"}
     with SessionLocal.begin() as s:
         out = refresh_tv(s)
@@ -298,8 +309,12 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
     if period is None:
         rep.eps_status = "skipped"
         return {**base, "status": "skipped", "eps": None, "note": "no quarter-end date in the title"}
+    cf_text = text
     if text is None:
-        text = client().document_text(rep.path, max_bytes=12_000_000, max_pages=24)
+        # one download for both readers: the EPS reader keeps to the first 24 pages as before; the cash flow page can be later
+        cf_text = client().document_text(rep.path, max_bytes=15_000_000, max_pages=45, page_marks=True)
+        cut = cf_text.find("\n=== PAGE 25\n")
+        text = re.sub(r"(?m)^=== PAGE \d+\n?", "", cf_text[:cut] if cut >= 0 else cf_text)
     res = read_quarter_eps(text, period, history(s, rep.symbol, exclude=period))
     rep.eps_status = res["status"]
     figs = extract_figures(text, rep.title or "") if len(text) >= 2000 else {"fields": {}, "column": None}
@@ -328,6 +343,11 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
     nav = figs["fields"].get("nav_per_share")
     if nav is not None and q is not None and q.source != "manual":
         set_nav(s, q, float(nav), "pdf")                   # the book value printed in this statement: instant, before TradingView has it
+    if rep.cf_status is None and cf_text:
+        try:                                               # the cash flow page of the same statement (display only)
+            cashflow_data.read_report(s, rep, cf_text)
+        except Exception as exc:
+            log.warning("cash flow page of %s not read: %s", rep.id, exc)
     s.flush()
     return {**base, "status": res["status"], "eps": (q.eps if q is not None and q.source != "pdf" else res["eps"]),
             "eps_read": res["eps"], "prior": res.get("prior"), "basis": res.get("basis"), "note": res.get("note"),

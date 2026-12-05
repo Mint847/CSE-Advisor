@@ -1,0 +1,124 @@
+# Interim Financial Statements for the Quarter ended 31st March 2026
+=== PAGE 8
+6 
+John Keells Holdings PLC   Interim Condensed Financial Statements Twelve Months Ended 31 March 2026
+CONSOLIDATED STATEMENT OF CASH FLOWS
+ For the year ended 31 March Note 2026 2025
+OPERATING ACTIVITIES
+Profit before working capital changes A  46,405,270  15,733,252 
+(Increase) / Decrease in inventories  (11,331,857)  782,666 
+(Increase) / Decrease in trade and other receivables  (14,412,586)  (3,546,278)
+(Increase) / Decrease in other current assets  (3,375,578)  (2,935,418)
+Increase / (Decrease) in other non-current financial liabilities  -  (1,185,728)
+Increase / (Decrease) in trade and other payables and other non-current liabilities  1,374,337  24,506,756 
+Increase / (Decrease) in other current liabilities  3,826,759  814,451 
+Increase / (Decrease) in insurance contract liabilities  15,297,339  13,044,137 
+Cash generated from operations  37,783,684  47,213,838 
+Finance income received  18,027,902  18,117,047 
+Finance costs paid  (23,101,109)  (21,943,058)
+Dividend received  4,587,658  4,196,831 
+Tax paid  (11,063,104)  (5,717,342)
+Gratuity paid  (378,408)  (405,001)
+Net cash flows from operating activities  25,856,623  41,462,315 
+INVESTING ACTIVITIES
+Purchase and construction of property, plant and equipment  (17,606,777)  (42,167,794)
+Purchase of intangible assets  (2,018,061)  (7,723,511)
+Proceeds from sale of subsidiaries B, 7.2, 7.4  3,384,157  - 
+Acquisition of a subsidiary 7.5  (45,000)  - 
+Changes in business combination 7.1  2,924,950  - 
+Proceeds from disposal of equity accounted investees 7.3  2,638,080  - 
+Additions to investment properties  (2,313)  (22,428)
+Additions to other non-current assets  (1,642,493)  (94,157)
+Increase in interest in equity accounted investees  (1,193)  (7,475,566)
+Proceeds from sale of property, plant and equipment and intangible assets  371,399 333,643
+Proceeds from sale of investment properties - 1,249,350
+Proceeds from sale of financial instruments - fair value through profit or loss  8,879,384  4,456,555 
+Purchase of financial instruments - fair value through profit or loss  (8,734,965)  (5,574,095)
+(Purchase) / disposal of deposits and government securities (net)  (11,514,124)  (11,061,878)
+(Purchase) / disposal of other non-current financial assets (net)  (110,987)  (305,248)
+Net cash flows from/(used in) investing activities  (23,477,943)  (68,385,129)
+FINANCING ACTIVITIES
+Proceeds from issue of shares  998,984  24,777,360 
+Direct cost on issue of shares -  (18,271)
+Changes in non-controlling interest  (292)  (97,886)
+Dividend paid to equity holders of parent  (4,419,628)  (2,457,083)
+Dividend paid to shareholders with non-controlling interest  (1,453,983)  (1,099,388)
+Proceeds from long term borrowings  6,731,395 36,031,878
+Repayment of long term borrowings  (37,754,318)  (20,424,540)
+Payment of principal portion of lease liabilities  (2,848,036)  (2,661,024)
+Proceeds from / (repayment of ) short term borrowings (net)  32,870,647  (5,563,221)
+Net cash flows from/(used in) financing activities  (5,875,231)  28,487,825 
+NET INCREASE / (DECREASE) IN CASH AND CASH EQUIVALENTS  (3,496,551)  1,565,011 
+CASH AND CASH EQUIVALENTS AT THE BEGINNING  11,504,657  9,939,646 
+CASH AND CASH EQUIVALENTS AT THE END  8,008,106  11,504,657 
+ANALYSIS OF CASH AND CASH EQUIVALENTS
+Favourable balances
+Short term investments (less than 3 months)  31,625,971  27,457,323 
+Cash in hand and at bank  20,436,001  15,146,008 
+Unfavourable balances
+Bank overdrafts  (44,053,866)  (31,098,674)
+Total cash and cash equivalents  8,008,106  11,504,657 
+Note : All values are in Rs. '000s, unless otherwise stated. 
+ Figures in brackets indicate deductions. 
+ The above figures relating to fourth quarter are not audited.
+=== PAGE 14
+12 
+John Keells Holdings PLC   Interim Condensed Financial Statements Twelve Months Ended 31 March 2026
+COMPANY STATEMENT OF CASH FLOWS
+ For the year ended 31 March Note 2026 2025
+ CASH FLOWS FROM OPERATING ACTIVITIES 
+ Profit before tax  7,776,518  3,671,464 
+ Adjustments for:
+ Finance income  8  (5,149,961)  (4,806,621)
+ Dividend income  (13,847,203)  (10,696,939)
+ Finance cost  8  8,854,300  10,160,130 
+ Depreciation of property, plant and equipment  35,010  43,440 
+ Profit on disposal of a subsidiary  (317,409)  - 
+ Profit on sale of property, plant and equipment  (22,094)  (23)
+ Amortisation of right- of - use assets  15,446  15,447 
+ Amortisation of intangible assets  284,835  38,226 
+ Provision and impairment losses  4,094  265,977 
+ Share based payment expenses  157,367  120,786 
+ Employee benefit provision and related costs  63,484  65,543 
+ Profit before working capital changes  (2,145,613)  (1,122,570)
+ (Increase) / Decrease in trade and other receivables  164,660  173,880 
+ (Increase) / Decrease in other current assets  (345,257)  (308,969)
+ Increase / (Decrease) in trade and other payables  319,640  (918,386)
+ Increase / (Decrease) in other current liabilities  10,385  1,268 
+ Cash generated from operations  (1,996,185)  (2,174,777)
+ Finance income received  3,984,336  4,724,038 
+ Finance costs paid  (8,953,812)  (8,665,069)
+ Dividend received  13,624,391  10,492,614 
+ Tax paid  (7,129)  (6,843)
+ Gratuity paid  (60,936)  (32,190)
+ Net cash flows from operating activities  6,590,665  4,337,773 
+ CASH FLOWS FROM/ (USED IN) INVESTING ACTIVITIES 
+ Purchase and construction of property, plant and equipment  (13,066)  (23,608)
+ Purchase of intangible assets  (152,049)  (9,539)
+ Increase in interest in subsidiaries  (19,583,040)  (27,436,040)
+ Proceeds from sale of a subsidiary  384,218  - 
+ Increase in interest in equity accounted investees  -  (7,076,021)
+ Proceeds from sale of property, plant and equipment  30,786  899 
+ (Purchase) / disposal of deposits and government securities (net)  5,971,608  (1,366,827)
+ Net cash flows from/(used in) investing activities  (13,361,543)  (35,911,136)
+ CASH FLOWS FROM / (USED IN) FINANCING ACTIVITIES 
+ Proceeds from issue of shares  998,984  24,777,360 
+ Direct cost on issue of shares -  (18,271)
+ Dividend paid  (4,419,628)  (2,457,083)
+ Proceeds from long term borrowings -  31,800,000 
+ Payment of principal portion of lease liability  (8,038)  (6,961)
+ Repayment of long term borrowings  (24,104,605)  (6,320,800)
+ Proceeds from/(repayment of ) short term borrowings (net)  21,028,574  (9,809,261)
+ Net cash flows from / (used in) financing activities  (6,504,713)  37,964,984 
+ NET INCREASE / (DECREASE) IN CASH AND CASH EQUIVALENTS  (13,275,591)  6,391,621 
+ CASH AND CASH EQUIVALENTS AT THE BEGINNING  15,449,266  9,057,645 
+ CASH AND CASH EQUIVALENTS AT THE END  2,173,675  15,449,266 
+ ANALYSIS OF CASH & CASH EQUIVALENTS 
+ Favourable balances 
+ Short term investments (less than 3 months)  18,344,626  20,167,289 
+ Cash in hand and at bank  475,166  495,140 
+ Unfavourable balances 
+ Bank overdrafts  (16,646,117)  (5,213,163)
+ Total cash and cash equivalents  2,173,675  15,449,266 
+Note : All values are in Rs. '000s, unless otherwise stated. 
+ Figures in brackets indicate deductions.

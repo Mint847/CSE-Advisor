@@ -1,0 +1,115 @@
+Interim Financial Statements for the Quarter ended 30th September 2026
+Rs 000  Rs 000  % Rs 000 Rs 000  % Rs 000 Rs 000 % Rs 000 Rs 000 %
+Rs 000 Rs 000 % Rs 000 Rs 000 % Rs 000 Rs 000 % Rs 000 Rs 000 %
+Rs 000 Rs 000 % Rs 000 Rs 000 %
+Equity instruments at fair value through other comprehensive income:
+Gain/(loss) arising on re-measurement 289,347              (236,359)             222          (279,879)             350,554              (180)         289,347              (236,359)             222          (279,879)             350,554              (180)         
+Exchange gain/(loss) in translation 110,357              69,483                59            (43,588)               16,751                (360)         110,357              69,483                59            (43,588)               16,751                (360)         
+Deferred tax effect on the above (119,911)             50,063                (340)         97,040                (110,191)             188          (119,911)             50,063                (340)         97,040                (110,191)             188          
+Net other comprehensive income not to be reclassified to profit or loss 279,793              (116,813)             340          (226,427)             257,114              (188)         279,793              (116,813)             340          (226,427)             257,114              (188)         
+Other comprehensive income net of tax (5,173,742)          (5,775,456)          10            (1,166,206)          (912,803)             (28)           (5,173,742)          (5,775,456)          10            (1,166,206)          (912,803)             (28)           
+Total comprehensive income for the period net of tax 19,460,099         15,680,529         24            6,839,037           5,847,274           17            21,363,114         17,373,432         23            7,511,074           6,608,626           14            
+Attributable to:
+Equity holders of the Bank 19,460,099         15,680,529         24            6,839,037           5,847,274           17            21,363,114         17,373,432         23            7,511,074           6,608,626           14            
+Non-controlling interest -                      -                      -           -                      -                      -           
+19,460,099         15,680,529         24            6,839,037           5,847,274           17            21,363,114         17,373,432         23            7,511,074           6,608,626           14            
+STATEMENT OF PROFIT OR LOSS AND OTHER COMPREHENSIVE INCOME
+2
+For the nine months ended 30th September For the quarter ended 30th September For the nine months ended 30th September For the quarter ended 30th September
+Bank Group
+=== PAGE 7
+30th September 31st December 30th September 31st December
+2026 2025 2026 2025
+(Audited) (Audited)
+Rs 000 Rs 000 % Rs 000 Rs 000 %
+ASSETS
+Cash & cash equivalents 56,580,388          62,018,008          (9)             57,130,285          62,563,988          (9)             
+Balances with Central Bank of Sri Lanka 31,595,622          21,835,192          45             31,595,622          21,835,192          45             
+Placements with banks 31,993,417          39,223,825          (18)           31,993,417          39,223,825          (18)           
+Reverse repurchase agreements 2,500,805            44,282                 5,547        10,038,786          7,085,229            42             
+Derivative financial instruments 3,093,544            2,468,488            25             3,093,544            2,468,488            25             
+Financial assets recognised through profit or loss - measured at fair value 356,871               403,260               (12)           356,871               403,260               (12)           
+Financial assets at amortised cost
+- loans & advances 1,394,189,139     1,127,776,792     24             1,486,598,858     1,195,918,062     24             
+- debt & other instruments 461,314,054        523,176,568        (12)           462,461,808        523,233,300        (12)           
+Financial assets - fair value through other comprehensive income 191,594,918        148,256,497        29             191,594,974        148,256,553        29             
+Investment in subsidiaries 4,601,758            4,226,113            9               -                      -                      -           
+Property, plant & equipment 17,030,382          15,187,778          12             30,170,211          28,273,996          7               
+Intangible assets 1,703,801            1,040,433            64             1,783,828            1,085,000            64             
+Right-of-use assets 7,719,473            7,190,091            7               7,044,921            6,203,407            14             
+Deferred tax assets 14,394,256          10,597,476          36             14,524,856          10,814,762          34             
+Other assets 16,167,370          14,807,760          9               19,276,833          16,842,178          14             
+Total Assets 2,234,835,798     1,978,252,563     13             2,347,664,814     2,064,207,240 14             
+LIABILITIES
+Due to banks 56,010,057          24,687,100          127           86,521,171          43,929,855          97             
+Derivative financial instruments 2,140,209            805,063               166           2,140,209            805,063               166           
+Securities sold under repurchase agreements 33,844,519          32,785,653          3               33,564,519          30,626,611          10             
+Financial liabilities at amortised cost
+- due to depositors 1,830,089,727     1,627,060,300     12             1,873,699,450     1,662,952,864     13             
+- due to other borrowers 9,325,664            8,357,756            12             9,325,664            8,357,756            12             
+- due to debt securities holders 38,890,003          29,795,272          31             54,491,579          41,883,516          30             
+Retirement benefit obligation 8,220,548            7,490,860            10             8,542,659            7,776,857            10             
+Dividend payable 492,516               405,100               22             492,516               405,100               22             
+Current tax liabilities 19,734,166          16,762,008          18             20,584,247          17,601,788          17             
+Deferred tax liabilities -                      -                      -           1,963,820            1,963,820            -           
+Other liabilities 49,786,922          51,229,076          (3)             53,244,819          54,139,956          (2)             
+Total Liabilities 2,048,534,331     1,799,378,188 14             2,144,570,653     1,870,443,186 15             
+3
+STATEMENT OF FINANCIAL POSITION
+Bank Group
+As at Change Change
+
+=== PAGE 11
+ Sampath Bank PLC - Confidential - Internal#
+For the nine months ended 30th September 2026 2025 2026 2025
+Rs 000 Rs 000 Rs 000 Rs 000
+Cash flows from operating activities
+Interest receipts 143,163,104        134,413,260        156,286,840        141,293,202        
+Interest payments (77,993,451)        (72,258,304)        (83,234,811)        (75,864,190)        
+Net commission receipts 19,127,701          15,727,379          20,005,488          16,548,472          
+Cash payments to employees (16,567,344)        (14,593,792)        (19,058,085)        (16,535,612)        
+Taxes on financial services (9,955,376)          (11,172,229)        (10,858,162)        (11,905,017)        
+Receipts from other operating activities 758,475              1,615,716           1,782,890           2,805,852           
+Cash payments to other operating activities (18,782,051)        (14,831,838)        (21,860,505)        (15,760,039)        
+Operating profit before changes  in operating assets & liabilities 39,751,058          38,900,192          43,063,655          40,582,668          
+(Increase)/decrease in operating assets
+Balances with Central Bank of Sri Lanka (9,760,430)          (649,436)             (9,760,430)          (649,436)             
+Financial assets at amortised cost - loans & advances (247,579,308)      (184,156,158)      (272,788,797)      (201,732,922)      
+Other assets (516,111)             617,164              (1,465,574)          473,110              
+(257,855,849)      (184,188,430)      (284,014,801)      (201,909,248)      
+Increase/(decrease) in operating liabilities
+Due to banks 29,829,656          21,223,468          40,904,550          26,879,561          
+Re-purchase agreements 1,086,803           (783,134)             2,965,845           (783,134)             
+Financial liabilities at amortised cost - due to depositors 178,235,641        119,966,646        185,054,845        123,269,679        
+Financial liabilities at amortised cost - due to other borrowers 848,009              362,179              848,009              362,179              
+Other liabilities (3,373,892)          9,967,215           (1,519,948)          10,367,092          
+206,626,217        150,736,374        228,253,301        160,095,377        
+Net cash (used in)/generated from operating activities before income tax (11,478,574)        5,448,136           (12,697,845)        (1,231,203)          
+Income tax paid (8,610,853)          (10,363,408)        (9,780,058)          (11,522,814)        
+Net cash used in operating activities (20,089,427)        (4,915,272)          (22,477,903)        (12,754,017)        
+Cash flows from investing activities
+Purchase of property, plant & equipment (3,208,126)          (2,049,332)          (3,727,021)          (2,624,462)          
+Proceeds from disposal of property, plant & equipment 23,305                1,045                  23,877                3,800                  
+Net cash flow from reverse repurchase agreements (2,456,000)          (2,885,000)          (2,965,315)          (4,592,651)          
+Net cash flow from financial assets - FVPL 119,864              4,131,879           119,864              4,131,879           
+Net cash flow from debt instruments at amortised cost 66,027,961          (176,809,196)      64,846,321          (172,440,053)      
+Net cash flow from financial assets - FVOCI (48,775,135)        193,025,347        (48,775,135)        193,025,347        
+Purchase of intangible assets (1,356,777)          (771,931)             (1,412,997)          (808,939)             
+Dividend received from financial assets -                      36,678                -                      36,926                
+Dividend received from subsidiaries 14,252                -                      -                      -                      
+Investment in subsidiaries (350,000)             -                      -                      -                      
+Net cash generated from investing activities 10,039,344          14,679,490          8,109,594           16,731,847          
+Cash flows from financing activities
+Proceeds from the issue of debt securities 10,000,000          10,000,000          13,750,000          15,000,000          
+Redemption of debt securities -                      -                      (1,500,000)          -                      
+Net proceeds from securitisation -                      -                      1,209,598           -                      
+Dividend paid (12,078,818)        (10,964,752)        (12,078,818)        (10,964,752)        
+Repayment of principal portion of lease liabilities (1,844,515)          (1,680,973)          (1,096,672)          (881,646)             
+Net cash (used in)/generated from financing activities (3,923,333)          (2,645,725)          284,108              3,153,602           
+Net cash (used)/generated during the period (13,973,416)        7,118,493           (14,084,201)        7,131,432           
+Net foreign exchange difference 1,406,621           1,668,571           1,406,621           1,668,571           
+Cash & cash equivalents at the beginning of the year 99,054,539          71,672,859          99,428,850          71,640,027          
+Cash & cash equivalents at the end of the period 86,487,744          80,459,923          86,751,270          80,440,030          
+STATEMENT OF CASH FLOWS
+Bank Group
+7

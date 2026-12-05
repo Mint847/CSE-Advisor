@@ -100,6 +100,43 @@ valuation:
   pe_band: [8, 11, 14]            # low / mid / high P/E applied to core EPS
   nav_band: [0.5, 0.75, 1.0]      # low / mid / high multiple of NAV (book value) per share
 
+intrinsic:                        # intrinsic value on the Fundamentals tab (analysis/intrinsic.py). Display only: not in any score.
+  erp_pct: 6.0                    # equity risk premium over the LKR 7-year government yield (cost of equity = Rf + beta x ERP)
+  terminal_g_pct: 5.0             # growth after year 10 (CBSL's inflation target plus a little); always held 1 pp below Rf
+  g1_min_pct: -5.0                # growth for years 1-5 is the median of revenue / profit growth (5 and 10 years) and ROE x retained,
+  g1_max_pct: 15.0                # ... held to this range (LKR figures carry 2022's inflation)
+  years: 10                       # DCF horizon; growth fades in a straight line to the terminal rate after year 5
+  explicit_years: 5
+  rf_fallback_pct: 10.0           # only when no government yield is stored
+  scenario: {g1_pp: 3.0, ke_pp: 1.5, tg_pp: 1.0}   # bear / bull: slower / faster growth, dearer / cheaper money
+  weights:                        # by the cash flow profile (analysis/cashflow.py)
+    ordinary: {dcf: 0.6, epv: 0.2, third: 0.2}     # third = dividend model for steady payers, else excess return
+    financial: {ri: 0.7, ddm: 0.3}                 # banks, finance companies, insurers
+    holding: {nav: 0.6, second: 0.4}               # second = excess return on net assets, else dividend model
+  nightly_reads: 80               # statements whose cash flow page is read each night (tracked stocks first; resumable)
+
+breakouts:                        # live breakout / break-of-structure alerts (breakouts/). Alerts only: no score changes.
+  enabled: true
+  near_atr: 0.5                   # heads-up: within 0.5 ATR (and near_pct %) of a level ...
+  near_pct: 2.0
+  setup_rvol: 1.5                 # ... with volume running 1.5x normal for the time of day
+  break_atr: 0.1                  # a live break: price beyond the level by 0.1 ATR ...
+  break_rvol: 2.0                 # ... with 2x normal volume for the time of day (or break_rvol15 x in the last 15 minutes)
+  break_rvol15: 3.0
+  close_atr: 0.2                  # the close confirms a break when beyond the level by 0.2 ATR
+  min_turnover: 2000000           # LKR traded today before a CSE break counts
+  liquid_high_rvol: 3.0           # stocks you don't follow are high priority only with 3x volume and LKR 5 M traded
+  liquid_high_turnover: 5000000
+  fail_sessions: 3                # back inside within this many sessions = failed breakout
+  max_per_stock_day: 6
+  intraday: true                  # 15-minute / 1-hour structure breaks for your stocks
+  bos_style: tjr                  # BoS rule: tjr (swings where candles turn colour; a displacement candle must close beyond),
+                                  # tjr_close (same swings, any close) or fractal (the SMC engine's 3-bars-each-side rule)
+  displacement: 0.5               # tjr: the breaking candle's body must be at least this share of its range
+
+cashflow:
+  profile_overrides: {}           # e.g. {"ABC.N0000": holding}: lender | insurer | holding | developer | capital_heavy | asset_light
+
 patterns:
   default_display: top5           # top5 | high | all
   candle_half_life_bars: 5

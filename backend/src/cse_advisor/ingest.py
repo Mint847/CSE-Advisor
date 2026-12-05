@@ -747,12 +747,11 @@ def add_to_watchlist(user_input: str, user_id: str = LOCAL_UID, max_items: int |
                 backfill_deep_history(s, sec)
     except Exception as exc:
         log.warning("deep history failed for %s: %s", symbol, exc)
-    # intraday history (TradingView, ~15 s) in the background so adding a stock stays fast
-    from .intraday import backfill_async, has_intraday
-    with SessionLocal() as s:
-        need = not has_intraday(s, symbol)
-    if need:
-        backfill_async(symbol, full=True)
+    # the rest in the background, one step at a time with every other stock being added (setup_queue): its first
+    # analysis if the caller's attempt doesn't save one (checked, then skipped), and its intraday bars (TradingView, ~15 s)
+    from . import setup_queue
+    setup_queue.add("intraday", symbol)
+    setup_queue.add("analyse", symbol, delay=30)
     return symbol
 
 
@@ -783,8 +782,10 @@ def retry_history(symbol: str, delays: tuple[int, ...] = RETRY_DELAYS, sleep: An
 
 
 def retry_history_async(symbol: str) -> None:
-    import threading
-    threading.Thread(target=retry_history, args=(symbol,), daemon=True, name=f"history-retry-{symbol}").start()
+    """A newly added stock whose history didn't load: its history and first analysis go on the setup queue, retried
+    after 1, 3 and 10 minutes, one stock at a time (each retry used to be a thread of its own, all writing at once)."""
+    from . import setup_queue
+    setup_queue.add("analyse", symbol, delay=RETRY_DELAYS[0])
 
 
 def remove_from_watchlist(symbol: str, user_id: str = LOCAL_UID, group_id: int | None = None) -> bool:

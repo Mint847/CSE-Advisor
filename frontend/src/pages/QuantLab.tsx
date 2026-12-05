@@ -9,6 +9,8 @@ import LabCoverage from '../components/LabCoverage'
 import LabEarnings from '../components/LabEarnings'
 import LabEvents from '../components/LabEvents'
 import LabRouted from '../components/LabRouted'
+import LabValue from '../components/LabValue'
+import LabBreakouts from '../components/LabBreakouts'
 
 const TABS = [
   { id: 'backtest', label: 'Strategy backtest', C: LabBacktest },
@@ -17,6 +19,8 @@ const TABS = [
   { id: 'baskets', label: 'Baskets', C: LabBaskets },
   { id: 'earnings', label: 'Earnings signal', C: LabEarnings },
   { id: 'routed', label: 'Routed events', C: LabRouted },
+  { id: 'value', label: 'Value & cash flow', C: LabValue },
+  { id: 'breakouts', label: 'Breakouts', C: LabBreakouts },
   { id: 'about', label: 'gs-quant & glossary', C: LabCoverage },
 ] as const
 

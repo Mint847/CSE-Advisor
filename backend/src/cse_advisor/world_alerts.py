@@ -105,7 +105,10 @@ def emit_many(items: list[dict[str, Any]], head: str | None = None) -> dict[str,
         tg.sort(key=lambda x: -(x.get("rank") or 0))
         top = (head.format(n=len(tg)) + "\n\n") if head and len(tg) > 1 else ""
         try:
-            telegram_bot.send_text(top + "\n\n".join(x.get("telegram") or html.escape(f"{x.get('symbol') or ''} {x['inbox']}") for x in tg))
+            from .breakouts.deliver import world_tag     # every world alert starts with the same label as world breakouts
+            body = "\n\n".join((f"{world_tag(x.get('symbol'))}\n" if not top else "")
+                                 + (x.get("telegram") or html.escape(f"{x.get('symbol') or ''} {x['inbox']}")) for x in tg)
+            telegram_bot.send_text((f"{world_tag(None)}\n" + top if top else "") + body)
             sent = len(tg)
         except Exception as exc:  # noqa: BLE001
             log.warning("world alert telegram: %s", exc)

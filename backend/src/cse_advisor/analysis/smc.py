@@ -51,34 +51,106 @@ def swings(h: np.ndarray, l: np.ndarray, k: int) -> list[dict[str, Any]]:
     return out
 
 
-def structure(c: np.ndarray, h: np.ndarray, l: np.ndarray, sw: list[dict]) -> dict[str, Any]:
+def structure(c: np.ndarray, h: np.ndarray, l: np.ndarray, sw: list[dict], disp: np.ndarray | None = None) -> dict[str, Any]:
     """Walk the bars: a close beyond the latest swing is a break (BOS with the trend, CHoCH against
-    it); a wick beyond it that closes back inside is a liquidity sweep."""
+    it); a wick beyond it that closes back inside is a liquidity sweep.
+
+    disp (optional, one bool per bar): only a displacement candle can break. A close beyond the swing on a weak candle is
+    a "creep" and the swing stays in place (TJR's rule; used by the breakout watcher, not by the engine)."""
     known = defaultdict(list)
     for s in sw:
         known[s["known"]].append(s)
     hi = lo = None
     trend = 0
-    events, sweeps = [], []
+    events, sweeps, creeps = [], [], []
     for j in range(len(c)):
         for s in known.get(j, []):
             if s["kind"] == "H":
                 hi = {**s, "swept": False}
             else:
                 lo = {**s, "swept": False}
-        if hi and c[j] > hi["price"]:
+        strong = disp is None or bool(disp[j])
+        if hi and c[j] > hi["price"] and strong:
             events.append({"idx": j, "dir": "up", "kind": "choch" if trend == -1 else "bos", "level": hi["price"], "swing_idx": hi["idx"]})
             trend, hi = 1, None
+        elif hi and c[j] > hi["price"]:
+            creeps.append({"idx": j, "dir": "up", "level": hi["price"]})
         elif hi and h[j] > hi["price"] and not hi["swept"]:
             sweeps.append({"idx": j, "side": "buy", "level": hi["price"], "swing_idx": hi["idx"]})
             hi["swept"] = True
-        if lo and c[j] < lo["price"]:
+        if lo and c[j] < lo["price"] and strong:
             events.append({"idx": j, "dir": "down", "kind": "choch" if trend == 1 else "bos", "level": lo["price"], "swing_idx": lo["idx"]})
             trend, lo = -1, None
+        elif lo and c[j] < lo["price"]:
+            creeps.append({"idx": j, "dir": "down", "level": lo["price"]})
         elif lo and l[j] < lo["price"] and not lo["swept"]:
             sweeps.append({"idx": j, "side": "sell", "level": lo["price"], "swing_idx": lo["idx"]})
             lo["swept"] = True
-    return {"events": events, "sweeps": sweeps, "trend": trend}
+    return {"events": events, "sweeps": sweeps, "creeps": creeps, "trend": trend, "hi": hi, "lo": lo}
+
+
+# ---------------------------------------------------------------- TJR-style structure (the breakout watcher's BoS, 30 Nov 2026)
+DISPLACEMENT = 0.5            # a displacement candle's body is at least half its range (a strong, decisive candle)
+
+
+def bodies(o: np.ndarray, c: np.ndarray, est: np.ndarray | None = None) -> np.ndarray:
+    """Signed candle bodies. A bar with no real open (CSE history: estimated, missing or zero) uses the move from the
+    previous close instead, the same rule as candle_dirs."""
+    o = np.asarray(o, float)
+    c = np.asarray(c, float)
+    prev = np.concatenate([[np.nan], c[:-1]])
+    bad = ~np.isfinite(o) | (o <= 0)
+    if est is not None:
+        bad |= np.asarray(est, bool)
+    return np.where(bad, c - prev, c - o)
+
+
+def frame_bodies(df: pd.DataFrame) -> np.ndarray:
+    est = df["open_estimated"].fillna(False).astype(bool).to_numpy() if "open_estimated" in df else None
+    return bodies(df["open"].to_numpy(float), df["close"].to_numpy(float), est)
+
+
+def displacement(body: np.ndarray, h: np.ndarray, l: np.ndarray, min_body: float = DISPLACEMENT) -> np.ndarray:
+    """True where the candle is a displacement candle: |body| >= min_body x (high - low)."""
+    rng = np.asarray(h, float) - np.asarray(l, float)
+    b = np.abs(np.nan_to_num(np.asarray(body, float)))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (rng > 0) & (b >= min_body * rng - 1e-12)
+
+
+def swings_tjr(h: np.ndarray, l: np.ndarray, dirs: np.ndarray) -> list[dict[str, Any]]:
+    """Swing points the way TJR marks them: where the candles turn colour. A run of up candles turning down makes a swing
+    high at the higher of the two highs at the turn; a run of down candles turning up makes a swing low at the lower of
+    the two lows. Flat candles (no body) do not end a run. Known at the close of the turning candle."""
+    out = []
+    last, last_i = 0, -1
+    for i in range(len(dirs)):
+        d = dirs[i]
+        if d == 0 or not np.isfinite(d):
+            continue
+        if last_i >= 0 and d != last:
+            a = last_i
+            if last > 0:
+                j = a if h[a] >= h[i] else i
+                out.append({"idx": j, "price": float(h[j]), "kind": "H", "known": i})
+            else:
+                j = a if l[a] <= l[i] else i
+                out.append({"idx": j, "price": float(l[j]), "kind": "L", "known": i})
+        last, last_i = d, i
+    return out
+
+
+def structure_style(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, style: str = "fractal", k: int = 3,
+                    est: np.ndarray | None = None, min_body: float = DISPLACEMENT) -> dict[str, Any]:
+    """Structure under one of the BoS definitions:
+    - "fractal": swings k bars each side, any close beyond breaks (the engine's rule);
+    - "tjr_close": colour-flip swings, any close beyond breaks;
+    - "tjr": colour-flip swings, and only a displacement candle's close beyond breaks."""
+    if style == "fractal":
+        return structure(c, h, l, swings(h, l, k))
+    body = bodies(o, c, est)
+    sw = swings_tjr(h, l, np.sign(np.nan_to_num(body)))
+    return structure(c, h, l, sw, displacement(body, h, l, min_body) if style == "tjr" else None)
 
 
 def order_blocks(o: np.ndarray, c: np.ndarray, h: np.ndarray, l: np.ndarray, dirs: np.ndarray, atr: np.ndarray,

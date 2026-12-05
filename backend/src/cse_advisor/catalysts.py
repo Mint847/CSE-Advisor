@@ -205,6 +205,16 @@ def scorecard(c: dict[str, Any], rec: dict[str, Any], fundamentals: dict[str, An
             add("Earnings signal", f"{e['label']}: {e['signal']}", d, "EPS card (Fundamentals tab); shown, not counted", 0)
     except Exception:                                    # the scorecard never fails because of the card
         pass
+    # the cash flow reading (Fundamentals tab), read for the industry: shown for confluence, never counted (untested)
+    try:
+        from .analysis import cashflow as cash
+        from .db import SessionLocal
+        with SessionLocal() as s:
+            row = cash.scorecard_row(cash.reading(s, c["symbol"]))
+        if row:
+            add(row["signal"], row["reading"], row["direction"], row["why"], 0)
+    except Exception:                                    # the scorecard never fails because of the cash flows
+        pass
     # results timing
     due = c.get("results_due")
     if due:

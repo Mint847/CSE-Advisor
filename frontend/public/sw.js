@@ -7,12 +7,19 @@ self.addEventListener('push', event => {
   let d = {}
   try { d = event.data ? event.data.json() : {} } catch { d = { body: event.data ? event.data.text() : '' } }
   const title = d.title || 'CSE Advisor'
+  // urgent (a breakout with a volume spike, a fake-out on your stock): stays on screen until dismissed, vibrates, and alerts
+  // again even if an earlier one with the same tag is still showing
+  const urgent = !!d.urgent
   event.waitUntil(self.registration.showNotification(title, {
     body: d.body || '',
     tag: d.tag,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     data: { url: d.url || '/' },
+    requireInteraction: urgent,
+    renotify: urgent && !!d.tag,
+    silent: false,
+    vibrate: urgent ? [300, 120, 300, 120, 600] : undefined,
   }))
 })
 

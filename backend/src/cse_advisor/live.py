@@ -110,7 +110,7 @@ class LiveQuotes:
         while True:
             try:
                 stale = self.updated is None or (now_local() - self.updated).total_seconds() > poll
-                alerts_on = bool(settings()["telegram"]["intraday_level_alerts"] and telegram_bot.enabled())                     or await asyncio.to_thread(alerts.has_live_rules)
+                alerts_on = bool(settings()["telegram"]["intraday_level_alerts"] and telegram_bot.enabled())                     or await asyncio.to_thread(alerts.has_live_rules) or _breakouts_on()
                 is_open = await asyncio.to_thread(market_open)
                 if (self.subscribers > 0 or alerts_on) and stale and (is_open or self.updated is None):
                     await asyncio.to_thread(self._fetch)
@@ -118,6 +118,7 @@ class LiveQuotes:
                     self._event = asyncio.Event()
                     if is_open:
                         await asyncio.to_thread(self.check_level_alerts)
+                        await asyncio.to_thread(self.check_breakouts)
             except Exception as exc:
                 log.warning("live poll failed: %s", exc)
             await asyncio.sleep(5)
@@ -128,6 +129,14 @@ class LiveQuotes:
             return True
         except asyncio.TimeoutError:
             return False
+
+    def check_breakouts(self) -> None:
+        """Breakouts, breaks of structure and heads-ups against the level book (breakouts/live.py), on this minute's quotes."""
+        try:
+            from .breakouts.live import check_cse
+            check_cse(self.quotes, now_local())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("breakout watch failed: %s", exc)
 
     def check_level_alerts(self) -> None:
         """After each quote refresh: the accounts' own price rules, then the engines' levels for the Telegram owner's
@@ -175,6 +184,15 @@ class LiveQuotes:
                 for kind, text in msgs:
                     if alerts.engine_event(owner, sym, kind, text, day) and telegram_bot.enabled():
                         telegram_bot.send_text(text)
+
+
+def _breakouts_on() -> bool:
+    """The breakout watcher needs the quotes every minute of the session, chart open or not."""
+    try:
+        from .breakouts import cfg
+        return bool(cfg()["enabled"])
+    except Exception:  # noqa: BLE001
+        return False
 
 
 live = LiveQuotes()

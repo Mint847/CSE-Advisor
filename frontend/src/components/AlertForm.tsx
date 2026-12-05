@@ -25,6 +25,12 @@ const FIELD_UI: Record<string, { name: string; label: string; kind: 'num' | 'pic
   dividend: [{ name: 'telegram', label: 'Send to', kind: 'pick', def: 'yes', options: [['yes', 'Inbox + Telegram'], ['no', 'Inbox only']] }],
   rates: [{ name: 'telegram', label: 'Send to Telegram', kind: 'pick', def: 'big', options: [['big', 'Decisions, inflation and big moves'], ['all', 'Everything'], ['decisions', 'Decisions and inflation only'], ['none', 'Nothing (inbox only)']] }],
   ipo: [{ name: 'telegram', label: 'Send to', kind: 'pick', def: 'yes', options: [['yes', 'Inbox + Telegram'], ['no', 'Inbox only']] }],
+  breakout: [{ name: 'stages', label: 'Which moments', kind: 'pick', def: 'setup,break,break_novol,confirmed,fakeout,failed', options: [
+      ['setup,break,break_novol,confirmed,fakeout,failed', 'Everything: heads-up, break, close verdict, fake-out, failed'],
+      ['break,confirmed,fakeout,failed', 'Breaks and what the close said (no heads-ups)'],
+      ['break,fakeout,failed', 'Only breaks with a volume spike, and fake-outs'],
+      ['break', 'Only breaks with a volume spike']] },
+    { name: 'telegram', label: 'Telegram', kind: 'pick', def: 'high', options: [['high', 'High priority only (loud, at once)'], ['all', 'Every one'], ['none', 'None (inbox only)']] }],
   rsi_cross: [{ name: 'dir', label: 'Crosses', kind: 'pick', def: 'below', options: [['below', 'below'], ['above', 'above']] }, { name: 'level', label: 'RSI level', kind: 'num', def: 30 }],
 }
 
@@ -32,6 +38,7 @@ const FIELD_UI: Record<string, { name: string; label: string; kind: 'num' | 'pic
 const ONCE_BY_DEFAULT = new Set(['price_above', 'price_below'])
 
 const GROUPS: [string, string[]][] = [
+  ['Breakouts & structure (live, every minute, with volume)', ['breakout']],
   ['Price (checked live, market hours)', ['price_above', 'price_below', 'day_up', 'day_down', 'near_high', 'volume_spike']],
   ['Evening (checked after the nightly analysis)', ['pattern', 'announcement', 'verdict_change', 'rsi_cross']],
   ['Results (checked every 5 minutes, 06:00-23:00)', ['results']],
@@ -57,7 +64,7 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
   const ui = FIELD_UI[kind] ?? []
   const pick = (k: string) => {
     setKind(k); setVals({}); setOnce(ONCE_BY_DEFAULT.has(k)); setErr(null)
-    if (!symbol) { if (k === 'results' || WORLD.has(k)) setSym('*'); else if (sym === '*' || sym === '@lists') setSym(symbols?.[0] ?? '') }
+    if (!symbol) { if (k === 'breakout') setSym('@lists'); else if (k === 'results' || WORLD.has(k)) setSym('*'); else if (sym === '*' || sym === '@lists') setSym(symbols?.[0] ?? '') }
   }
   const val = (n: string, def: number | string) => vals[n] ?? (n === 'level' && ['price_above', 'price_below'].includes(kind) && price ? Number(price.toFixed(2)) : def)
 
@@ -78,7 +85,7 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
           <label className="block"><span className="label">Stock</span>
             <select className="input mt-0.5 w-full" value={sym} onChange={e => setSym(e.target.value)} required>
               <option value="">Choose…</option>
-              {['results', 'dividend', 'insider', 'crossing'].includes(kind) && RESULT_SCOPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {['results', 'dividend', 'insider', 'crossing', 'breakout'].includes(kind) && RESULT_SCOPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               {WORLD.has(kind) ? <option value="*">{kind === 'ipo' ? 'Every IPO followed (big deals + your watch list)' : kind === 'rates' ? 'Sri Lanka (policy rate, T-bills, bonds, inflation)' : 'Every GLB stock'}</option>
                 : symbols?.map(s => <option key={s} value={s}>{ticker(s)}</option>)}
             </select>

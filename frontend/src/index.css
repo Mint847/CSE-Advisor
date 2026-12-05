@@ -42,6 +42,12 @@
   --chart-grid: #141414;
   --series-1: var(--fib);
   --series-2: var(--resistance);
+  /* breakout / break-of-structure alerts: a set used nowhere else so they stand out from every other alert (each badge
+     also carries its own icon and word, so the colour is never the only signal) */
+  --brk-up: #00e5ff;        /* breakout, BoS / CHoCH up */
+  --brk-down: #ff2bd6;      /* breakdown, BoS / CHoCH down */
+  --brk-setup: #9b7bff;     /* heads-up: near a level with volume building */
+  --brk-fake: #ff7a00;      /* fake-out, failed breakout */
 }
 
 @theme inline {
@@ -67,6 +73,10 @@
   --color-plan-smc: var(--plan-smc);
   --color-support: var(--support);
   --color-resistance: var(--resistance);
+  --color-brk-up: var(--brk-up);
+  --color-brk-down: var(--brk-down);
+  --color-brk-setup: var(--brk-setup);
+  --color-brk-fake: var(--brk-fake);
   --font-sans: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }

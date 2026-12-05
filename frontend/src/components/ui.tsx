@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { SectionChromeCtx } from './SectionLayout'
 import type { Agreement, Verdict } from '../api'
 
 const VERDICT_CLS: Record<string, string> = {
@@ -77,10 +78,29 @@ export function Ccy({ c, what = 'Amounts' }: { c: string | null | undefined; wha
 }
 
 export function Section({ title, children, right, className = '' }: { title: ReactNode; children: ReactNode; right?: ReactNode; className?: string }) {
-  return (
+  // in an arranged page (SectionLayout) the title bar also carries the drag handle, ▲ ▼ and fold; nested sections don't
+  const ch = useContext(SectionChromeCtx)
+  if (!ch) return (
     <section className={`card ${className}`}>
       <div className="panel-title"><h3 className="flex-1">{title}</h3>{right}</div>
       <div className="p-3">{children}</div>
+    </section>
+  )
+  return (
+    <section className={`card ${className}`}>
+      <div className="panel-title">
+        <span draggable onDragStart={ch.dragStart} onDragEnd={ch.dragEnd} className="cursor-grab select-none px-1 text-muted hover:text-amber active:cursor-grabbing"
+              title="Drag to move this section" aria-hidden="true">⠿</span>
+        <button className="w-4 shrink-0 text-muted hover:text-fg" onClick={ch.toggle} aria-expanded={!ch.collapsed}
+                aria-label={ch.collapsed ? 'Open this section' : 'Fold this section'} title={ch.collapsed ? 'Open' : 'Fold'}>{ch.collapsed ? '▸' : '▾'}</button>
+        <h3 className="flex-1">{title}</h3>
+        {!ch.collapsed && right}
+        <span className="ml-1 flex shrink-0 gap-0.5">
+          <button className="px-1 text-muted hover:text-fg disabled:opacity-30" disabled={ch.first} onClick={() => ch.move(-1)} aria-label="Move this section up" title="Move up">▲</button>
+          <button className="px-1 text-muted hover:text-fg disabled:opacity-30" disabled={ch.last} onClick={() => ch.move(1)} aria-label="Move this section down" title="Move down">▼</button>
+        </span>
+      </div>
+      <div className="p-3" hidden={ch.collapsed}><SectionChromeCtx.Provider value={null}>{children}</SectionChromeCtx.Provider></div>
     </section>
   )
 }

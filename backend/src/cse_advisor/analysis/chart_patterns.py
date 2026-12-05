@@ -415,6 +415,159 @@ def _flags(cx: _Ctx, piv: list[Pivot]) -> list[tuple[float, Pattern]]:
     return out
 
 
+# --------------------------------------------------------------------------- cup and handle
+def _cup_handle(cx: _Ctx, piv: list[Pivot]) -> list[tuple[float, Pattern]]:
+    """A rounded base: a high (left rim), a decline of 12-50% to a bottom near the middle, a recovery to within about one
+    ATR (or 3%) of the left rim (right rim), then a shallow handle (a pullback of at most half the cup's depth, 3-20 bars).
+    The breakout is a close above the higher rim."""
+    out = []
+    cp = [p for p in piv if p.confirmed]
+    for a_i in range(len(cp) - 2):
+        left, bottom, right = cp[a_i], cp[a_i + 1], cp[a_i + 2]
+        if left.kind != "H" or bottom.kind != "L" or right.kind != "H":
+            continue
+        span = right.idx - left.idx
+        if span < 25 or span > 250:
+            continue
+        depth = left.price - bottom.price
+        if not (0.12 * left.price <= depth <= 0.5 * left.price):
+            continue
+        at = cx.atr[right.idx]
+        if abs(right.price - left.price) > max(at, 0.03 * left.price):
+            continue
+        mid = (bottom.idx - left.idx) / span
+        if not 0.25 <= mid <= 0.75:                     # a V or a lopsided dip is not a cup
+            continue
+        # roundness: no close in the cup below the bottom by more than half an ATR, and the middle third stays low
+        seg = cx.c[left.idx:right.idx + 1]
+        if seg.min() < bottom.price - 0.5 * at:
+            continue
+        rim = max(left.price, right.price)
+        status, bo, h_end = "forming", None, None
+        handle_low = None
+        for j in range(right.idx + 1, min(cx.n, right.idx + 21)):
+            handle_low = float(cx.l[right.idx + 1:j + 1].min())
+            if rim - handle_low > 0.5 * depth:
+                status = "invalid"
+                break
+            if j - right.idx >= 3 and cx.c[j] > rim + 0.2 * cx.atr[j]:
+                status, bo = "confirmed", j
+                break
+            h_end = j
+        else:
+            if cx.n - 1 - right.idx > 20:
+                status = "expired"
+        if status in ("invalid", "expired") or (status == "forming" and (h_end is None or h_end - right.idx < 3)):
+            continue
+        end_i = bo if bo is not None else cx.n - 1
+        inv = handle_low if handle_low is not None else bottom.price
+        tgt = rim + depth
+        if bo is not None and cx.failed_after(bo, inv, True):
+            status = "failed"
+        vol_ok = bo is not None and cx.volc(bo)
+        lines = [{"from": cx.pt(left.idx, rim), "to": cx.pt(end_i, rim), "role": "resistance", "style": "solid"}]
+        markers = []
+        if bo is not None:
+            lines.append({"from": cx.pt(bo, rim), "to": cx.pt(bo + span // 3, tgt), "role": "target_projection", "style": "dashed"})
+            markers.append({"time": cx.t(bo), "position": "belowBar", "shape": "arrowUp", "text": "Cup breakout"})
+        expl = (f"Cup and handle: rims {left.price:.2f} ({cx.t(left.idx)}) and {right.price:.2f} ({cx.t(right.idx)}), "
+                f"bottom {bottom.price:.2f} ({depth / left.price * 100:.0f}% deep over {span} bars), then a handle down to {inv:.2f}. ")
+        expl += (f"Broke out above the rim {rim:.2f} on {cx.t(bo)}; measured target {tgt:.2f} (rim + cup depth)."
+                 + (" The breakout FAILED (closed back below the handle low)." if status == "failed" else "")
+                 if bo is not None else f"Forming: a close above {rim:.2f} on strong volume triggers it (target {tgt:.2f}); "
+                 f"a close below the handle low {inv:.2f} breaks the pattern.")
+        # ranked above a double top with the same two rims: the rounded base plus a handle is the more specific reading
+        out.append((6.5, Pattern(
+            type="cup_and_handle", direction="bullish", status=status, start=cx.t(left.idx), end=cx.t(end_i), end_index=end_i,
+            anchors=[{"time": cx.t(left.idx), "price": round_price(left.price), "label": "Rim"},
+                     {"time": cx.t(bottom.idx), "price": round_price(bottom.price), "label": "Cup"},
+                     {"time": cx.t(right.idx), "price": round_price(right.price), "label": "Rim"}],
+            lines=lines, markers=markers,
+            levels={"breakout": round_price(rim), "target": round_price(tgt), "invalidation": round_price(inv)},
+            confidence=0.55 + (0.15 if vol_ok else 0), context={"volume_confirmed": vol_ok, "depth": round_price(depth)},
+            explanation=expl)))
+    return out
+
+
+# --------------------------------------------------------------------------- channels
+def _channels(cx: _Ctx, piv: list[Pivot]) -> list[tuple[float, Pattern]]:
+    """Two parallel sloping lines (an ascending or descending channel): at least two touches on each, both lines fitted
+    within 0.6 ATR, no close more than half an ATR outside. A close beyond either rail by 0.3 ATR breaks it."""
+    out = []
+    cp = [p for p in piv if p.confirmed]
+    for size in (6, 5):
+        if len(cp) < size:
+            continue
+        w = cp[-size:]
+        highs, lows = [p for p in w if p.kind == "H"], [p for p in w if p.kind == "L"]
+        if len(highs) < 2 or len(lows) < 2:
+            continue
+        i0, i1 = w[0].idx, w[-1].idx
+        span = i1 - i0
+        if span < 25 or span > 200:
+            continue
+        a = cx.atr[i1]
+        mu, bu, ru = fit_line(highs)
+        ml, bl, rl = fit_line(lows)
+        if ru > 0.6 * a or rl > 0.6 * a:
+            continue
+        su, sl = mu * span / a, ml * span / a
+        if abs(su - sl) > 0.35 * max(abs(su), abs(sl), 1.0) or abs(su) < 1.0:   # parallel and clearly sloping (flat = rectangle)
+            continue
+        up, lo = _line(mu, bu), _line(ml, bl)
+        width = up(i1) - lo(i1)
+        if width < 2 * a:
+            continue
+        xs = np.arange(i0, i1 + 1)
+        if (cx.c[i0:i1 + 1] > up(xs) + 0.5 * a).any() or (cx.c[i0:i1 + 1] < lo(xs) - 0.5 * a).any():
+            continue
+        rising = su > 0
+        ptype = "ascending_channel" if rising else "descending_channel"
+        status, bo, direction = "forming", None, "bullish" if rising else "bearish"
+        for j in range(i1 + 1, min(cx.n, i1 + 60)):
+            if cx.c[j] > up(j) + BREAK_ATR * cx.atr[j]:
+                status, bo, direction = "confirmed", j, "bullish"
+                break
+            if cx.c[j] < lo(j) - BREAK_ATR * cx.atr[j]:
+                status, bo, direction = "confirmed", j, "bearish"
+                break
+        else:
+            if cx.n - 1 - i1 > 60:
+                continue
+        end_i = bo if bo is not None else cx.n - 1
+        if bo is not None:
+            lvl, inv = (up(bo), lo(bo)) if direction == "bullish" else (lo(bo), up(bo))
+            tgt = lvl + width if direction == "bullish" else lvl - width
+            if cx.failed_after(bo, inv, direction == "bullish"):
+                status = "failed"
+        else:
+            # forming: the break against the channel's slope is the meaningful one (a rising channel breaking down ends the
+            # up-move; a falling one breaking up ends the down-move), and the other rail is the invalidation
+            lvl, inv = (lo(cx.n - 1), up(cx.n - 1)) if rising else (up(cx.n - 1), lo(cx.n - 1))
+            direction = "bearish" if rising else "bullish"
+            tgt = lvl - width if rising else lvl + width
+        vol_ok = bo is not None and cx.volc(bo)
+        name = "Ascending channel" if rising else "Descending channel"
+        expl = (f"{name} from {cx.t(i0)} to {cx.t(i1)} ({span} bars): upper rail {up(cx.n - 1 if bo is None else bo):.2f}, "
+                f"lower rail {lo(cx.n - 1 if bo is None else bo):.2f}, {width:.2f} wide. ")
+        expl += (f"{'Broke out above' if direction == 'bullish' else 'Broke down below'} {lvl:.2f} on {cx.t(bo)}; target {tgt:.2f} (one channel width)."
+                 if bo is not None else f"Forming: a close {'below' if rising else 'above'} {lvl:.2f} breaks the channel against its trend "
+                 f"(target {tgt:.2f}); the other rail at {inv:.2f} is resistance / support inside it.")
+        out.append((size + 0.5, Pattern(
+            type=ptype, direction=direction, status=status, start=cx.t(i0), end=cx.t(end_i), end_index=end_i,
+            anchors=[{"time": cx.t(p.idx), "price": round_price(p.price), "label": p.kind} for p in w],
+            lines=[{"from": cx.pt(i0, up(i0)), "to": cx.pt(end_i, up(end_i)), "role": "resistance", "style": "solid"},
+                   {"from": cx.pt(i0, lo(i0)), "to": cx.pt(end_i, lo(end_i)), "role": "support", "style": "solid"}],
+            markers=([{"time": cx.t(bo), "position": "belowBar" if direction == "bullish" else "aboveBar",
+                       "shape": "arrowUp" if direction == "bullish" else "arrowDown", "text": "Channel break"}] if bo is not None else []),
+            levels={"breakout": round_price(lvl), "target": round_price(tgt), "invalidation": round_price(inv),
+                    "upper": round_price(up(end_i)), "lower": round_price(lo(end_i)), "slope_per_bar": round(float(mu), 6)},
+            confidence=0.5 + 0.05 * size + (0.1 if vol_ok else 0), context={"volume_confirmed": vol_ok, "width": round_price(width)},
+            explanation=expl)))
+        break
+    return out
+
+
 # --------------------------------------------------------------------------- liquidity sweeps
 def _sweeps(cx: _Ctx, piv: list[Pivot], lookback: int = 150) -> list[Pattern]:
     out = []
@@ -568,7 +721,8 @@ def _overlap(a: Pattern, b: Pattern) -> float:
 
 def detect_chart_patterns(df: pd.DataFrame, pivots: list[Pivot]) -> list[Pattern]:
     cx = _Ctx(df)
-    structural = _triangle_family(cx, pivots) + _doubles(cx, pivots) + _head_shoulders(cx, pivots) + _flags(cx, pivots)
+    structural = (_triangle_family(cx, pivots) + _doubles(cx, pivots) + _head_shoulders(cx, pivots) + _flags(cx, pivots)
+                  + _cup_handle(cx, pivots) + _channels(cx, pivots))
     structural.sort(key=lambda x: (x[0], x[1].end_index), reverse=True)
     kept: list[Pattern] = []
     for _, p in structural:

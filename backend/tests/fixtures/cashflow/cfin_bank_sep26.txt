@@ -1,0 +1,138 @@
+Interim Financial Statements for the Quarter ended 30th September 2026
+Rs.'000  Rs.'000 % Rs.'000  Rs.'000 %
+Rs.'000  Rs.'000 % Rs.'000  Rs.'000 %
+Rs.'000  Rs.'000 % Rs.'000  Rs.'000 %
+Fair value gain on debt securities at fair value through other 
+comprehensive income
+Total other comprehensive income/(expense) to be reclassified to 
+income statement
+Other comprehensive income/(expense) to be reclassified to income 
+statement
+Company
+For the three months ended 30th September
+Operating profit before share of profit of equity accounted investees
+For the three months ended 30th September
+Operating profit before taxes on financial services
+       Group Company
+Equity holders of the parent
+Premises, equipment, establishment and other expenses
+       Group
+=== PAGE 4
+ PUBLIC#
+CENTRAL FINANCE COMPANY PLC
+STATEMENT OF FINANCIAL POSITION
+As at 30.09.2026 31.03.2026 30.09.2026 31.03.2026
+Unaudited Audited Unaudited Audited
+ Rs.'000 Rs.'000  Rs.'000  Rs.'000
+ASSETS
+Cash and cash equivalents 892,045            1,026,961     734,372         864,463           
+Fair value through profit or loss financial assets 2,470,869         2,194,171     1,995,739      1,904,352        
+Securities bought under repurchase agreements 4,849,016         6,322,443     4,849,016      6,322,443        
+Financial assets at amortised cost- Debt and other financial instruments 8,092,386         10,368,299   5,602,675      7,346,433        
+Financial assets at amortised cost- Loans and receivables from customers 22,576,302       21,447,200   22,569,036    21,444,964      
+Financial assets at amortised cost- Net investment in leases and hire purchase 96,354,067       83,377,069   96,354,067    83,377,069      
+Trade receivables 2,084,360         1,976,643     -                 -                   
+Investments in subsidiaries -                    -                384,872         384,872           
+Investments in equity accounted investees 23,420,176       21,168,369   1,846,380      1,846,380        
+Inventories and other stocks 1,282,339         1,730,962     68,504           76,400             
+Investment properties 82,500              82,500          82,500           82,500             
+Property, plant and equipment 19,047,030       16,793,815   16,449,835    14,173,082      
+Right of use assets 736,390            749,970        904,331         941,902           
+Intangible assets 145,794            183,327        143,168         180,194           
+Current tax assets 43                     42                 -                 -                   
+Deferred tax assets 33,859              33,859          -                 -                   
+Other assets 1,822,320         1,194,489     1,031,542      980,061           
+Real estates held for sale 4,355                4,368            4,355             4,368               
+Total assets 183,893,851     168,654,487 153,020,392  139,929,483    
+LIABILITIES
+Bank overdrafts 316,798            581,565        256,946         572,306           
+Financial liabilities at amortised cost -Deposits 51,152,964       48,811,525   53,005,978    49,899,646      
+Financial liabilities at amortised cost -Interest bearing borrowings 29,937,238       20,685,082   29,937,238    20,685,082      
+Lease liabilities 775,603            752,003        964,266         960,572           
+Employee benefit obligations 2,506,894         2,441,845     2,274,489      2,219,552        
+Current tax liabilities 844,553            645,293        610,939         439,477           
+Deferred tax liabilities 2,870,308         2,729,107     2,365,453      2,220,544        
+Other liabilities 2,710,085         3,928,658     1,990,853      3,326,852        
+Total liabilities 91,114,443       80,575,078   91,406,162    80,324,031      
+EQUITY 
+Stated capital 2,230,286         2,230,286     2,230,286      2,230,286        
+Statutory reserve fund 3,807,000         3,807,000     3,807,000      3,807,000        
+Revaluation reserve 5,239,144         5,250,036     3,924,661      3,934,452        
+Fair value reserve (250,562)           825,240        -                 -                   
+Loan loss reserve 920,000            920,000        920,000         920,000           
+General reserve 23,402,957       23,402,957   23,391,776    23,391,776      
+Retained earnings 54,562,568       48,873,568   27,340,507    25,321,938      
+Total equity, excluding non-controlling interest 89,911,393       85,309,087   61,614,230    59,605,452      
+Non-controlling interest 2,868,015         2,770,322     -                 -                   
+Total equity 92,779,408       88,079,409   61,614,230    59,605,452      
+Total liabilities and equity 183,893,851     168,654,487 153,020,392  139,929,483    
+Net asset value per share - Rs. 395.47              375.23          271.01           262.17             
+W.M.T.W.Weerasinghe
+Chief Financial Officer *
+The Board of Directors is responsible for the preparation and presentation of these financial statements.
+Approved and signed for and on behalf of the board.
+A.K. Gunaratne M.H.de Silva
+Managing Director/Chief Executive officer
+9th November 2026
+Colombo 
+ Group Company
+These financial statements have been prepared in compliance with the requirements of the Companies Act No.07 of 2007. 
+ Chairman 
+
+
+=== PAGE 7
+ PUBLIC#
+CENTRAL FINANCE COMPANY PLC
+ 
+For the six months ended 30th September 2026 2025 2026 2025
+Unaudited Unaudited Unaudited Unaudited
+Rs.'000 Rs.'000 Rs.'000 Rs.'000
+Cash flows from operating activities
+Interest receipts 11,021,325       8,947,201     10,804,869    8,734,957         
+Interest payments (2,157,652)        (827,776)       (2,158,027)     (828,077)           
+Recoveries on bad debts previously written off 246,558            238,731        246,558         238,731            
+Receipts from other operating activities 6,457,161         4,786,524     1,282,555      924,962            
+Cash payments to employees and suppliers (8,162,481)        (6,741,569)    (3,367,628)     (2,975,852)        
+Operating profit before changes in operating assets 7,404,911         6,403,111     6,808,327      6,094,721         
+(Increase) / decrease in operating assets:
+2,776,679         6,380,051     2,776,679      6,380,051         
+Loans to customers (37,046,889)      (37,728,179)  (37,039,990)   (37,720,663)      
+Customer repayments 25,318,812       21,848,302   25,314,810    21,841,691       
+Others (2,344,468)        (1,662,588)    (2,314,114)     (1,648,547)        
+Increase / (decrease) in operating liabilities:
+Net cash effect on deposits 1,164,976         3,951,930     1,864,111      4,200,022         
+(2,725,979)        (807,373)       (2,590,177)     (852,725)           
+Taxes on financial services (1,051,824)        (1,181,358)    (1,051,824)     (1,181,358)        
+Net cash on operating activities before income tax (3,777,803)        (1,988,731)    (3,642,001)     (2,034,083)        
+Income tax paid (1,308,801)        (1,497,936)    (1,042,475)     (1,228,440)        
+Net cash generated from / (used in) operating activities (5,086,604)        (3,486,667)    (4,684,476)     (3,262,523)        
+Cash flows from investing activities
+Dividends received from other companies 26,119              31,660          26,037           31,422              
+Dividends received from subsidiaries -                    -                137,636         94,796              
+Acquisition of financial investments (1,599,000)        (2,576,881)    -                 -                    
+Proceeds from sale of financial investments 2,190,692         2,774,729     -                 -                    
+Proceeds from divestment of associate company -                    307,597        -                 239,918            
+Purchase of property, plant and equipment (3,931,191)        (512,657)       (3,896,535)     (485,514)           
+Disposal of property, plant and equipment 440,818            14,701          440,779         14,701              
+Net cash generated from / (used in) investing activities (2,872,562)        39,149          (3,292,083)     (104,677)           
+Cash flows from financing activities
+Proceeds from borrowings 16,100,000       9,298,261     16,100,000    9,098,261         
+Repayment of borrowings (6,949,230)        (5,164,775)    (6,949,230)     (5,160,335)        
+Lease installment settlement (105,814)           (109,942)       (134,448)        (135,322)           
+Dividends paid (854,497)           (852,588)       (854,497)        (852,588)           
+Dividends paid to minority shareholders (101,440)           (84,307)         -                 -                    
+Net cash generated from / (used in) financing activities 8,089,019         3,086,649     8,161,825      2,950,016         
+  
+Net increase in cash and cash equivalents 129,853            (360,869)       185,266         (417,184)           
+Cash and cash equivalents at the beginning of the period 445,404            546,616        292,163         421,924            
+Cash and cash equivalents at the end of the period 575,257            185,747        477,429         4,740                
+Cash and cash equivalents 892,045            880,750        734,372         686,358            
+Bank overdrafts (316,798)           (695,010)       (256,946)        (681,622)           
+Impairment provision for cash equivalents 10                     7                   3                    4                       
+Cash and cash equivalents at the end of the period 575,257            185,747        477,429         4,740                
+Figures in brackets indicate outflows.
+The annexed notes form an integral part of these interim financial statements.
+STATEMENT OF CASH FLOWS
+Debt and other financial instruments
+Net cash from operating activities before taxes on financial services 
+  Group   Company 

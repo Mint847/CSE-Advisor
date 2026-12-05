@@ -140,8 +140,10 @@ def score_patterns(patterns: list[Pattern], n_bars: int, trend_dir: int,
         p.priority_tier = "high" if p.priority >= 70 else "medium" if p.priority >= 40 else "low"
         p.context["age_bars"] = age
         # one-per-stock drawings keep a stable id so a per-drawing show/hide choice survives re-analysis
+        # a forming chart pattern's `end` is today's bar, so keying on it gave a new id (and a "new pattern" alert) every
+        # night: the start and the status are stable while it forms, and change once (forming -> confirmed / failed)
         key = p.type if p.type in ("smc_structure", "premium_discount") else f"{p.type}|{p.start}" if p.category == "level" \
-            else f"{p.type}|{p.start}|{p.end}"
+            else f"{p.type}|{p.start}|{p.status}" if p.category == "chart_pattern" else f"{p.type}|{p.start}|{p.end}"
         p.id = "p_" + hashlib.md5(key.encode()).hexdigest()[:10]
     patterns.sort(key=lambda x: x.priority, reverse=True)
     return patterns

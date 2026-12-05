@@ -129,6 +129,10 @@ def backfill_intraday(s: Session, symbol: str, full: bool = True, tfs: tuple[str
     if not c["tradingview"]:
         return {}
     out = {}
+    got: dict[str, pd.DataFrame] = {}
+    # Every timeframe is downloaded first and only then written. Writing as each one arrived held the database's write
+    # lock through the later downloads (5 requests to TradingView), so anything else saving meanwhile waited 20 s and
+    # failed with "database is locked": the second of two stocks added in a row lost its history and analysis (1 Dec 2026).
     for tf in tfs or INTRADAY:
         # a 300-bar top-up is a single 1m session: take a week of minutes so a missed night is filled
         n = int(c["tv_bars"] if full else c["tv_refresh_bars"])
@@ -139,7 +143,8 @@ def backfill_intraday(s: Session, symbol: str, full: bool = True, tfs: tuple[str
             out[tf] = 0
             continue
         df = pd.DataFrame(bars).set_index("ts")
-        df = resample(df, tf)            # normalises any post-close prints into the last session bucket
+        got[tf] = resample(df, tf)       # normalises any post-close prints into the last session bucket
+    for tf, df in got.items():
         out[tf] = _replace(s, symbol, tf, "tv", df)
     return out
 

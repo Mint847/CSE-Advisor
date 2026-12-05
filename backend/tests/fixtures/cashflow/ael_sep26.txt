@@ -1,0 +1,60 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 6
+ACCESS ENGINEERING PLC
+STATEMENT OF CASH FLOWS
+FOR THE PERIOD ENDED 30TH SEPTEMBER 2026
+For the Period ended 30th September 2026 2025 2026 2025
+Unaudited Unaudited Unaudited Unaudited
+In LKR
+Cash flows from operating activities
+Profit before tax 6,621,299,944           3,958,550,712           790,836,505              1,751,993,162           
+Adjustments for:
+Depreciation of property, plant and equipment 616,751,005              557,247,635              345,612,601              342,817,741              
+Depreciation of right-of-use assets 22,768,032                49,618,403                44,986,685                3,598,987                  
+Amortisation and impairment of intangible assets 5,061,688                  3,665,582                  2,997,012                  2,024,171                  
+Provision for employee benefits 20,161,989                25,027,710                20,750,790                19,189,591                
+Impairment losses/ write-off of trade and other receivables/inventories 3,274,343 609,067 3,258,842                  -                             
+Impairment of investment in equity-accounted investees -                             -                             309,919,786              -                             
+(Profit) / loss on disposal of property, plant and equipment (96,455,204) (24,072,638) (80,728,346) (1,962,343)
+Loss on asset write-off 310,786                     98.00                         280,307                     98.00                         
+Amortisation of government grant (109,698) (109,695) -                             -                             
+Share of results of equity-accounted investees, net of tax (77,928,436) (51,337,338) -                             -                             
+Dividend income from investments in subsidiaries -                             -                             (631,148,406) (402,801,106)
+Net finance cost 2,033,023,913           1,071,380,114           1,275,607,253           727,744,897              
+Operating profit before working capital changes 9,148,158,360           5,590,579,649           2,082,373,029           2,442,605,197           
+Changes in:
+Inventories 7,670,303,891 (8,465,686,081) (667,780,655) 433,459,439
+Trade and other receivables (1,933,488,874) (3,376,285,786) (1,271,966,649) 398,638,975
+Other current financial assets (259,356,985) 658,738,846 (274,856,854) 610,929,333
+Amounts due from related parties (29,186,079) 55,060,135 (1,815,080,442) (2,264,994,861)
+Trade and other payables (8,812,246,708) 2,837,735,424           1,952,615,913 (2,105,727,760)
+Amounts due to related parties 260,538,025 54,688,705 158,041,155 (122,305,289)
+Cash generated from / (used in) operating activities 6,044,721,630 (2,645,169,108) 163,345,497 (607,394,966)
+Finance cost paid (2,028,008,081) (1,076,285,698) (1,213,529,537) (727,455,039)
+Income tax paid (1,256,667,786) (1,762,006,540) (330,497,183) (1,618,866,043)
+Gratuity paid (9,829,805) (25,470,917) (11,031,650) (21,181,776)
+Net cash flows generated from/ (used in) operating activities 2,750,215,958 (5,508,932,262) (1,391,712,873) (2,974,897,824)
+Cash flows from investing activities
+Purchase of property, plant and equipment (1,657,108,668) (264,808,552) (1,008,625,755) (35,500,320)
+Purchase of intangible assets (1,802,000) (405,000) -                             -                             
+Purchase of investment properties - work in progress (883,375,232) (2,226,506,569) -                             -                             
+Proceeds from sale of property, plant and equipment 149,162,525 24,330,757 80,824,324 1,962,345
+Investment/Withdrawal in short term deposits (1,200,000,000) -                             -                             -                             
+Dividend income from investments in subsidiaries -                             -                             631,148,406              402,801,106
+Finance Income received 51,892,382                20,818,783 10,251,231                4,928,863
+Net cash flows used in investing activities (3,541,230,992) (2,446,570,581) (286,401,794) 374,191,994
+Cash flows from financing activities
+Dividends paid to equity holders of the parent (1,000,000,000) (1,000,000,000) (1,000,000,000) (1,000,000,000)
+Dividend paid to non-controlling interests (23,496,925) (9,398,770) -                             -                             
+Acquisition of non-controlling interests -                             (3,008,319,000) -                             (3,008,319,000)
+Proceeds from borrowings 22,463,589,049         43,414,163,300         16,000,000,000         34,170,000,000         
+Repayment of borrowings (20,486,100,354) (31,527,662,458) (13,518,574,702) (27,428,090,082)
+Payment of lease liabilities (36,588,877) (35,297,480) (49,809,691) -                             
+Net cash flows generated from/ (used in) financing activities 917,402,895 7,833,485,592           1,431,615,607 2,733,590,918           
+Increase/(Decrease) in cash and cash equivalents 126,387,863 (122,017,252) (246,499,060) 132,885,090
+Cash and cash equivalents at the beginning of the period 3,063,719,270 1,729,721,312 1,627,113,725 1,088,950,579
+Cash and cash equivalents at 30 September 3,190,107,133           1,607,704,060           1,380,614,665           1,221,835,669           
+Figures in brackets indicate deductions.
+The above figures are subject to audit.
+Group Company
+Access Engineering PLC – Interim Condensed Financial Statements Six Months Ended 30 September 2026

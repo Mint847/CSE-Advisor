@@ -11,13 +11,34 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     from cse_advisor import ask, brief, dividends, drivers, flows, fxcom, insiders, ipo_watch, llm, notify, lk_rates, rates_alerts, rates_sensitivity, rates_study, world_alerts, world_earnings, world_live
     from cse_advisor import world_sources as ws
     from cse_advisor import event_lens, factor_links, impact_alerts, policy, routed_study
+    from cse_advisor import cashflow_data, value_store
     from cse_advisor.db import Base
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(eng)
     S = sessionmaker(bind=eng, expire_on_commit=False)
     for mod in (world_earnings, world_alerts, ipo_watch, lk_rates, rates_alerts, rates_study, world_live, rates_sensitivity, dividends, insiders, flows, drivers, fxcom,
-                llm, notify, brief, ask, factor_links, impact_alerts, policy):
+                llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store):
         monkeypatch.setattr(mod, "SessionLocal", S)
+    monkeypatch.setattr(value_store, "BACKGROUND", False)               # no background statement downloads from a test
+    from cse_advisor import setup_queue
+    monkeypatch.setattr(setup_queue, "ENABLED", False)                  # no background stock set-up from a test
+    setup_queue.clear()
+    from cse_advisor.breakouts import deliver as brk_deliver, eod as brk_eod, levels as brk_levels, live as brk_live
+    for mod in (brk_deliver, brk_eod, brk_levels, brk_live):
+        monkeypatch.setattr(mod, "SessionLocal", S)
+    monkeypatch.setattr(brk_live, "watcher", brk_live.Watcher())
+    from cse_advisor.breakouts import study as brk_study
+    monkeypatch.setattr(brk_study, "SessionLocal", S)
+    monkeypatch.setattr(brk_study, "PATH", tmp_path / "breakout_study.json")
+    monkeypatch.setattr(brk_study, "_saved", {})
+    import pandas as _pd
+    monkeypatch.setattr(brk_levels, "_untracked_bars", lambda s, sym, d: _pd.DataFrame())   # never TradingView from a test
+    from cse_advisor import value_study
+    monkeypatch.setattr(value_study, "PATH", tmp_path / "value_study.json")
+    monkeypatch.setattr(value_study, "_saved", {})
+    monkeypatch.setattr(value_study, "SessionLocal", S)
+    from cse_advisor.analysis import cashflow as cash_reading
+    monkeypatch.setattr(cash_reading, "_peer_cache", {})
     monkeypatch.setattr(routed_study, "PATH", tmp_path / "routed_events.json")
     monkeypatch.setattr(routed_study, "_saved", {})
     monkeypatch.setattr(routed_study, "SessionLocal", S)
@@ -36,4 +57,5 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     if main is not None:                                                  # in-process caches must not leak between tests
         main._POS_MEMO.clear()
         main._EXIT_CACHE.clear()
+        main._ROWS_MEMO.clear()
     yield

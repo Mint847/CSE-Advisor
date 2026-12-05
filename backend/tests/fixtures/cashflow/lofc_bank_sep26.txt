@@ -1,0 +1,131 @@
+Interim Financial Statements for the Quarter ended 30th September 2026
+Regulatory Capital Adequacy (Rs. 000)
+Taxes on financial services (3,046,939,471)      105,797,187          >(100) (1,604,013,266)    1,417,890,715     >(100)
+Profit for the period 11,228,761,938     13,993,214,360     (20)       5,827,797,959     8,789,897,094     (34)       
+Other comprehensive income
+Items that will never be reclassified to profit or loss
+(Loss) / gain arising on remeasurement of defined benefit liability (141,350,595)         (66,697,532)           >100 (141,350,595)       (66,697,532)         >100
+Less: Deferred tax effect on actuarial gains / (losses) 42,405,179            20,009,260            >100 42,405,179          20,009,260          >100
+Net actuarial gains / (losses) on defined benefit plans (98,945,416)           (46,688,272)           >100 (98,945,416)         (46,688,272)         >100
+Deferred tax adjustment / effect on revaluation surplus -                         (97,529,358)           (100)     -                       (97,529,358)         (100)     
+Total of items that will never be reclassified to profit or loss (98,945,416)           (144,217,630)         (31)       (98,945,416)         (144,217,630)       (31)       
+Total other comprehensive income, net of tax (98,945,416)           (144,217,630)         (31)       (98,945,416)         (144,217,630)       (31)       
+Total comprehensive income for the period 11,129,816,522     13,848,996,730     (20)       5,728,852,543     8,645,679,464     (34)       
+Basic earnings per share (Rs.) 0.38                       0.47                       0.20                     0.30                     
+Figures in brackets indicate deductions.
+For the period ended For the quarter ended
+Page 2
+=== PAGE 5
+ 
+LOLC Finance PLC
+STATEMENT OF FINANCIAL POSITION
+As at 30th September 2026
+As at 30.09.2026 31.03.2026
+(Unaudited) (Audited)
+Rs. Rs.
+ASSETS
+Cash and cash equivalents 11,816,805,926      12,696,724,455      
+Placements with banks 40,940,647,992      15,229,187,243      
+Securities purchased under resale agreements 3,032,450,116        7,643,438,768        
+Derivative financial instruments 17,277,631             10,267,200             
+Financial assets recognised through profit or loss – measured at fair value 19,349,430,423      14,440,560,537      
+Financial assets at amortised cost – loans and advances to customers 446,366,252,165    415,532,352,695    
+Financial assets at amortised cost – debt and other financial instruments 17,060,614,982      14,284,100,082      
+Financial assets measured at fair value through other comprehensive income 349,727,598           349,727,598           
+Property, plant and equipment 21,094,170,221      18,864,794,815      
+Intangible assets 38,677,156             41,045,967             
+Right-of-use assets 2,235,098,247        2,017,018,631        
+Investment properties 54,859,586,000      55,315,600,000      
+Deferred tax assets 42,405,179             -                          
+Other assets 2,965,882,967        2,127,676,020        
+Total assets 620,169,026,603    558,552,494,011    
+LIABILITIES
+Bank overdraft 6,645,239,209        5,457,264,687        
+Derivative financial instruments 36,400                    17,587,900             
+Financial liabilities at amortised cost – due to depositors 321,792,627,497    271,500,745,426    
+Financial liabilities at amortised cost – borrowings 113,470,555,129    98,400,336,751      
+Retirement benefit obligation 1,597,270,829        1,370,774,632        
+Current tax liabilities 1,960,980,539        1,960,980,539        
+Other liabilities 24,262,020,403      24,440,466,109      
+Total liabilities 469,728,730,006    403,148,156,044    
+EQUITY
+Stated capital 44,078,915,852      44,078,915,852      
+Reserves
+Statutory reserve fund 8,915,699,725        8,915,699,725        
+Other reserves 9,505,892,120        9,337,260,070        
+Retained earnings 87,939,788,901      93,072,462,320      
+Total equity 150,440,296,597    155,404,337,967    
+Total liabilities and equity 620,169,026,603    558,552,494,011    
+Net asset value per share 5.52                         5.26                         
+Certification :
+These financial statements have been prepared in compliance with the requirements of the Companies Act No. 7 of 2007.
+……………………………..
+(Mr.) Buddhika Weeratunga
+Head of Finance
+The Board of Directors is responsible for the preparation and presentation of these financial statements. 
+Approved and signed for and on behalf of the Board,
+…………………………….. ………………………………...
+(Mr.) Krishan Thilakaratne (Mr.) Conrad Dias
+Director / CEO Chairman / Non Executive Director
+13th November 2026
+Rajagiriya (Greater Colombo)
+Sgd. Sgd.
+Sgd.
+Page 3
+
+=== PAGE 7
+ 
+LOLC Finance PLC
+STATEMENT OF CASH FLOWS
+For the six months ended 30th September 2026
+For the period ended 30-Sep-26 30-Sep-25
+Rs. Rs.
+Cash flows from operating activities
+Profit before income tax expense 14,275,701,408     13,887,417,173     
+Adjustments for:
+Depreciation & amortisation expenses 1,440,537,207       924,348,557          
+(Profit) / loss on sales of investment property and PPE 8,364,380              14,515,643            
+Change in fair value of derivatives - forward contracts (24,561,931)           10,579,456            
+Dividend income (596,023)                (1,298,116)             
+Net mark-to-market gains - government & debt securities (151,136,160)        (283,271,522)        
+Fair value gains / (losses) from government securities 595,267,924          118,092,390          
+Impairment charges / (reversal) 236,566,656          813,315                 
+Change in fair value of investment property (173,334,000)        20,700,000            
+Provision for defined benefit plans 133,716,425          88,813,697            
+Investment income            (2,818,520,066)     (1,712,852,689)     
+Interest expense 20,867,990,567         12,895,758,200         
+Operating profit before changes in operating assets and liabilities 34,389,996,388         25,963,616,104         
+Change in other receivables (618,822,475)        (40,246,775)           
+Change in trade payables 1,025,630,803       1,580,078,967       
+Change in other liabilities (89,292,485)           (1,448,813,921)     
+Change in amounts due to / due from related parties (487,426,049)        (356,618,777)        
+Change in financial assets at amortised cost – loans and advances (31,139,657,374)   (54,489,786,682)   
+Change in financial liabilities at amortised cost – due to depositors 48,312,190,552         14,103,383,639         
+Cash (used in) / generated from operations 51,392,619,360         (14,688,387,444)        
+Interest paid on deposits (13,809,574,253)   (12,472,424,230)   
+Benefits paid on defined benefit plans (48,570,823)           (27,357,100)           
+Taxes on financial services paid (4,087,586,900)     (2,962,563,500)     
+Income tax paid (16,475,400)           (50,940,767)           
+Net cash from / (used in) operating activities 33,430,411,985         (30,201,673,041)        
+Cash flows from investing activities
+Acquisition of property, plant & equipment & investment property (4,130,678,937)     (2,012,438,155)     
+Proceeds from sale of property, plant & equipment & investment property 866,039,139          137,113,375          
+Purchase of government securities (18,225,740,192)   (6,395,098,377)     
+Proceeds from sale of government securities 23,401,664,877     8,796,062,205       
+Net proceeds from placements with banks (25,376,827,502)   (1,526,522,219)     
+Net proceeds from investments / debt securities (8,673,432,706)     17,790,532,782     
+Interest received from financial assets 2,489,300,410       1,799,243,958       
+Dividend received from financial assets 1,243,358                   2,010,925                   
+Net cash flows used in investing activities (29,648,431,554)        18,590,904,494         
+Cash flows from financing activities
+Cash flows from interest bearing borrowings 25,999,685,000     52,552,702,740     
+Repayment of interest bearing borrowings (11,418,115,609)   (11,578,827,520)   
+Repurchase of shares (16,093,857,892)   (21,114,390,828)   
+Net proceeds from issue / (disposal) of debentures -                         (5,000,000,000)     
+Repayment of principal portion of lease liabilities (259,718,321)        (237,497,062)        
+Interest paid on borrowings (4,077,866,660)          (1,467,555,117)          
+Net cash flows from / (used in) financing activities (5,849,873,482)          13,154,432,213         
+Net increase / (decrease) in cash and cash equivalents (2,067,893,051)     1,543,663,666       
+Cash and cash equivalents at the beginning of the period 7,239,459,767           62,270,382                
+Cash and cash equivalents at the end of the period 5,171,566,716           1,605,934,047           
+Page 5

@@ -104,6 +104,12 @@ async def lifespan(_: FastAPI):
     sched.add_job(impact_alerts.shocks, CronTrigger(day_of_week="mon-fri", hour=8, minute=20, timezone=tz), id="impact_shocks",
                   misfire_grace_time=3600, coalesce=True)
     sched.add_job(rates_study.run, CronTrigger(day=1, hour=3, minute=30, timezone=tz), id="rates_study", misfire_grace_time=24 * 3600, coalesce=True)
+    # breakouts: the close's verdict right after the CSE close (the live watcher runs inside live.py), GLB each morning
+    from .breakouts import eod as brk_eod
+    sched.add_job(lambda: brk_eod.close_check(closes=_closing_quotes()), CronTrigger(day_of_week="mon-fri", hour=14, minute=42, timezone=tz),
+                  id="breakout_close", misfire_grace_time=3600, coalesce=True)
+    sched.add_job(brk_eod.glb_morning, CronTrigger(day_of_week="tue-sat", hour=6, minute=40, timezone=tz), id="breakout_glb",
+                  misfire_grace_time=4 * 3600, coalesce=True)
 
     def _rates_start() -> None:
         lk_rates.catch_up()
@@ -133,7 +139,18 @@ async def lifespan(_: FastAPI):
             drivers.poll()
         except Exception as exc:  # noqa: BLE001
             log.warning("drivers start: %s", exc)
-    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start)):     # at start-up too (catches up when the figures are old)
+    def _breakouts_start() -> None:                          # the first time: the level book for every watched stock (then each evening)
+        from .db import LevelBook
+        try:
+            with SessionLocal() as s:
+                empty = s.scalar(select(func.count()).select_from(LevelBook)) == 0
+            if empty:
+                from .breakouts import levels as brk_levels
+                log.info("breakout level book: %s", brk_levels.build())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("breakout book start: %s", exc)
+    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start),
+                      (360, _breakouts_start)):     # at start-up too (catches up when the figures are old)
         t = threading.Timer(delay, fn)
         t.daemon = True
         t.start()
@@ -360,9 +377,14 @@ def add_watchlist(req: AddReq, u: User = Depends(current_user)) -> dict[str, Any
     try:
         with SessionLocal.begin() as s:
             r = eng.analyze_symbol(s, sym)
-    except Exception as exc:                  # the stock is already added; the nightly run will analyse it
+    except Exception as exc:                  # the stock is already added: the setup queue tries again in a minute
         log.warning("first analysis failed for %s: %s", sym, exc)
         r = None
+    from . import setup_queue, value_store
+    if r is None:
+        setup_queue.add("analyse", sym, delay=-1)   # ahead of the slower steps already waiting
+    value_store.on_add(sym)                   # its statements' cash flow pages and its intrinsic value, on the setup queue
+    _ROWS_MEMO.pop(u.uid, None)               # the Sectors tab shows the new list chip at once
     return {"symbol": sym, "analysed": r is not None,
             "note": None if r is not None else "Added. Its price history is still loading: the analysis appears within a few minutes."}
 
@@ -374,6 +396,7 @@ def del_watchlist(symbol: str, list_: int | None = Query(None, alias="list"), u:
         untracked = ingest.remove_from_watchlist(symbol, u.uid, list_)
     except accounts.ListError as exc:
         raise HTTPException(404, str(exc)) from exc
+    _ROWS_MEMO.pop(u.uid, None)
     return {"removed": symbol, "untracked": untracked}
 
 
@@ -465,15 +488,21 @@ def _stock_rows(u: User) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         held = set(accounts.held_symbols(s, u.uid))
         overview = accounts.lists_overview(s, u.uid)
     with SessionLocal() as s:
-        from . import listed_meta
+        from . import listed_meta, sectors
         kinds = listed_meta.lookup(s)
+        cse_sec = sectors.lookup(s)                                           # the S&P/CSE-style group (display only)
     from .quant import columns as qcols
     with SessionLocal() as s:
         stored = qcols.for_symbols(s, list(ingest.watchlist_symbols(s)))      # the tracked stocks, from stored prices (exactly the QNT figures)
     quant = {k: r["quant"] for k, r in cand.items() if r.get("quant")}        # the liquid ones, from the last candidate run
     quant.update(stored)
     earn = _earnings_bulk()
-    rows = [{**r, "quant": quant.get(r["symbol"]), "earn": earn.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
+    from . import value_store
+    with SessionLocal() as s:                                                 # last night's intrinsic values and cash flow readings
+        ivs = {k: {"base": v.base, "grade": v.grade, "stage": v.stage, "fcf_yield": v.fcf_yield, "model": v.model, "price": v.price}
+               for k, v in value_store.latest_map(s).items()}
+    rows = [{**r, "quant": quant.get(r["symbol"]), "earn": earn.get(r["symbol"]), "iv": ivs.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
+             "cse_sector": cse_sec.get(r["symbol"], sectors.OTHER),
              "lists": lists.get(r["symbol"], []), "held": r["symbol"] in held, "mine": bool(lists.get(r["symbol"])) or r["symbol"] in held, "scr": cand.get(r["symbol"]),
              "candidate": ({"qualifies": cand[r["symbol"]]["qualifies"], "hits": cand[r["symbol"]]["hits"], "rs_rank": cand[r["symbol"]]["rs_rank"]}
                            if r["symbol"] in cand else None)} for r in listed]
@@ -486,6 +515,112 @@ def all_stocks(u: User = Depends(current_user)) -> dict[str, Any]:
     meets the candidate rule (SCR)."""
     rows, overview = _stock_rows(u)
     return {"lists": overview, "count": len(rows), "rows": [{k: v for k, v in r.items() if k not in ("scr", "mine")} for r in rows]}
+
+
+_ROWS_MEMO: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _stock_rows_cached(u: User, ttl: float = 20.0) -> list[dict[str, Any]]:
+    """_stock_rows for the Sectors tab, kept 20 s per account (its chips and its list are two calls over the same rows; the
+    CSE summary itself is cached 60 s). Adding or removing a stock clears it."""
+    import time
+    hit = _ROWS_MEMO.get(u.uid)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    rows, _ = _stock_rows(u)
+    _ROWS_MEMO[u.uid] = (time.time(), rows)
+    return rows
+
+
+def _median(xs: list[float]) -> float | None:
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+def _iv_mos(r: dict[str, Any]) -> float | None:
+    iv = r.get("iv") or {}
+    px = r.get("price") or iv.get("price")
+    return (iv["base"] / px - 1) * 100 if iv.get("base") and px else None
+
+
+def _sector_summary(code: str, rows: list[dict[str, Any]], idx: dict[str, Any] | None, tracked: set[str]) -> dict[str, Any]:
+    from . import sectors
+    traded = [r for r in rows if r.get("change_pct") is not None and r.get("traded", True)]
+    ch = [r["change_pct"] for r in traded]
+    pes = [(r.get("earn") or {}).get("pe") for r in rows]
+    best = max(traded, key=lambda r: r["change_pct"], default=None)
+    worst = min(traded, key=lambda r: r["change_pct"], default=None)
+    return {"code": code, "name": sectors.name_of(code), "count": len(rows), "index": idx,
+            "up": sum(1 for x in ch if x > 0), "down": sum(1 for x in ch if x < 0), "flat": sum(1 for x in ch if x == 0),
+            "median_change": _median(ch), "turnover": sum((r.get("turnover") or 0) for r in rows),
+            "market_cap": sum((r.get("market_cap") or 0) for r in rows) or None,
+            "median_pe": _median([p for p in pes if p is not None and p > 0]), "median_iv_mos": _median([_iv_mos(r) for r in rows]),
+            "best": {"symbol": best["symbol"], "change_pct": best["change_pct"]} if best else None,
+            "worst": {"symbol": worst["symbol"], "change_pct": worst["change_pct"]} if worst else None,
+            "tracked": sum(1 for r in rows if r["symbol"] in tracked)}
+
+
+@app.get("/api/sectors")
+def sectors_overview(u: User = Depends(current_user)) -> dict[str, Any]:
+    """Every S&P/CSE-style sector: its stocks' count and breadth today and its index's move (the Sectors tab's chips)."""
+    from . import sectors
+    rows = _stock_rows_cached(u)
+    with SessionLocal() as s:
+        idx = sectors.indices(s)
+        tracked = set(accounts.watchlist_symbols(s, u.uid))
+    by: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by.setdefault(r["cse_sector"], []).append(r)
+    order = list(sectors.CSE_SECTORS) + [sectors.OTHER]
+    out = [_sector_summary(c, by[c], idx.get(c), tracked) for c in order if by.get(c)]
+    return eng._jsonable({"sectors": out, "count": len(rows)})
+
+
+@app.get("/api/sectors/{code}")
+def sector_view(code: str, u: User = Depends(current_user)) -> dict[str, Any]:
+    """One sector: every listed stock in it (the All stocks row), with the engines' verdicts for the ones this account
+    tracks, and the sector's summary. Display only."""
+    from . import sectors
+    code = code.upper()
+    if code not in sectors.CSE_SECTORS and code != sectors.OTHER:
+        raise HTTPException(404, "unknown sector")
+    rows = _stock_rows_cached(u)
+    mine = [r for r in rows if r["cse_sector"] == code]
+    with SessionLocal.begin() as s:
+        idx = sectors.indices(s).get(code)
+        tracked = set(accounts.watchlist_symbols(s, u.uid))
+        out_rows = []
+        for r in mine:
+            row = {k: v for k, v in r.items() if k not in ("scr", "mine")}
+            row["iv_mos"] = _iv_mos(r)
+            row["tracked"] = r["symbol"] in tracked
+            if row["tracked"]:
+                w = _watch_row(s, u.uid, r["symbol"])
+                row["watch"] = {k: w.get(k) for k in ("verdict", "score", "verdict_analyst", "score_analyst", "verdict_smc", "score_smc",
+                                                      "agreement", "trend", "liquidity_grade", "top_pattern", "plan", "analysis_date")}
+            out_rows.append(row)
+    return eng._jsonable({"sector": _sector_summary(code, mine, idx, tracked), "rows": out_rows,
+                          "sectors": [{"code": c, "name": n} for c, n in sectors.CSE_SECTORS.items()]})
+
+
+class SectorMoveIn(BaseModel):
+    symbol: str
+    code: str | None = None
+
+
+@app.put("/api/sectors/assign")
+def sector_assign(body: SectorMoveIn, _: User = Depends(require_admin)) -> dict[str, Any]:
+    """Put a stock in another sector (or undo with code = null): for the occasional company TradingView files oddly."""
+    from . import sectors
+    try:
+        with SessionLocal.begin() as s:
+            sectors.move(s, body.symbol.upper(), (body.code or "").upper() or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"ok": True, "symbol": body.symbol.upper(), "code": (body.code or "").upper() or None}
 
 
 @app.get("/api/eqs/catalog")
@@ -629,7 +764,7 @@ def analysis(symbol: str, tf: str = "1D", u: User = Depends(current_user)) -> di
         a = accounts.view(s, u.uid, _latest(s, symbol))
         sec = s.get(Security, symbol)
         if not a:
-            raise HTTPException(404, "No analysis yet; run the EOD job or re-add the stock")
+            raise HTTPException(404, "No analysis yet")
         return {"symbol": symbol, "name": sec.name if sec else symbol, "tf": "1D", "sector": _sector_today(s, sec),
                 "date": a.date.isoformat(), "created_at": a.created_at.isoformat(),
                 "verdict": a.verdict, "score": a.score, "verdict_analyst": a.verdict_analyst, "score_analyst": a.score_analyst,
@@ -654,12 +789,17 @@ def live_check(symbol: str, u: User = Depends(current_user)) -> dict[str, Any]:
 
 
 def _sector_today(s, sec: Security | None) -> dict[str, Any] | None:
+    """The stock's S&P/CSE sector and its index today: the hand-set code, else the mapped one (sectors.py)."""
+    from . import sectors
     from .db import SectorDaily
-    if not sec or not sec.sector:
+    if not sec:
         return None
-    r = s.scalar(select(SectorDaily).where(SectorDaily.code == sec.sector).order_by(SectorDaily.date.desc()))
-    return {"code": sec.sector, "name": r.name if r else sec.sector, "date": r.date.isoformat() if r else None,
-            "value": r.value if r else None, "change_pct": r.change_pct if r else None}
+    code = (sec.sector or "").upper() or sectors.sector_of(s, sec.symbol)
+    if not code or code == sectors.OTHER:
+        return None
+    r = s.scalar(select(SectorDaily).where(SectorDaily.code == code).order_by(SectorDaily.date.desc()))
+    return {"code": code, "name": r.name if r else sectors.name_of(code), "date": r.date.isoformat() if r else None,
+            "value": r.value if r else None, "change_pct": r.change_pct if r else None, "mapped": not sec.sector}
 
 
 class SectorIn(BaseModel):
@@ -701,9 +841,16 @@ def reanalyze(symbol: str, u: User = Depends(current_user)) -> dict[str, Any]:
     with SessionLocal.begin() as s:
         _require_tracked(s, u, symbol)
         r = eng.analyze_symbol(s, symbol)
-        if not r:
-            raise HTTPException(400, "Not enough data to analyse")
-        s.flush()
+    if not r:                                   # too little history (its download failed when it was added): fetch it now
+        from . import setup_queue
+        try:
+            setup_queue.step_analyse(symbol)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("re-analyse %s: %s", symbol, exc)
+            raise HTTPException(503, "The database or the CSE is busy. Try again in a minute.") from exc
+    with SessionLocal() as s:
+        if accounts.latest_view(s, u.uid, symbol) is None:
+            raise HTTPException(400, "Not enough price history to analyse yet.")
         v = accounts.latest_view(s, u.uid, symbol)
     return {"ok": True, **{k: getattr(v, k) for k in accounts.VERDICT_FIELDS}}
 
@@ -796,6 +943,73 @@ def fundamentals(symbol: str) -> dict[str, Any]:
         return eng._jsonable(summ)
 
 
+def _closing_quotes() -> dict[str, tuple] | None:
+    """Today's closing prices, volumes and candles (close, volume, open, high, low, previous close) for the breakout close
+    check (one trade-summary request), or None to use the stored closes."""
+    from .cse_client import client, ms_to_local, now_local
+    try:
+        today = now_local().date()
+        out = {}
+        for r in client().trade_summary():
+            if r.get("price") and r.get("lastTradedTime") and ms_to_local(r["lastTradedTime"]).date() == today:
+                def f(k: str) -> float | None:
+                    return float(r[k]) if r.get(k) else None
+                out[r["symbol"]] = (float(r["price"]), r.get("sharevolume"), f("open"), f("high"), f("low"), f("previousClose"))
+        return out or None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("closing quotes: %s", exc)
+        return None
+
+
+def _des_price(s: Any, symbol: str) -> float | None:
+    """Today's last trade when the live feed has it, else the newest stored close (as the Fundamentals endpoint)."""
+    from .analysis.earnings import latest_price
+    from .live import today_price
+    px = today_price(symbol)
+    if px:
+        return px
+    lp = latest_price(s, symbol)
+    return lp["price"] if lp else None
+
+
+@app.get("/api/stocks/{symbol}/cashflow")
+def stock_cashflow(symbol: str) -> dict[str, Any]:
+    """The three cash flows, free cash flow, their verdicts for this industry, the life-cycle stage and the history
+    (display only)."""
+    from .analysis import cashflow as CF
+    from .analysis import valuation_inputs
+    with SessionLocal() as s:
+        vi = valuation_inputs.inputs(s, symbol) or {}
+        profit = (vi.get("ttm") or {}).get("net_income")
+        out = CF.reading(s, symbol, _des_price(s, symbol), profit)
+        pend = s.scalar(select(func.count()).select_from(FinancialReport).where(FinancialReport.symbol == symbol, FinancialReport.kind == "quarterly",
+                                                                              FinancialReport.cf_status.is_(None)))
+        out["statements_unread"] = int(pend or 0)
+        return eng._jsonable(out)
+
+
+@app.get("/api/stocks/{symbol}/intrinsic")
+def stock_intrinsic(symbol: str, erp: float | None = None, g1: float | None = None, tg: float | None = None,
+                    beta: float | None = None) -> dict[str, Any]:
+    """Intrinsic value per share with the model that suits the industry; erp / g1 / tg (percent) and beta are what-if
+    overrides for this view only (never saved). Display only."""
+    from .analysis.intrinsic import intrinsic
+    o = {k: v for k, v in (("erp_pct", erp), ("g1_pct", g1), ("tg_pct", tg), ("beta", beta)) if v is not None}
+    for k, v in o.items():
+        lo, hi = {"erp_pct": (0.0, 20.0), "g1_pct": (-30.0, 50.0), "tg_pct": (-5.0, 15.0), "beta": (0.1, 3.0)}[k]
+        if not lo <= v <= hi:
+            raise HTTPException(422, f"{k} must be between {lo} and {hi}")
+    with SessionLocal() as s:
+        return eng._jsonable(intrinsic(s, symbol, o, _des_price(s, symbol)))
+
+
+@app.post("/api/stocks/{symbol}/cashflow/read")
+def read_cashflows(symbol: str, _: User = Depends(require_admin)) -> dict[str, Any]:
+    """Read the cash flow pages of the stock's recent statements now (otherwise the nightly catch-up does it)."""
+    from . import cashflow_data
+    return cashflow_data.backfill([symbol], max_reads=12)
+
+
 @app.post("/api/stocks/{symbol}/fundamentals")
 def add_fundamentals(symbol: str, f: FundamentalIn, _: User = Depends(require_admin)) -> dict[str, Any]:
     if f.period_type not in ("Q", "FY"):
@@ -869,6 +1083,77 @@ def routed_study_view() -> dict[str, Any]:
 def routed_study_run(_: User = Depends(require_admin)) -> dict[str, Any]:
     from . import routed_study
     return {"started": routed_study.run_async()}
+
+
+@app.get("/api/stocks/{symbol}/levels")
+def stock_levels(symbol: str) -> dict[str, Any]:
+    """The breakout watcher's levels for a stock (CSE or GLB) and what they did today and lately: for the stock page banner
+    and the chart's watched levels."""
+    from datetime import timedelta
+    from .db import BreakoutEvent, LevelBook
+    from .cse_client import now_local
+    from .live import today_price
+    with SessionLocal() as s:
+        b = s.get(LevelBook, symbol)
+        since = now_local().date() - timedelta(days=10)
+        ev = list(s.scalars(select(BreakoutEvent).where(BreakoutEvent.symbol == symbol, BreakoutEvent.day >= since)
+                            .order_by(BreakoutEvent.at.desc()).limit(30)))
+        price = today_price(symbol) if b is None or b.market == "cse" else None
+        if b is not None and price is None and b.market == "glb":
+            from . import globalstocks as gx
+            price = (gx._quotes["rows"].get(symbol) or {}).get("close")
+        lv = []
+        for x in (b.levels or []) if b else []:
+            dist = ((x["price"] - price) / price * 100) if price else None
+            lv.append({**x, "distance_pct": dist, "distance_atr": (abs(x["price"] - price) / b.atr) if price and b.atr else None,
+                       "broken": (price >= x["price"]) if (price and x["dir"] == "up") else (price <= x["price"]) if price else None})
+        return eng._jsonable({"symbol": symbol, "market": b.market if b else None, "date": b.date if b else None, "atr": b.atr if b else None,
+                              "avg_vol": b.avg_vol if b else None, "source": b.source if b else None, "price": price, "levels": lv,
+                              "events": [{"id": e.id, "stage": e.stage, "dir": e.direction, "scenario": e.scenario, "kind": e.kind, "name": e.name,
+                                          "level": e.level, "price": e.price, "rvol": e.rvol, "volume_ok": e.volume_ok, "priority": e.priority,
+                                          "day": e.day, "at": e.at.isoformat(timespec="minutes") + "Z", "r5": e.r5, "data": e.data} for e in ev]})
+
+
+@app.get("/api/breakouts")
+def breakouts_recent(days: int = 5) -> dict[str, Any]:
+    """Recent breakout / structure events across the watched stocks (newest first)."""
+    from datetime import timedelta
+    from .db import BreakoutEvent
+    from .cse_client import now_local
+    since = now_local().date() - timedelta(days=max(1, min(days, 60)))
+    with SessionLocal() as s:
+        rows = list(s.scalars(select(BreakoutEvent).where(BreakoutEvent.day >= since).order_by(BreakoutEvent.at.desc()).limit(300)))
+    return eng._jsonable({"events": [{"id": e.id, "symbol": e.symbol, "market": e.market, "stage": e.stage, "dir": e.direction, "scenario": e.scenario,
+                                      "kind": e.kind, "name": e.name, "level": e.level, "price": e.price, "rvol": e.rvol, "priority": e.priority,
+                                      "day": e.day, "at": e.at.isoformat(timespec="minutes") + "Z", "r1": e.r1, "r5": e.r5, "r20": e.r20}
+                                     for e in rows]})
+
+
+@app.get("/api/lab/breakouts")
+def breakout_study_view() -> dict[str, Any]:
+    """Quant Lab › Breakouts: does a break with a volume spike lead anywhere on the CSE, and how the live alerts went."""
+    from .breakouts import study
+    return {"result": study.saved(), "running": study.state["running"], "error": study.state["error"],
+            "live": study.live_record()}
+
+
+@app.post("/api/lab/breakouts/run")
+def breakout_study_run(_: User = Depends(require_admin)) -> dict[str, Any]:
+    from .breakouts import study
+    return {"started": study.run_async()}
+
+
+@app.get("/api/lab/value")
+def value_study_view() -> dict[str, Any]:
+    """Quant Lab › Value: do the intrinsic value and the cash flow readings pick stocks that then beat the ASPI?"""
+    from . import value_study
+    return {"result": value_study.saved(), "running": value_study.state["running"], "error": value_study.state["error"]}
+
+
+@app.post("/api/lab/value/run")
+def value_study_run(_: User = Depends(require_admin)) -> dict[str, Any]:
+    from . import value_study
+    return {"started": value_study.run_async()}
 
 
 @app.get("/api/policy")
@@ -985,9 +1270,12 @@ def market(u: User = Depends(current_user)) -> dict[str, Any]:
         sectors = s.scalars(select(SectorDaily).where(SectorDaily.date == last_d).order_by(SectorDaily.change_pct.desc())).all() if last_d else []
         mine: dict[str, list[str]] = {}
         wl = set(ingest.watchlist_symbols(s, u.uid))
-        for sec in s.scalars(select(Security).where(Security.sector.is_not(None))):
-            if sec.symbol in wl:
-                mine.setdefault(sec.sector, []).append(sec.symbol)
+        from . import sectors as cse_sectors
+        sector_of = cse_sectors.lookup(s)                               # the hand-set code first, else the mapped one
+        for sym in sorted(wl):
+            code = sector_of.get(sym)
+            if code and code != cse_sectors.OTHER:
+                mine.setdefault(code, []).append(sym)
     return eng._jsonable({"regime": market_regime(md), "open": market_open(),
                           "series": [{"time": r.date.isoformat(), "aspi": r.aspi, "spsl20": r.spsl20, "turnover": r.turnover,
                                       "advancers": r.advancers, "decliners": r.decliners, "foreign_buy": r.foreign_buy,

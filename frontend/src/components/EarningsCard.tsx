@@ -81,6 +81,61 @@ export function EpsBars({ quarters, currency }: { quarters: Pick<EarnQuarter, 'p
   )
 }
 
+/** The P/E at each quarter-end (price that day ÷ the 12 months of EPS to that quarter), the median of those, and now.
+ *  A 12 months that made a loss has no P/E: a gap with "loss" under it. Hover a point for its figures. */
+export function PeHistory({ h }: { h: NonNullable<Earnings['pe_history']> }) {
+  const [hi, setHi] = useState<number | null>(null)
+  const pts = h.points
+  if (pts.length < 2) return (
+    <figure className="min-w-0" aria-label="P/E by quarter">
+      <figcaption className="px-1 text-[11px]"><span className="label">P/E by quarter</span></figcaption>
+      <p className="px-1 py-6 text-[12px] text-muted">Needs at least two quarter-ends with 12 months of EPS behind them.</p>
+    </figure>
+  )
+  const vals = [...pts.map(p => p.pe).filter((v): v is number => v != null), ...(h.median != null ? [h.median] : []), ...(h.now != null ? [h.now] : [])]
+  const cap = vals.length ? Math.min(Math.max(...vals), (h.median ?? Math.max(...vals)) * 4) : 10   // one wild quarter doesn't flatten the rest
+  const max = Math.max(1, cap * 1.1)
+  const W = 600, H = 150, top = 8, n = pts.length + (h.now != null ? 1 : 0), bw = W / n
+  const y = (v: number) => top + (max - Math.min(v, max)) / max * (H - top)
+  const cx = (i: number) => i * bw + bw / 2
+  const segs: string[] = []
+  let cur = ''
+  pts.forEach((p, i) => { if (p.pe == null) { if (cur) segs.push(cur); cur = '' } else cur += `${cur ? 'L' : 'M'}${cx(i)},${y(p.pe)}` })
+  if (cur) segs.push(cur)
+  const sel = hi != null ? pts[hi] : null
+  const COLOR = '#b8890a'                       // the second slot of the app's validated chart palette (EPS bars use the first)
+  return (
+    <figure className="min-w-0" aria-label="P/E by quarter">
+      <figcaption className="flex flex-wrap items-center gap-x-3 px-1 text-[11px]">
+        <span className="label">P/E by quarter</span>
+        {h.median != null && <span className="flex items-center gap-1"><svg width="14" height="8" aria-hidden="true"><line x1="0" x2="14" y1="4" y2="4" stroke="var(--muted)" strokeDasharray="3 2" /></svg><span className="text-muted">median {f2(h.median)}</span></span>}
+        {sel ? <span className="num text-fg">{sel.label}: {sel.pe != null ? <b>P/E {f2(sel.pe)}</b> : <b className="text-bear">loss (no P/E)</b>} <span className="text-muted">· price {f2(sel.price)} · 12m EPS {f4(sel.ttm)}</span></span>
+          : h.now != null && <span className="num text-fg">Now: <b>P/E {f2(h.now)}</b></span>}
+      </figcaption>
+      <svg viewBox={`0 0 ${W} ${H + 16}`} className="h-auto w-full" role="img" onMouseLeave={() => setHi(null)}
+           aria-label={`P/E at each quarter-end${h.median != null ? `, median ${f2(h.median)}` : ''}${h.now != null ? `, now ${f2(h.now)}` : ''}`}>
+        {h.median != null && <line x1={0} x2={W} y1={y(h.median)} y2={y(h.median)} stroke="var(--muted)" strokeDasharray="5 4" strokeOpacity="0.8" />}
+        {segs.map((d, i) => <path key={i} d={d} fill="none" stroke={COLOR} strokeWidth={2} />)}
+        {pts.map((p, i) => (
+          <g key={p.period} onMouseEnter={() => setHi(i)}>
+            <rect x={i * bw} y={0} width={bw} height={H} fill="transparent" />
+            {p.pe != null
+              ? <circle cx={cx(i)} cy={y(p.pe)} r={hi === i ? 5 : 3.5} fill={COLOR} stroke="var(--panel)" strokeWidth={1.5}><title>{`${p.label}: P/E ${f2(p.pe)}`}</title></circle>
+              : <text x={cx(i)} y={H - 4} fontSize="9" textAnchor="middle" fill="var(--bear)">loss</text>}
+            <text x={cx(i)} y={H + 12} fontSize="9" textAnchor="middle" fill="var(--muted)">{p.label.slice(4)}</text>
+          </g>
+        ))}
+        {h.now != null && (
+          <g>
+            <circle cx={cx(pts.length)} cy={y(h.now)} r={4.5} fill="none" stroke={COLOR} strokeWidth={2}><title>{`Now: P/E ${f2(h.now)}`}</title></circle>
+            <text x={cx(pts.length)} y={H + 12} fontSize="9" textAnchor="middle" fill="var(--text)">now</text>
+          </g>
+        )}
+      </svg>
+    </figure>
+  )
+}
+
 function TypeIn({ symbol, period, label, onSaved }: { symbol: string; period: string; label: string; onSaved: () => void }) {
   const [v, setV] = useState('')
   const [busy, setBusy] = useState(false)
@@ -161,19 +216,36 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
 
           {/* values at P/Es */}
           <div className="space-y-2">
-            {d.grid!.length > 0 ? (
+            {d.grid_note && (
+              <div className={`border px-2 py-1.5 text-[12px] ${d.grid_basis === 'ttm' ? 'border-line' : 'border-warn/60'}`} role="note">
+                <b className={d.grid_basis === 'ttm' ? 'text-fg' : 'text-warn'}>{d.grid_basis === 'ttm' ? 'Valued on the last 12 months' : d.grid_basis === 'book' ? 'No P/E values: valued on book instead' : 'No values for this stock yet'}</b>
+                <p className="mt-0.5 text-muted">{d.grid_note}</p>
+              </div>
+            )}
+            {d.grid!.length > 0 && (
               <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]" aria-label="Values at several P/E ratios">
-                <thead><tr><th><Explain k="value_at_pe">Value at a P/E</Explain></th><th className="text-right">P/E</th><th className="text-right">Value<Ccy c={ccy} what="Values (share prices)" /></th><th className="text-right">Increase</th></tr></thead>
+                <thead><tr><th><Explain k="value_at_pe">Value at a P/E</Explain>{d.grid_basis === 'ttm' && <span className="ml-1 font-normal normal-case text-muted">(last 12 months' EPS)</span>}</th><th className="text-right">P/E</th><th className="text-right">Value<Ccy c={ccy} what="Values (share prices)" /></th><th className="text-right">Increase</th></tr></thead>
                 <tbody>{d.grid!.map(g => (
                   <tr key={g.label + g.per}><td>{g.label}</td><td className="text-right">{f4(g.per)}</td><td className="text-right"><b className="text-fg">{f2(g.value)}</b></td>
                     <td className={`text-right ${tone(g.increase)}`}>{pctf(g.increase, 0)}</td></tr>
                 ))}</tbody>
               </table></div>
-            ) : <p className="text-[12px] text-muted">No values: {c.complete ? 'the forward TTM is not a profit or there is no price' : 'the card is incomplete'}.</p>}
+            )}
+            {(d.book_grid?.length ?? 0) > 0 && (
+              <div className="scroll-thin overflow-x-auto"><table className="bb-table num w-full text-[12px]" aria-label="Values at multiples of book value">
+                <thead><tr><th>Value at a price-to-book</th><th className="text-right">P/BV</th><th className="text-right">Value<Ccy c={ccy} what="Values (share prices)" /></th><th className="text-right">Increase</th></tr></thead>
+                <tbody>{d.book_grid!.map(g => (
+                  <tr key={g.label + g.per}><td>{g.label}</td><td className="text-right">{f4(g.per)}</td><td className="text-right"><b className="text-fg">{f2(g.value)}</b></td>
+                    <td className={`text-right ${tone(g.increase)}`}>{pctf(g.increase, 0)}</td></tr>
+                ))}</tbody>
+              </table></div>
+            )}
             <div className="flex flex-wrap items-center gap-1 text-[11px]">
-              <label className="flex items-center gap-1">Add a P/E <input className="input w-16 !py-0.5 text-[11px] num" inputMode="decimal" value={extra} onChange={e => setExtra(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && addPe()} aria-label="Another P/E to value it at" /></label>
-              <button className="btn !px-2 !py-0.5 text-[11px]" onClick={addPe}>Add</button>
+              {d.grid!.length > 0 && <>                {/* only where there are values at a P/E to add to */}
+                <label className="flex items-center gap-1">Add a P/E <input className="input w-16 !py-0.5 text-[11px] num" inputMode="decimal" value={extra} onChange={e => setExtra(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && addPe()} aria-label="Another P/E to value it at" /></label>
+                <button className="btn !px-2 !py-0.5 text-[11px]" onClick={addPe}>Add</button>
+              </>}
               {d.peers && <span className="text-muted">Sector ({d.peers.sector ?? '?'}) median {f4(d.peers.sector_median)} from {d.peers.sector_n} companies · market median {f4(d.peers.market_median)}{d.peers.market_pe ? ` · CSE market P/E ${f4(d.peers.market_pe)}` : ''}</span>}
             </div>
             <table className="bb-table w-full table-fixed text-[12px] [&_td]:!whitespace-normal [&_td]:break-words" aria-label="The earnings signal">
@@ -199,7 +271,10 @@ export default function EarningsCard({ symbol }: { symbol: string }) {
           {x.seasonality?.note && <span className="chip bg-panel-3 !h-auto !whitespace-normal !normal-case !font-normal text-muted">{x.seasonality.note}</span>}
         </div>
 
-        <div className="card max-w-[760px] p-2"><EpsBars quarters={d.quarters!} currency={ccy} /></div>
+        <div className="grid gap-2 lg:grid-cols-2 [&>*]:min-w-0">
+          <div className="card p-2"><EpsBars quarters={d.quarters!} currency={ccy} /></div>
+          {d.pe_history && <div className="card p-2"><PeHistory h={d.pe_history} /></div>}
+        </div>
 
         {d.quality!.length > 0 && <ul className="space-y-0.5 text-[11px] text-muted" aria-label="Data quality">{d.quality!.map(q => <li key={q}>• {q}</li>)}</ul>}
         {d.latest!.status !== 'verified' && !d.pending_statement && (

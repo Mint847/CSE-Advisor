@@ -205,6 +205,11 @@ class FinancialReport(Base):
     path: Mapped[str] = mapped_column(String(300))
     # the earnings reader's result for this statement: verified | unverified | no_eps | unreadable | skipped (None = not read)
     eps_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # the cash flow reader's result (cashflow_data.read_report): verified | unverified | none | unreadable | skipped (None = not read)
+    cf_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # when this statement was read again for its comparative column (restated figures), loans / deposits and borrowings
+    # (2 Dec 2026): statements read before then are re-read once, newest first, within the nightly budget
+    cf_rev: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class EarningsQuarter(Base):
@@ -248,6 +253,164 @@ class EarningsCompany(Base):
     net_income_ttm: Mapped[float | None] = mapped_column(Float, nullable=True)    # LKR
     ratios_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     net_margin_ttm: Mapped[float | None] = mapped_column(Float, nullable=True)    # percent
+    # TradingView's latest balance-sheet / cash-flow / rate figures for the intrinsic value (analysis/intrinsic.py), as at
+    # `ratios_at`: total_debt, cash, net_debt, total_equity, oper_income_ttm, ebitda_ttm, interest_rate (% on debt),
+    # beta_1y, beta_5y, payout_ttm, roe_fy, fy_end (ISO), fy (year), enterprise_value. Display only.
+    tv_fin: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class CashFlow(Base):
+    """The three cash flows (operating, investing, financing) plus capex and free cash flow, per company and period.
+
+    period_type: 'Q' (one quarter), 'YTD' (as printed: the financial year to date, `months` long), 'FY' (a full financial
+    year), 'TTM' (last twelve months, TradingView's). Amounts in LKR; outflows negative, as printed. Sources: 'pdf' (read
+    from the interim statement's cash flow page), 'tv' (TradingView), 'manual'; 'derived' = a quarter worked out as this
+    year-to-date minus the last. `status`: verified (the three add up to the printed change in cash, and/or TradingView
+    agrees) | unverified | mismatch (the statement and TradingView disagree by more than 15%: both kept in `detail`)."""
+    __tablename__ = "cash_flows"
+    __table_args__ = (UniqueConstraint("symbol", "period_end", "period_type"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    period_end: Mapped[date] = mapped_column(Date)
+    period_type: Mapped[str] = mapped_column(String(4))
+    months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cfo: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cfi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cff: Mapped[float | None] = mapped_column(Float, nullable=True)
+    capex: Mapped[float | None] = mapped_column(Float, nullable=True)            # negative (cash paid for property, plant, intangibles)
+    fcf: Mapped[float | None] = mapped_column(Float, nullable=True)              # cfo + capex
+    dividends_paid: Mapped[float | None] = mapped_column(Float, nullable=True)   # negative, to the parent's shareholders
+    net_change: Mapped[float | None] = mapped_column(Float, nullable=True)       # printed net increase / (decrease) in cash
+    borrowing_raised: Mapped[float | None] = mapped_column(Float, nullable=True) # new loans / debentures / debt issued (financing inflows)
+    cash_end: Mapped[float | None] = mapped_column(Float, nullable=True)         # cash and cash equivalents at the end (a balance, not a flow)
+    source: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12), default="unverified")
+    entity: Mapped[str | None] = mapped_column(String(10), nullable=True)        # 'Group' | 'Company' (which column was read)
+    report_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    check: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class BankFigure(Base):
+    """A bank's or finance company's customer loans and deposits on one balance-sheet date, read from the statement of
+    financial position in its interim statement (analysis/bank_parser.py; TradingView has none for CSE banks). Display
+    only. Loans include leases and hire purchase for finance companies. Amounts in LKR."""
+    __tablename__ = "bank_figures"
+    __table_args__ = (UniqueConstraint("symbol", "period_end"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    period_end: Mapped[date] = mapped_column(Date)
+    loans: Mapped[float | None] = mapped_column(Float, nullable=True)
+    deposits: Mapped[float | None] = mapped_column(Float, nullable=True)
+    entity: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    source: Mapped[str] = mapped_column(String(10), default="pdf")            # pdf = this date's own statement; pdf_prior = a later one's comparative
+    report_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class AnnualFigure(Base):
+    """TradingView's yearly history (up to 20 financial years) per listed company: the long record the intrinsic value
+    leans on (free cash flow, profit, revenue, EBITDA, debt, dividends). `fy_end` is the financial year's last day."""
+    __tablename__ = "annual_figures"
+    __table_args__ = (UniqueConstraint("symbol", "fy_end"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    fy_end: Mapped[date] = mapped_column(Date)
+    revenue: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gross_profit: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ebitda: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_income: Mapped[float | None] = mapped_column(Float, nullable=True)
+    eps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fcf: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_debt: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_assets: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(10), default="tv")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class LevelBook(Base):
+    """Each watched stock's levels that can break (breakouts/levels.py), rebuilt each evening: chart-pattern lines, SMC swing
+    highs / lows (daily and weekly), support / resistance, 52-week high / low, trendlines; with the ATR, the 20-day average
+    volume and the volume-by-time-of-day profile the live watcher measures a break against."""
+    __tablename__ = "level_book"
+    symbol: Mapped[str] = mapped_column(String(40), primary_key=True)
+    market: Mapped[str] = mapped_column(String(4), default="cse")            # cse | glb
+    date: Mapped[date] = mapped_column(Date)                                 # the last daily bar it was built from
+    close: Mapped[float | None] = mapped_column(Float, nullable=True)
+    atr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    avg_vol: Mapped[float | None] = mapped_column(Float, nullable=True)      # 20-session average volume
+    source: Mapped[str | None] = mapped_column(String(10), nullable=True)    # yours | liquid | glb
+    levels: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    profile: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)    # cumulative share of a day's volume by 5-min slot
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class BreakoutEvent(Base):
+    """One stage of one level breaking on one day (breakouts/live.py, eod.py): setup (heads-up), break, confirmed, fake-out,
+    failed. Kept for the alert's track record (r1 / r5 / r20 against the ASPI, filled in later)."""
+    __tablename__ = "breakout_events"
+    __table_args__ = (UniqueConstraint("symbol", "level_id", "stage", "day"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(40), index=True)
+    market: Mapped[str] = mapped_column(String(4), default="cse")
+    level_id: Mapped[str] = mapped_column(String(40))
+    stage: Mapped[str] = mapped_column(String(12))                           # setup | break | break_novol | confirmed | weak | fakeout | failed
+    direction: Mapped[str] = mapped_column(String(4))                        # up | down
+    scenario: Mapped[str] = mapped_column(String(12))                        # pattern | smc | level | trendline
+    kind: Mapped[str] = mapped_column(String(30))                            # bull_flag, bos, choch, resistance, high_52w ...
+    name: Mapped[str] = mapped_column(String(160))
+    level: Mapped[float] = mapped_column(Float)
+    price: Mapped[float] = mapped_column(Float)
+    rvol: Mapped[float | None] = mapped_column(Float, nullable=True)         # volume against normal for this time of day
+    volume_ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    priority: Mapped[str] = mapped_column(String(6), default="normal")       # high | normal
+    day: Mapped[date] = mapped_column(Date, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    r1: Mapped[float | None] = mapped_column(Float, nullable=True)           # move after 1 / 5 / 20 sessions (signed in the
+    r5: Mapped[float | None] = mapped_column(Float, nullable=True)           # break's direction) against the ASPI
+    r20: Mapped[float | None] = mapped_column(Float, nullable=True)
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class BreakoutBar(Base):
+    """Daily bars (with highs and lows) from TradingView for the liquid stocks nobody tracks: the CSE's closing data
+    (market_closes) has no high or low, which the pattern and swing detectors need. Kept apart from prices_daily so these
+    stocks do not count as tracked."""
+    __tablename__ = "breakout_bars"
+    __table_args__ = (UniqueConstraint("symbol", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    open: Mapped[float] = mapped_column(Float)
+    high: Mapped[float] = mapped_column(Float)
+    low: Mapped[float] = mapped_column(Float)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class IntrinsicValue(Base):
+    """Nightly snapshot of each listed company's intrinsic value and cash flow reading (display; the screener's columns and
+    the value study read it). Per-share values in LKR."""
+    __tablename__ = "intrinsic_values"
+    __table_args__ = (UniqueConstraint("symbol", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(20), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    base: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bear: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bull: Mapped[float | None] = mapped_column(Float, nullable=True)
+    mos: Mapped[float | None] = mapped_column(Float, nullable=True)              # base / price - 1
+    model: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    profile: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    grade: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    stage: Mapped[str | None] = mapped_column(String(14), nullable=True)         # cash flow life-cycle stage
+    fcf_yield: Mapped[float | None] = mapped_column(Float, nullable=True)        # percent
+    implied_growth: Mapped[float | None] = mapped_column(Float, nullable=True)   # percent a year the price assumes
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class MarketClose(Base):
@@ -811,7 +974,19 @@ class JobRun(Base):
     message: Mapped[str | None] = mapped_column(Text)
 
 
-engine = create_engine(database_url(), future=True, connect_args={"timeout": 20} if database_url().startswith("sqlite") else {})   # wait up to 20 s for a lock
+def _engine_args(url: str) -> dict[str, Any]:
+    if not url.startswith("sqlite"):
+        return {}
+    args: dict[str, Any] = {"connect_args": {"timeout": 20}}                     # wait up to 20 s for a write lock
+    if ":memory:" not in url and url.rstrip("/") != "sqlite:":
+        # more connections than SQLAlchemy's default 5 + 10, and longer to get one: the watchers, the evening run and the
+        # pages people have open all read at once (WAL lets them), and the Pi is slow; with 15 the pool ran dry for
+        # 30 s during an evening run (4 Dec 2026). An SQLite connection costs a few MB at most.
+        args.update(pool_size=10, max_overflow=30, pool_timeout=60)
+    return args
+
+
+engine = create_engine(database_url(), future=True, **_engine_args(database_url()))
 
 
 @event.listens_for(engine, "connect")

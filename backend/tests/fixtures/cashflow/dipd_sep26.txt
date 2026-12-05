@@ -1,0 +1,80 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 10
+Page 9
+Group Company
+Audited Audited Unaudited Unaudited Unaudited* Unaudited 
+Year to Year to 06 months to 06 months to 06 months to 06 months to
+31/03/2026 31/03/2026 30/09/2026 30/09/2025 30/09/2026 30/09/2025
+Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000
+Cash flows from operating activities
+6,645,614       1,714,702    Cash generated from operations (Note A) 3,393,627       2,296,170       3,561,808       (279,306)         
+(971,518)         (297,640)      Interest paid (807,521)         (528,205)         (313,122)         (139,707)         
+(1,339,288)      (350,338)      Taxes paid (1,253,669)      (793,110)         (740,018)         (200,339)         
+(517,452)         (60,012)        Retiring gratuity paid (396,797)         (260,669)         (53,365)           (26,318)           
+(2,886)             (1,897)          Release in defined benefit obligation due to employee transfers -                  -                  -                  -                  
+(1,217)             -               Agents' indemnity paid (6,436)             -                  -                  -                  
+3,813,252       1,004,815    Net cash flow from operating activities 929,204          714,186          2,455,303       (645,669)         
+Cash flows from investing activities 
+(7,845,344)      (3,936,098)   Purchase & construction of property,plant and equipment (4,215,234)      (2,780,686)      (2,650,113)      (902,328)         
+(220,925)         (220,925)      Acquisition of right of use assets -                  -                  -                  -                  
+(385,801)         (231,120)      Purchase of formers (moulds) (179,947)         (139,242)         (119,506)         (85,131)           
+(22,071)           -               Acquisition of intangible assets (6,339)             -                  -                  -                  
+19,287            -               Grants received 4,960              14,955            -                  -                  
+58,011            7,300           ` Proceeds from disposal of property, plant and equipment 67,513            14,992            18,177            -                  
+31,859            -               Development cost (net) incurred on biological assets net of harvest (4,894)             10,203            -                  -                  
+(2,357,774)      (1,147)          Net Investment in other non current financial assets (508,887)         (258,536)         351                 125                 
+621,397          19,125         Interest and dividend received 441,016          318,086          10,326            819                 
+-                  335,500       Dividend received from subsidiary companies -                  -                  44,000            66,000            
+-                  738,083       Net cash and bank balance acquired on amalgamation -                  -                  -                  738,083          
+(10,322,286)    (3,289,281)   Net cash flows from investing activities (4,401,812)      (2,820,228)      (2,696,766)      (182,432)         
+Cash flows from financing activities 
+5,075,238       2,000,000    Long term loans obtained 1,388,915       2,645,273       -                  -                  
+(1,977,367)      (366,105)      Repayment of long term loans (1,016,186)      (933,792)         (34,203)           (183,052)         
+(105,239)         (62,547)        Capital payment on lease liabilities (40,707)           (33,686)           (20,901)           (8,365)             
+(1,396,825)      (1,396,825)   Dividend paid to equity holders of the parent (977,745)         (702,037)         (977,745)         (702,037)         
+(278,739)         -               Dividend paid to shareholders with non-controlling interest (49,694)           (68,895)           -                  -                  
+1,146,787       734,525       Net movement of short term loans 3,082,499       1,127,373       1,063,725       1,281,805       
+2,463,855       909,048       Net cash flows from financing activities 2,387,081       2,034,235       30,875            388,351          
+(3,824,254)      (1,375,418)   Net increase / (decrease ) in cash & cash equivalents (1,085,527)      (71,807)           (210,587)         (439,751)         
+6,404,355       (268,300)      Cash & cash equivalents at beginning of the period 2,580,101       6,404,355       (1,643,718)      (268,300)         
+2,580,101       (1,643,718)   Cash & cash equivalents at end of the period (Note B) 1,494,574       6,332,548       (1,854,305)      (708,051)         
+A Cash generated from operations
+6,834,215       2,720,515    Profit before tax 3,987,971       3,246,599       1,922,509       893,682          
+Adjustments for:
+971,518          297,640       Interest cost 807,521          528,205          313,122          139,707          
+(20,881)           -               Share of (profit)/loss of equity accounted investees 19,964            (7,276)             -                  -                  
+16,058            -               Loss/(gain) on change in fair value of produce on bearer biological assets (89)                  -                  -                  -                  
+(110,291)         -               (Gain) on fair value change in consumable biological assets -                  (622)                -                  -                  
+2,788,495       486,139       Depreciation on property, plant and equipment 1,395,485       1,118,274       327,025          181,564          
+49,532            -               Write off of property, plant and equipment -                  -                  -                  -                  
+213,839          85,231         Depreciation on right of use assets 117,053          113,429          48,919            35,736            
+145,774          60,852         Impairment of formers 89,156            41,884            40,207            32,560            
+31,579            15,905         Write-off & breakages of formers 39,275            14,363            15,235            8,522              
+85,115            -               Amortisation of intangible assets 35,433            36,562            -                  -                  
+(30,036)           (7,300)          (Gain) on disposal of property, plant & equipment (51,142)           (8,063)             (16,949)           -                  
+(49,424)           -               Amortisation of grants (28,245)           (24,823)           -                  -                  
+17,464            (18,308)        Impairment provision for / (reversal of) bad & doubtful debts 45,891            48,708            32,880            (2,443)             
+794,988          168,065       Provision for retiring gratuity 545,520          553,743          111,515          92,600            
+11,671            -               Provision for agents' indemnity fund 6,110              4,785              -                  -                  
+-                  (150,000)      Impairment reversal on investment -                  -                  -                  -                  
+129,393          42,431         Provision for slow-moving / obsolete inventories (24,095)           38,615            15,930            8,092              
+(621,397)         (354,625)      Interest and dividend income (441,016)         (318,086)         (54,326)           (66,819)           
+380,176          19,729         Differences of exchange on translation of foreign entities & operations 199,489          564,628          16,260            41                   
+11,637,788     3,366,274    6,744,281       5,950,925       2,772,327       1,323,242       
+(3,068,839)      (156,228)      (Increase) / decrease in trade and other receivables (6,262,445)      (4,147,281)      (2,542,412)      (1,609,731)      
+(1,899,038)      (1,607,254)   (Increase) / decrease in advances and prepayments 605,118          (386,572)         692,600          (300,761)         
+(1,072,593)      (729,436)      (Increase) / decrease in inventories  494,703          1,856,887       550,905          216,534          
+1,048,295       841,347       Increase / (decrease) in trade and other payables 1,811,970       (977,789)         2,088,388       91,411            
+(4,992,176)      (1,651,572)   (3,350,654)      (3,654,755)      789,482          (1,602,548)      
+6,645,613       1,714,702    3,393,627       2,296,170       3,561,808       (279,306)         
+B Analysis of cash & cash equivalents at end of the period
+1,561,695       337,782       Cash at bank and in hand 2,359,647       1,632,251       754,332          679,915          
+4,414,757       -               Short term deposits 3,899,381       6,926,246       -                  -                  
+(3,396,351)      (1,981,500)   Bank overdraft (4,764,454)      (2,225,949)      (2,608,637)      (1,387,966)      
+2,580,101       (1,643,718)   1,494,574       6,332,548       (1,854,305)      (708,051)         
+The notes to the financial statements on page 10 and 11 form an integral part of the financial statements.
+The figures in brackets indicate deductions
+DIPPED  PRODUCTS  PLC
+STATEMENT OF CASH FLOWS
+CompanyGroup
+* The current period includes post-amalgamation results of D P L Premier Gloves Limited  (refer Note 5), which affects comparability with  prior period.

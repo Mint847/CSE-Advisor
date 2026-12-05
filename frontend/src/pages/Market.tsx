@@ -117,7 +117,8 @@ export default function Market() {
               <thead><tr><th className="text-left">Sector</th><th>Index</th><th>Chg%</th><th>Turnover</th><th className="text-left">Your stocks</th></tr></thead>
               <tbody>{(m.sectors?.rows ?? []).map(r => (
                 <tr key={r.code}>
-                  <td className="text-left"><span className="text-amber">{r.code}</span> <span className="text-muted">{r.name}</span></td>
+                  <td className="text-left"><Link to={`/?view=sectors&sector=${encodeURIComponent(r.code)}`} className="hover:underline" title={`Every stock in ${r.name} (Sectors tab)`}>
+                    <span className="text-amber">{r.code}</span> <span className="text-muted">{r.name}</span></Link></td>
                   <td className="num">{fmt(r.value)}</td>
                   <td className={`num ${(r.change_pct ?? 0) >= 0 ? 'text-bull' : 'text-bear'}`}>{r.change_pct != null ? `${r.change_pct >= 0 ? '+' : ''}${r.change_pct.toFixed(2)}%` : '–'}</td>
                   <td className="num">{r.turnover != null ? `${(r.turnover / 1e6).toFixed(1)}M` : '–'}</td>
@@ -127,7 +128,7 @@ export default function Market() {
               {!m.sectors?.rows.length && <tr><td colSpan={5} className="text-muted">Recorded each evening from CSE's sector list.</td></tr>}</tbody>
             </table>
           </div>
-          <p className="mt-1 text-[11px] text-muted">S&amp;P/CSE sector indices. CSE doesn't say which sector a stock is in, so set it per stock in SET &lt;GO&gt; to see it here and on the stock page.</p>
+          <p className="mt-1 text-[11px] text-muted">S&amp;P/CSE sector indices. Click a sector for every stock in it (home › Sectors). CSE doesn't say which sector a stock is in, so it is taken from TradingView's industry with a fix list for conglomerates.</p>
         </Section>
       </div>
 

@@ -70,16 +70,17 @@ def _api(method: str, data: dict | None = None, files: dict | None = None, timeo
             time.sleep(1.5 * (attempt + 1))
 
 
-def send_text(text: str, chat: str | None = None) -> None:
+def send_text(text: str, chat: str | None = None, urgent: bool = False) -> None:
     """A message to the owner (chat=None) goes to their phone's notifications first (notify.route), and to Telegram
     as notify decides (both during the first week, then only when no phone took it); a reply to a Telegram command
-    (chat given) goes straight back to that chat."""
+    (chat given) goes straight back to that chat. `urgent` (a breakout with a volume spike...): a loud phone notification
+    that stays on screen, and Telegram as well whatever the push setting."""
     if _muted and chat is None:
         return
     if chat is None:
         try:
             from . import notify
-            if not notify.route(text):
+            if not notify.route(text, urgent=urgent) and not urgent:
                 return
         except Exception as exc:  # noqa: BLE001 - push trouble must never stop the Telegram message
             log.warning("push routing failed: %s", exc)

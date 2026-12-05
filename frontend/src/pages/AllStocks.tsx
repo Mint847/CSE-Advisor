@@ -12,7 +12,8 @@ type Key = 'ticker' | 'name' | 'sector' | 'last' | 'chg' | 'volume' | 'turnover'
 type Filter = 'all' | 'mine' | 'cand' | 'traded'
 /** JKH for an ordinary share; TKYO.X for the non-voting share (same company, another security). */
 const CSV: CsvColumn<AllStock>[] = [
-  { header: 'Ticker', get: r => r.symbol.split('.')[0] }, { header: 'Name', get: r => r.name }, { header: 'Sector', get: r => r.sector }, { header: 'Industry', get: r => r.industry },
+  { header: 'Ticker', get: r => r.symbol.split('.')[0] }, { header: 'Name', get: r => r.name }, { header: 'Sector (S&P/CSE)', get: r => r.cse_sector },
+  { header: 'Sector (TradingView)', get: r => r.sector }, { header: 'Industry', get: r => r.industry },
   { header: 'Price', get: r => r.price }, { header: 'Change today %', get: r => r.change_pct }, { header: 'Volume', get: r => r.volume }, { header: 'Turnover (LKR)', get: r => r.turnover },
   { header: 'Market cap (LKR)', get: r => r.market_cap }, { header: 'Volatility 1Y %', get: r => (r.quant?.vol == null ? null : r.quant.vol * 100) }, { header: 'Sharpe 1Y', get: r => r.quant?.sharpe },
   { header: 'Beta 1Y', get: r => r.quant?.beta }, { header: 'Worst fall 1Y %', get: r => (r.quant?.mdd == null ? null : r.quant.mdd * 100) },
@@ -50,7 +51,7 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
       switch (sort.key) {
         case 'ticker': return label(r.symbol)
         case 'name': return r.name.toLowerCase()
-        case 'sector': return (r.sector ?? '~').toLowerCase()
+        case 'sector': return (r.cse_sector ?? '~').toLowerCase()
         case 'last': return r.price ?? -1
         case 'chg': return r.change_pct ?? -999
         case 'volume': return r.volume ?? -1
@@ -67,11 +68,11 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
     }
     return (data?.rows ?? [])
       .filter(r => !needle || label(r.symbol).toLowerCase().includes(needle) || r.name.toLowerCase().includes(needle))
-      .filter(r => !sector || r.sector === sector)
+      .filter(r => !sector || r.cse_sector === sector)
       .filter(r => filter === 'all' ? true : filter === 'mine' ? mine(r) : filter === 'cand' ? !!r.candidate?.qualifies : (r.turnover ?? 0) > 0)
       .sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir })
   }, [data, q, filter, sort, sector])
-  const sectors = useMemo(() => [...new Set((data?.rows ?? []).map(r => r.sector).filter((s): s is string => !!s))].sort(), [data])
+  const sectors = useMemo(() => [...new Set((data?.rows ?? []).map(r => r.cse_sector).filter((s): s is string => !!s))].sort(), [data])
 
   const th = (key: Key, label: string, cls = '') => (
     <th className={cls} aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
@@ -105,6 +106,8 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
             <option value="">All sectors</option>{sectors.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
+        {sector && <button className="btn !py-0 text-[11px]" onClick={() => nav(`/?view=sectors&sector=${encodeURIComponent(sector)}`)}
+                           title="This sector on the Sectors tab: its index, breadth and the engines' verdicts">Open {sector} in Sectors</button>}
         <span className="ml-auto flex items-center gap-2 text-[11px] text-muted">{rows.length} shown<ExportCsv name="all-stocks" columns={CSV} rows={rows} /></span>
       </div>
       {err && <div className="p-2"><ErrorBox msg={err} /></div>}
@@ -136,7 +139,7 @@ export default function AllStocks({ onChanged }: { onChanged: () => void }) {
                       title={open ? undefined : 'Open the quote card (add it to a list to analyse it)'}>
                     <td className="font-semibold text-amber">{label(r.symbol)}</td>
                     <td className="hidden max-w-[260px] truncate text-muted md:table-cell" title={r.name}>{r.name}</td>
-                    <td className="hidden max-w-[150px] truncate text-muted lg:table-cell" title={r.industry ?? undefined}>{r.sector ?? '–'}</td>
+                    <td className="hidden max-w-[150px] truncate text-muted lg:table-cell" title={`TradingView: ${r.sector ?? '–'} · ${r.industry ?? '–'}`}>{r.cse_sector ?? '–'}</td>
                     <td className="text-right font-semibold num">{fmt(r.price)}</td>
                     <td className={`text-right num ${r.change_pct == null ? 'text-muted' : r.change_pct >= 0 ? 'text-bull' : 'text-bear'}`}>
                       {r.change_pct == null ? '–' : `${r.change_pct >= 0 ? '+' : ''}${r.change_pct.toFixed(2)}`}</td>

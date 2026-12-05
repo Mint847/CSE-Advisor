@@ -101,11 +101,13 @@ def owner_subs(s: Any) -> list[PushSub]:
 
 # ---------------------------------------------------------------- sending
 def _send_one(sub: PushSub, payload: dict[str, Any], vapid: Any) -> str:
-    """'ok' | 'gone' (the subscription no longer exists) | 'fail'."""
+    """'ok' | 'gone' (the subscription no longer exists) | 'fail'. An urgent payload asks the push service to deliver
+    at once (Urgency: high) even to a phone saving battery."""
     from pywebpush import WebPushException, webpush
     try:
         webpush({"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}}, data=json.dumps(payload),
-                vapid_private_key=vapid, vapid_claims={"sub": sub.origin or "https://localhost"}, ttl=12 * 3600, timeout=15)
+                vapid_private_key=vapid, vapid_claims={"sub": sub.origin or "https://localhost"}, ttl=12 * 3600, timeout=15,
+                headers={"Urgency": "high"} if payload.get("urgent") else None)
         return "ok"
     except WebPushException as exc:
         code = getattr(getattr(exc, "response", None), "status_code", None)
@@ -116,13 +118,17 @@ def _send_one(sub: PushSub, payload: dict[str, Any], vapid: Any) -> str:
         return "fail"
 
 
-def push(subs: list[PushSub], title: str, body: str, url: str = "/", tag: str | None = None, send: Any = None) -> dict[str, int]:
-    """Push to these devices (network first), then record the outcome in one short write."""
+def push(subs: list[PushSub], title: str, body: str, url: str = "/", tag: str | None = None, send: Any = None,
+         urgent: bool = False) -> dict[str, int]:
+    """Push to these devices (network first), then record the outcome in one short write. `urgent`: the phone keeps it
+    on screen until dismissed and vibrates (frontend/public/sw.js)."""
     if not subs:
         return {"ok": 0, "fail": 0, "gone": 0}
     vapid = _vapid() if send is None else None
     send = send or (lambda sub, payload: _send_one(sub, payload, vapid))
     payload = {"title": title, "body": body, "url": url, "tag": tag or f"cse-{datetime.utcnow():%H%M%S%f}"}
+    if urgent:
+        payload["urgent"] = True
     results = {sub.id: send(sub, payload) for sub in subs}
     with SessionLocal.begin() as s:
         for sid, res in results.items():
@@ -141,7 +147,7 @@ def push(subs: list[PushSub], title: str, body: str, url: str = "/", tag: str | 
     return out
 
 
-def route(text: str, url: str = "/", send: Any = None, now: datetime | None = None) -> bool:
+def route(text: str, url: str = "/", send: Any = None, now: datetime | None = None, urgent: bool = False) -> bool:
     """Push a message for the owner to their devices. Returns True when Telegram should send it too."""
     if not cfg()["enabled"]:
         return True
@@ -152,7 +158,7 @@ def route(text: str, url: str = "/", send: Any = None, now: datetime | None = No
     if not subs or (st.get("forced") and st.get("mode") == "telegram"):
         return True                                              # nothing to push to, or Telegram only by choice
     title, body = plain(text)
-    res = push(subs, title, body, url, send=send)
+    res = push(subs, title, body, url, send=send, urgent=urgent)
     delivered = res["ok"] > 0
     with SessionLocal.begin() as s:
         st = state(s)

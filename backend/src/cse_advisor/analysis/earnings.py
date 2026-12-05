@@ -182,6 +182,88 @@ def market_pe(s: Session) -> float | None:
     return m.per if m else None
 
 
+def market_pbv(s: Session) -> float | None:
+    m = s.scalar(select(MarketDaily).where(MarketDaily.pbv.is_not(None)).order_by(MarketDaily.date.desc()))
+    return m.pbv if m else None
+
+
+# ---------------------------------------------------------------- what the share is worth at several multiples (4 Dec 2026)
+def values_at(c: dict[str, Any], price: float | None, extra: list[tuple[str, float]], latest_row: EarningsQuarter,
+              nav: dict[str, Any] | None, mkt_pbv: float | None, name: str) -> dict[str, Any]:
+    """The card's value table and, when it can't be on the forward EPS, what it uses instead and why:
+    - forward 12 months' EPS (the analysts' method) when it is a profit;
+    - the last 12 months' EPS when only the forward figure is a loss (the latest quarter lost money and the forward
+      figure assumes it repeats);
+    - multiples of book value (net assets per share) when the last 12 months are a loss too: a P/E means nothing then;
+    - nothing, with the reason, when four quarters in a row aren't there yet or there's no price."""
+    out: dict[str, Any] = {"grid": [], "grid_basis": None, "grid_note": None, "book_grid": []}
+    if not c.get("complete"):
+        out["grid_note"] = (f"Values need four quarters of EPS in a row, and these are missing: {c.get('reason', '').replace('missing quarter ', '')}. "
+                            "They fill in when TradingView or the statements have them; you can also type a quarter's EPS in from its statement.")
+        return out
+    if not price:
+        out["grid_note"] = "There is no share price for this company yet, so no values can be worked out."
+        return out
+    fwd, ttm = c["fwd_ttm"], c["ttm"]
+    if fwd > 0:
+        out.update(grid=value_grid(fwd, price, c.get("pe"), extra), grid_basis="forward")
+        return out
+    if ttm > 0:
+        out.update(grid=value_grid(ttm, price, c.get("pe"), extra), grid_basis="ttm",
+                   grid_note=(f"The forward 12 months' EPS is a loss ({fwd:,.4f}): it assumes the next quarter repeats the latest one, which lost "
+                              f"money ({latest_row.eps:,.4f}). So the values below use the last 12 months' EPS ({ttm:,.4f}) instead."))
+        return out
+    note = (f"{name} made a loss over the last 12 months (EPS {ttm:,.4f}), so a P/E means nothing and there are no values at a P/E.")
+    if nav and nav.get("value") and nav["value"] > 0:
+        b = nav["value"]
+        rows = [("Current P/BV", price / b), ("Book value", 1.0)]
+        if mkt_pbv:
+            rows.append(("CSE market P/BV", float(mkt_pbv)))
+        seen: list[float] = []
+        grid = []
+        for label, m in rows:
+            if any(abs(m - x) < 0.005 for x in seen):
+                continue
+            seen.append(m)
+            grid.append({"label": label, "per": round(m, 4), "value": round(b * m, 2), "increase": round(b * m / price - 1, 4)})
+        out.update(book_grid=grid, grid_basis="book",
+                   grid_note=note + f" Instead: what the share would be worth at multiples of its book value (net assets {b:,.4f} per share, as at {nav['period_end']}).")
+    else:
+        out["grid_note"] = note + " There is no book value (net assets per share) to value it on either."
+    return out
+
+
+def pe_history(s: Session, symbol: str, usable: dict[date, float], latest: date, fy_m: int, price_now: float | None,
+               n: int = 16) -> dict[str, Any]:
+    """The P/E at each quarter-end: the close on that date (TradingView's adjusted history, the same basis as the EPS)
+    divided by the 12 months of EPS ending that quarter. A loss-making 12 months has no P/E (a gap, marked)."""
+    import pandas as pd
+
+    from ..earnings_data import closes
+    df = closes(s, symbol)
+    pts: list[dict[str, Any]] = []
+    for i in range(n - 1, -1, -1):
+        q = q_back(latest, i)
+        four = [usable.get(q_back(q, k)) for k in range(4)]
+        if None in four:
+            continue
+        ttm = sum(four)
+        px = None
+        if not df.empty:
+            ser = df["close"][df.index <= pd.Timestamp(q)]
+            if len(ser) and (q - ser.index[-1].date()).days <= 20:
+                px = float(ser.iloc[-1])
+        pe = px / ttm if px and ttm > 0 else None
+        pts.append({"period": str(q), "label": quarter_label(q, fy_m)["label"], "ttm": round(ttm, 4), "price": px,
+                    "pe": round(pe, 2) if pe is not None and pe < 1000 else None, "loss": ttm <= 0})
+    good = [p["pe"] for p in pts if p["pe"] is not None and p["pe"] < 200]
+    now = None
+    if pts and price_now and pts[-1]["ttm"] > 0:
+        now = round(price_now / pts[-1]["ttm"], 2)
+    return {"points": pts, "median": round(statistics.median(good), 2) if len(good) >= 3 else None, "now": now,
+            "basis": "price at each quarter-end ÷ the 12 months of EPS to that quarter"}
+
+
 # ---------------------------------------------------------------- the signal
 GRADE_POINTS = {"STRONG BEAT": 50, "TURNAROUND": 40, "BEAT": 35, "IN LINE": 20, "MISS": 5, "LOSS": 0}
 VALUATION_POINTS = {"CHEAP": 30, "FAIR": 15, "RICH": 0}
@@ -339,7 +421,10 @@ def snapshot(s: Session, symbol: str, price: float | None = None, extra_pes: lis
                     "market_median": peers["market_median"], "market_pe": mpe, **val}
     extra = [("Sector median P/E", sp["median"]) if sp and sp["n"] >= min_peers else None, ("Market P/E", mpe)]
     extra = [x for x in extra if x and x[1]] + [("Your P/E", float(x)) for x in (extra_pes or []) if x and x > 0]
-    out["grid"] = value_grid(c["fwd_ttm"], cmp_, c.get("pe"), extra) if c.get("complete") and cmp_ else []
+    from ..earnings_data import latest_nav
+    nav = latest_nav(s, symbol)
+    out.update(values_at(c, cmp_, extra, latest_row, nav, market_pbv(s), name))
+    out["pe_history"] = pe_history(s, symbol, usable, latest, fy_m, cmp_)
     # extras
     ya_row = next((r for r in rows if r.period_end == q_back(latest, 4)), None)
     rev_yoy = growth(latest_row.revenue, ya_row.revenue if ya_row else None) if latest_row.revenue and ya_row and ya_row.revenue and ya_row.revenue > 0 else None
@@ -354,8 +439,6 @@ def snapshot(s: Session, symbol: str, price: float | None = None, extra_pes: lis
            for i in range(8)]
     have = sum(1 for i in range(8) if usable.get(q_back(latest, i)) is not None and usable.get(q_back(latest, i + 4)) is not None)
     dps = _dividends_12m(s, symbol, date.today())
-    from ..earnings_data import latest_nav
-    nav = latest_nav(s, symbol)
     out["extras"] = {
         "nav": ({"value": nav["value"], "as_of": str(nav["period_end"]), "source": nav["source"]} if nav else None),
         "pbv": (cmp_ / nav["value"]) if nav and nav["value"] and nav["value"] > 0 and cmp_ else None,

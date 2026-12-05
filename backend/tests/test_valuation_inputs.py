@@ -269,7 +269,11 @@ def test_tradingview_top_up_refreshes_when_the_new_fields_were_never_loaded(S, m
     assert E.tv_top_up() == {"companies": 0} and calls == [1]                                  # fresh, but nothing loaded: refreshed
     with S.begin() as s:
         s.add(EarningsCompany(symbol="ASHO.N0000", ratios_at=JUN26))
-    assert "skipped" in E.tv_top_up() and calls == [1]                                         # fresh and loaded: left alone
+    assert E.tv_top_up() == {"companies": 0} and calls == [1, 1]                               # no yearly / cash flow figures yet: refreshed
+    with S.begin() as s:
+        from cse_advisor.db import AnnualFigure
+        s.add(AnnualFigure(symbol="ASHO.N0000", fy_end=date(2026, 3, 31), fcf=1.0))
+    assert "skipped" in E.tv_top_up() and calls == [1, 1]                                      # fresh and loaded: left alone
 
 
 def test_the_figures_table_lists_the_checked_quarters_newest_first(S):

@@ -1,0 +1,90 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 8
+– 7 –
+STATEMENTS OF CASH FLOWS
+For the six months ended 30th September
+Group Company
+2026 
+Rs.’000
+2025 
+Rs.’000 
+2026 
+Rs.’000
+2025 
+Rs.’000
+Cash flow from operating activities
+Profit  before taxation  2,816,886  1,643,556  3,410,094  657,440 
+Adjustments for
+Depreciation and amortisation  3,613,975  3,614,273  24,938  26,869 
+Impairment of intangible assets  42,769  39,024  -    -    
+Finance  expenses  3,665,431  2,848,571  1,375,675  991,919 
+Gain on disposal of property plant and equipment  (199,642)  (15,010)  (17,732)  -    
+Interest income  (990,827)  (885,237)  (1,047,479)  (890,733)
+Share of profit of equity-accounted investees (net of tax)  (2,591,423)  (1,028,818)  -    -    
+Impairment losses / (reversals) of inventories  (55,388)  501  -    -    
+Impairment losses / (reversals) and write offs of trade & other receivables  19,460  (36,485)  -    -    
+Movement in assets held for sale  -    20,800  -    -    
+Net foreign exchange (gain) / loss  (132,715)  348,724  (813,468)  (125,791)
+Provision for retirement benefit obligations  238,965  215,291  28,653  22,895 
+ 3,610,605  5,121,634  (449,413)  25,159 
+Operating profit before working capital changes  6,427,491  6,765,190  2,960,681  682,599 
+(Increase)/decrease in trade and other receivables  (2,019,181)  2,154,235  (2,126,958)  (2,172,835)
+(Increase)/decrease in inventories  321,617  (176,178)  (1,003)  (1,529)
+(Increase)/ decrease in deposits & prepayments  (819,565)  (80,123)  82,071  (31,011)
+Increase/(decrease) in trade and other payables  (215,688)  (3,937,472)  942,961  (433,297)
+Increase/(decrease) in other liabilities  421,973  (39,835)  -    -    
+ (2,310,844)  (2,079,373)  (1,102,929)  (2,638,672)
+Cash generated from / (used in) operations  4,116,647  4,685,817  1,857,752  (1,956,073)
+Interest paid  (3,694,605)  (2,654,977)  (1,351,133)  (1,001,980)
+Income tax paid  (2,253,676)  (1,638,316)  (1,150)  (5,437)
+Surcharge tax paid  -    -     -    -    
+Retirement benefit obligations paid  (105,214)  (57,195)  (55,209)  -    
+ (6,053,495)  (4,350,488)  (1,407,492)  (1,007,417)
+Net cash flow from operating activities  (1,936,848)  335,329  450,260  (2,963,490)
+Cash flow from investing activities    
+Interest received from deposits  985,229  853,491  1,047,519  870,278 
+Acquisition of non controlling interest  (200,000)  -     (200,000)  -    
+Investment in equity-accounted investees  (61,917)  -     -    -    
+Investment in equity and debt securities  (1,840)  (170,633)  (800)  (150,633)
+Purchase of property, plant and equipment  (2,276,166)  (1,773,697)  (10,177)  (5,441)
+Purchase of intangible assets  (46,955)  (8,088)  (760)  -    
+Purchase of biological assets  (2,301)  (1,894)  -    -    
+Proceeds from disposal of property, plant and equipment  243,547  75,491  23,398  -    
+Proceeds from sale of equity and debt securities  25,916  17,551  25,916  17,551 
+Proceeds / (purchase) of other financial assets and liabilities (net)  1,680,786  (40,590)  1,139,165  (353,490)
+Dividends paid to non-controlling interests  (1,063,091)  (383,763)  -    -    
+Dividends received from equity-accounted investees  1,755,798  842,692  -    -    
+Net cash flow from investing activities  1,039,006  (589,440)  2,024,261  378,265
+=== PAGE 9
+– 8 –
+STATEMENTS OF CASH FLOWS – CONTD.
+For the six months ended 30th September
+Group Company
+2026 
+Rs.’000
+2025 
+Rs.’000 
+2026 
+Rs.’000
+2025 
+Rs.’000
+Cash flow from financing activities
+Proceeds from interest-bearing loans and borrowings  13,811,237  5,846,139  -    -    
+Repayment of interest-bearing loans and borrowings  (9,910,376)  (9,183,011)  -    (600,220)
+Payment of lease liabilities  (781,209)  (939,767)  -    -    
+Dividends paid to equity holders of the parent  (1,630,671)  (1,612,361)  (1,630,671)  (1,612,361)
+Net cash flow from financing activities  1,488,981  (5,889,000)  (1,630,671)  (2,212,581)
+Net increase/(decrease) in cash and cash equivalents  591,139  (6,143,111)  843,850  (4,797,806)
+Cash and cash equivalents at the beginning of the period  (Note A)  (1,177,336)  (3,332,959)  (7,134,864)  (3,059,466)
+Cash and cash equivalents at the end of the period  (586,197)  (9,476,070)  (6,291,014)  (7,857,272)
+Cash and cash equivalents at the end of the period
+Cash at bank and in hand & deposits  24,758,985  14,678,556  7,595,190  4,463,516 
+Short-term bank borrowings  (25,345,182)  (24,154,626)  (13,886,204)  (12,320,788)
+Cash and cash equivalent at the end of the period  (586,197)  (9,476,070)  (6,291,014)  (7,857,272)
+Note A
+Cash and cash equivalents at the beginning of the period
+Cash at bank and in hand & deposits  20,390,627  16,600,685  4,232,699  5,223,529 
+Short-term bank borrowings  (21,758,212)  (19,894,961)  (11,533,262)  (8,191,453)
+Cash and cash equivalent as previously reported  (1,367,585)  (3,294,276)  (7,300,563)  (2,967,924)
+Effect of exchange rate changes  190,249  (38,683)  165,699  (91,542)
+Cash and cash equivalent as restated  (1,177,336)  (3,332,959)  (7,134,864)  (3,059,466)

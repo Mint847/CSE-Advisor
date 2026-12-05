@@ -1,9 +1,12 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, fmt, fmtBig, type FundRow, type Fundamentals } from '../api'
+import { api, fmt, fmtBig, type CashFlowReading, type FundRow, type Fundamentals } from '../api'
+import CashFlowCard from './CashFlowCard'
 import EarningsCard from './EarningsCard'
+import IntrinsicCard from './IntrinsicCard'
 import { RateChip } from './RatesSections'
 import InsiderCard from './InsiderCard'
+import { ArrangedSections, type SectionDef } from './SectionLayout'
 import { Ccy, ErrorBox, ScoreBar, Section, Spinner, Stat } from './ui'
 
 const FIELDS: [keyof FundRow, string][] = [
@@ -25,8 +28,12 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   const [open, setOpen] = useState<string | null>(null)
   const [oldShown, setOldShown] = useState(false)
   const [rate, setRate] = useState<Parameters<typeof RateChip>[0]['row']>(null)
+  const [cf, setCf] = useState<CashFlowReading | null>(null)
+  const [cfErr, setCfErr] = useState<string | null>(null)
   const load = () => api.fundamentals(symbol).then(setF).catch(e => setErr(String(e.message ?? e)))
+  const loadCf = () => api.cashflow(symbol).then(x => { setCf(x); setCfErr(null) }).catch(e => setCfErr(String(e.message ?? e)))
   useEffect(() => { setF(null); load() }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setCf(null); setCfErr(null); loadCf() }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRate(null); api.rateSensitivity(symbol).then(x => setRate(x.row)).catch(() => {}) }, [symbol])
 
   if (err) return <ErrorBox msg={err} />
@@ -59,10 +66,15 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
     catch (e) { setErr(String((e as Error).message)) } finally { setSaving(false) }
   }
 
-  return (
-    <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+  // every section can be moved, folded and jumped to; the order applies to every stock (SectionLayout, 4 Dec 2026)
+  const sections: SectionDef[] = [
+    { id: 'earnings', title: 'Earnings & fair value', wide: true, node: (
       <EarningsCard symbol={symbol} />
+    ) },
+    { id: 'insiders', title: "Directors' dealings", node: (
       <InsiderCard symbol={symbol} />
+    ) },
+    { id: 'market', title: 'Market snapshot', node: (
       <Section title="Market snapshot">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Stat label="Price" value={fmt(m.price)} sub={f.price_live ? 'live' : 'last close'} />
@@ -83,7 +95,14 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
         )}
         <RateChip row={rate} />
       </Section>
-
+    ) },
+    { id: 'intrinsic', title: 'Intrinsic value', wide: true, node: (
+      <IntrinsicCard symbol={symbol} />
+    ) },
+    { id: 'cashflow', title: 'Cash flows', wide: true, node: (
+      <CashFlowCard symbol={symbol} c={cf} err={cfErr} reload={loadCf} />
+    ) },
+    { id: 'score', title: 'Fundamental score', node: (
       <Section title="Fundamental score" right={f.basis ? <span className="text-xs text-muted">{f.basis}</span> : null}>
         {!f.has_data ? (
           <div className="text-sm text-muted">
@@ -97,14 +116,21 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
               {(f.components ?? []).map(c => (
                 <li key={c.name} className="flex justify-between gap-2"><span className="capitalize">{c.name}</span><span className="text-muted">{c.reason}</span><b className="num">{c.score.toFixed(0)}</b></li>
               ))}
+              {cf?.overall && (
+                <li className="flex justify-between gap-2 text-muted" title="Shown, not in the score or BUY/HOLD until a study shows the cash flow reading helps">
+                  <span>Cash flow <span className="text-[11px]">(shown, not scored yet)</span></span>
+                  <span>{cf.overall.label}{cf.stage ? ` · ${cf.stage.label}` : ''}</span><b className="num">–</b>
+                </li>
+              )}
             </ul>
             {f.flags.length > 0 && <ul className="mt-2 space-y-1 text-sm text-bear">{f.flags.map(x => <li key={x}>! {x}</li>)}</ul>}
+            {(cf?.flags.length ?? 0) > 0 && <ul className="mt-1 space-y-1 text-sm text-amber" aria-label="Cash flow points (not scored)">{cf!.flags.map(x => <li key={x}>! {x} <span className="text-[11px] text-muted">(cash flow, not scored)</span></li>)}</ul>}
           </>
         )}
       </Section>
-
-      {f.has_data && (
-        <Section title={<>Key ratios<Ccy c={f.currency ?? 'LKR'} what="EPS, NAV and the value range" /></>}>
+    ) },
+    { id: 'ratios', title: 'Key ratios', show: f.has_data, node: (
+      <Section title={<>Key ratios<Ccy c={f.currency ?? 'LKR'} what="EPS, NAV and the value range" /></>}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="P/E" value={fmt(r.pe, 4)} sub={epsSub} />
             <Stat label="P/BV" value={fmt(r.pbv, 4)} sub={navSub} />
@@ -128,15 +154,14 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
           )}
           {f.valuation_band && (
             <div className="mt-3 bg-panel-2 p-3 text-sm">
-              <b>Value range (low / mid / high):</b> {fmt(f.valuation_band.low)} / {fmt(f.valuation_band.mid)} / {fmt(f.valuation_band.high)} vs price {fmt(m.price)} ({m.price < f.valuation_band.low ? 'below the range' : m.price > f.valuation_band.high ? 'above the range' : m.price <= f.valuation_band.mid ? 'in the lower half: attractive for a value investor' : 'in the upper half'})
-              <div className="text-xs text-muted">{f.valuation_band.method}</div>
+              <b>Multiples range (low / mid / high):</b> {fmt(f.valuation_band.low)} / {fmt(f.valuation_band.mid)} / {fmt(f.valuation_band.high)} vs price {fmt(m.price)} ({m.price < f.valuation_band.low ? 'below the range' : m.price > f.valuation_band.high ? 'above the range' : m.price <= f.valuation_band.mid ? 'in the lower half: attractive for a value investor' : 'in the upper half'})
+              <div className="text-xs text-muted">{f.valuation_band.method}. A quick rule of thumb on P/E and book value; the intrinsic value above is the fuller estimate.</div>
             </div>
           )}
         </Section>
-      )}
-
-      {chartData.length >= 2 && (
-        <Section title={<>Quarterly revenue &amp; net profit<Ccy c={f.currency ?? 'LKR'} /></>}>
+    ) },
+    { id: 'revenue', title: 'Revenue & profit', show: chartData.length >= 2, node: (
+      <Section title={<>Quarterly revenue &amp; net profit<Ccy c={f.currency ?? 'LKR'} /></>}>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} barGap={2} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
@@ -152,8 +177,8 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
             </ResponsiveContainer>
           </div>
         </Section>
-      )}
-
+    ) },
+    { id: 'figures', title: 'Figures', wide: true, node: (
       <Section title="Figures" className="lg:col-span-2" right={<span className="flex gap-1">
         <button className="btn !py-1 text-xs" disabled={!!reading} title="Download and read the newest quarterly statements again"
                 onClick={async () => { setReading('Reading…'); try { const r = await api.extractFundamentals(symbol); setReading(`${r.parsed.length} read, ${r.review.length} to check, ${r.unreadable.length} unreadable`); await load(); onSaved() } catch (e) { setReading(String((e as Error).message)) } }}>
@@ -251,7 +276,8 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
         )}
         {oldOpen && oldRows > 0 && <p className="mt-1 text-[11px] text-muted">Read by rules from the PDFs: the Group, current-quarter column. A row is used when EPS × shares matches its profit, NAV × shares matches equity, or a newer report's comparative column shows the same profit.</p>}
       </Section>
-
+    ) },
+    { id: 'reports', title: 'Financial reports', wide: true, node: (
       <Section title="Financial reports (CSE)" className="lg:col-span-2">
         <div className="scroll-thin max-h-96 overflow-auto">
           <table className="bb-table w-full">
@@ -289,6 +315,8 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
         </div>
         <p className="mt-1 text-[11px] text-muted">Expected dates are estimates, not announcements: the next period end plus how many days this company took after its recent period ends. CSE publishes no results calendar, and companies can file earlier or later.</p>
       </Section>
-    </div>
-  )
+    ) },
+  ]
+
+  return <ArrangedSections prefKey="layout:des" label="Fundamentals" sections={sections} />
 }

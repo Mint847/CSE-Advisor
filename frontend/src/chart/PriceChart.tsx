@@ -13,6 +13,9 @@ import { EventPeek } from '../components/EventCards'
 import { DrawingsOverlay, MAX_DRAWINGS, TWO_POINT, newId, shifted, snapPrice, tidy, type DrawKind, type DrawPoint, type Drawing, type Hit } from './drawings'
 
 export type ScaleMode = 'normal' | 'log' | 'pct'
+// dragging and pinching stay with the chart library; the mouse wheel is handled by our own listener (TradingView's rules)
+const SCROLL_ON = { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }
+const SCALE_ON = { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true }
 /** A comparison line: another series' closes, drawn as % change from the first visible bar beside this one. */
 export interface CompareLine { id: string; label: string; color: string; dash: 0 | 1 | 2; points: { time: string; value: number }[] }
 /** Compare colours, checked with the dataviz palette validator on the black chart, all pairs and beside the stock's own
@@ -58,12 +61,14 @@ export interface Layers {
   sellz: boolean; avp: boolean; apat: boolean
   ob: boolean; obkey: boolean; fvg: boolean; pd: boolean; bos: boolean; sliq: boolean
   sess: boolean; zigzag: boolean
+  /** the breakout watcher's next levels (⚡ BoS / CHoCH / resistance / trendline lines) */
+  brk: boolean
   /** the event layer: families of events, future items, and only measured or named links (no grey market-wide pins) */
   ev_company: boolean; ev_rates: boolean; ev_macro: boolean; ev_policy: boolean; ev_future: boolean; ev_measured_only: boolean
 }
 export const DEFAULT_LAYERS: Layers = { sr: true, vp: true, pools: false, plan: true, ema: true, bb: false, volume: true, rsi: true, macd: false,
   fib: true, tl: true, swing: false, zones: true, events: true, sellz: false, avp: false, apat: true,
-  ob: false, obkey: true, fvg: false, pd: false, bos: false, sliq: false, sess: false, zigzag: false,
+  ob: false, obkey: true, fvg: false, pd: false, bos: false, sliq: false, sess: false, zigzag: false, brk: true,
   ev_company: true, ev_rates: true, ev_macro: true, ev_policy: true, ev_future: true, ev_measured_only: true }
 
 /** CSE opening-hour and closing-hour windows for each session in an intraday series (1m / 5m / 15m only). */
@@ -172,8 +177,11 @@ interface Props {
   selectedEvent?: string | null
   onSelectEvent?: (id: string | null) => void
   eventWindow?: number
+  /** the breakout watcher's levels (dotted lines in the breakout colours: cyan above, magenta below) */
+  watchLevels?: { price: number; dir: 'up' | 'down'; label: string }[]
 }
 const NO_EVENTS: EventMark[] = []
+const NO_WATCH: { price: number; dir: 'up' | 'down'; label: string }[] = []
 export { eventsShown }
 const NO_DRAWINGS: Drawing[] = []
 const NO_COMPARE: CompareLine[] = []
@@ -187,7 +195,7 @@ const alpha = (hex: string, a: number) => {
 
 export default function PriceChart({ candles, analysis, visible, layers, highlightId, onSelect, quote, focus, planEngine = 'both', levelOverrides = NO_OVERRIDES, chartStyle = 'candles', engineMask = ALL_ENGINES,
   scaleMode = 'normal', compare = NO_COMPARE, drawings = NO_DRAWINGS, tool = null, drawColor = '#ffa028', selectedDrawing = null, onDrawings, onSelectDrawing, handleRef,
-  events = NO_EVENTS, selectedEvent = null, onSelectEvent, eventWindow = 5 }: Props) {
+  events = NO_EVENTS, selectedEvent = null, onSelectEvent, eventWindow = 5, watchLevels = NO_WATCH }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -236,6 +244,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
         horzLine: { color: alpha(pal.accent, 0.5), labelBackgroundColor: pal.accent } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: { borderVisible: false, rightOffset: 12, barSpacing: 7, minBarSpacing: 2 },
+      handleScroll: SCROLL_ON, handleScale: SCALE_ON,      // the mouse wheel is handled below, the TradingView way
     })
     chartRef.current = chart
     const candle = chart.addSeries(CandlestickSeries, {
@@ -350,6 +359,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       if (!h || !d || !p) return
       drag = { hit: h, orig: d, from: p, idx: L.times.indexOf(p.time) }
       chart.applyOptions({ handleScroll: false, handleScale: false })
+      dragging = true
       L.onSelectDrawing?.(d.id)
     }
     const moved = (e: PointerEvent): Drawing | null => {
@@ -379,10 +389,60 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       if (!drag) return
       const nd = moved(e)
       const L = live.current
-      chart.applyOptions({ handleScroll: true, handleScale: true })
+      chart.applyOptions({ handleScroll: SCROLL_ON, handleScale: SCALE_ON })
+      dragging = false
       if (nd && JSON.stringify(nd) !== JSON.stringify(drag.orig)) L.onDrawings?.(L.drawings.map(z => z.id === nd.id ? nd : z), nd.id)
       drag = null
     }
+    // ---- the mouse wheel, as on TradingView: over the price axis it stretches / squeezes the prices, over the date axis
+    // it stretches / squeezes the bars (from the right edge), over the chart it zooms in and out around the pointer; a
+    // sideways wheel (or Shift + wheel) scrolls through time. Double-click the price axis to go back to auto-scale.
+    let dragging = false
+    const wheel = (e: WheelEvent) => {
+      if (dragging) return
+      const r = el.getBoundingClientRect()
+      const x = e.clientX - r.left, y = e.clientY - r.top
+      const ts = chart.timeScale()
+      const axisW = chart.priceScale('right').width()
+      const axisH = ts.height()
+      // a mouse wheel notch is ~100 (pixels) or 1-3 (lines): treat both the same, and keep trackpads smooth
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
+      const dy = e.deltaY * unit, dx = e.deltaX * unit
+      e.preventDefault()
+      e.stopPropagation()
+      if (x > r.width - axisW && y < r.height - axisH) {             // the price axis of the pane under the pointer
+        const pane = chart.panes().find(p => { const b = p.getHTMLElement()?.getBoundingClientRect(); return b && e.clientY >= b.top && e.clientY <= b.bottom })
+        const ps = pane ? pane.priceScale('right') : chart.priceScale('right')
+        const vr = ps.getVisibleRange()
+        if (!vr || !(vr.to > vr.from)) return
+        const k = Math.exp(dy * 0.0015)                              // wheel down: more prices fit (bars squeezed)
+        const log = ps.options().mode === PriceScaleMode.Logarithmic && vr.from > 0
+        const [a, b] = log ? [Math.log(vr.from), Math.log(vr.to)] : [vr.from, vr.to]
+        const mid = (a + b) / 2, half = Math.max((b - a) / 2 * k, Math.abs(mid) * 1e-6 + 1e-9)
+        const [na, nb] = [mid - half, mid + half]
+        ps.setVisibleRange(log ? { from: Math.exp(na), to: Math.exp(nb) } : { from: na, to: nb })
+        return
+      }
+      const lr = ts.getVisibleLogicalRange()
+      if (!lr) return
+      const n = live.current.times.length
+      const width = lr.to - lr.from
+      if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {                // scroll through time
+        const step = (e.shiftKey ? dy : dx) / Math.max(1, r.width - axisW) * width
+        ts.setVisibleLogicalRange({ from: (lr.from + step) as Logical, to: (lr.to + step) as Logical })
+        return
+      }
+      const k = Math.exp(dy * 0.0015)                                // wheel down: zoom out (more bars)
+      const nw = Math.min(Math.max(width * k, 8), Math.max(n * 1.5, 60))
+      if (y >= r.height - axisH) {                                    // the date axis: keep the right edge where it is
+        ts.setVisibleLogicalRange({ from: (lr.to - nw) as Logical, to: lr.to })
+        return
+      }
+      const at = ts.coordinateToLogical(Math.min(x, r.width - axisW)) ?? lr.to  // the chart: zoom around the pointer
+      const f = (at - lr.from) / width
+      ts.setVisibleLogicalRange({ from: (at - nw * f) as Logical, to: (at + nw * (1 - f)) as Logical })
+    }
+    el.addEventListener('wheel', wheel, { passive: false, capture: true })
     el.addEventListener('pointerdown', down, true)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -391,6 +451,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
     if (handleRef) handleRef.current = { screenshot: () => chart.takeScreenshot(true, false) }   // with the top layer: your drawings and the pattern labels
     return () => {
       window.clearTimeout(t)
+      el.removeEventListener('wheel', wheel, { capture: true })
       el.removeEventListener('pointerdown', down, true)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -610,6 +671,21 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       }
     }
   }, [visible, highlightId, layers, analysis, mapper, times, palette, candles, planEngine, levelOverrides, engineMask])
+
+  // ---- the breakout watcher's levels: dotted lines with axis labels, in the breakout colours (used nowhere else)
+  const watchLines = useRef<IPriceLine[]>([])
+  useEffect(() => {
+    const candle = s.current.candle
+    if (!candle) return
+    watchLines.current.forEach(pl => { try { candle.removePriceLine(pl) } catch { /* series replaced */ } })
+    watchLines.current = []
+    const css = getComputedStyle(document.documentElement)
+    const col = (d: 'up' | 'down') => css.getPropertyValue(d === 'up' ? '--brk-up' : '--brk-down').trim() || (d === 'up' ? '#00e5ff' : '#ff2bd6')
+    for (const w of watchLevels) {
+      watchLines.current.push(candle.createPriceLine({ price: w.price, color: col(w.dir), title: w.label, lineStyle: LineStyle.SparseDotted,
+                                                       lineWidth: 1, axisLabelVisible: true }))
+    }
+  }, [watchLevels, candles])
 
   // ---- live quote updates today's candle (daily) or the current intraday bucket
   const liveBar = useRef<{ time: string; open: number; high: number; low: number; close: number } | null>(null)

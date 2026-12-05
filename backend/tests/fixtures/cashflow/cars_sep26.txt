@@ -1,0 +1,106 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 8
+6    
+Carson Cumberbatch PLC | Condensed Interim Financial Statements - For the six months ended 30th September 2026
+Statement of Cash Flows - Company 
+ For the six months ended 30th September  2026 2025
+ Cash flows from operating activities 
+ Profit before tax  1,030,894  1,749,885 
+ Adjustments for: 
+ Changes in fair value of FVTPL financial assets  1,554  (14,397)
+ Foreign exchange losses  16,911  18,322 
+ Finance costs  147,267  79,616 
+ 165,732  83,541 
+ Operating profit before working capital changes  1,196,626  1,833,426 
+ Changes in working capital: 
+ Trade and other receivables  7,120  225 
+ Trade and other payables  4,715  4,597 
+ Cash generated from operations  1,208,461  1,838,248 
+ Interest paid  (133,778)  (80,124)
+ Income tax paid  (865)  (761)
+ Net cash generated from operating activities  1,073,818  1,757,363 
+ Cash flows from investing activities 
+ Payment for acquisition of additional interest in subsidiaries  -    (78,747)
+ Investment in equity securities at FVOCI  (1,500,064) -
+ Net cash used in investing activities  (1,500,064)  (78,747)
+ Cash flows from financing activities 
+ Net cash movement of long term borrowings  (266,665)  56,670 
+ Dividends paid  (1,436,387)  (1,242,158)
+ Net cash used in financing activities  (1,703,052)  (1,185,488)
+ Net increase/(decrease) in cash & cash equivalents  (2,129,298)  493,128 
+ Cash & cash equivalents at the beginning of the period  (108,251)  (740,852)
+ Cash & cash equivalents at the end of the period  (2,237,549)  (247,724)
+ Statement of Cash & Cash Equivalents 
+ Cash at banks  80,050  1,809,290 
+ Short term borrowings  (2,317,599)  (2,057,014)
+ (2,237,549)  (247,724)
+Figures in brackets indicate deductions.  
+The notes from pages 12 to 22 form an integral part of these financial statements.  
+(All figures are in Sri Lankan Rupees Thousands) 
+Unaudited Financial Statements for the six months ended 30th September 2026
+=== PAGE 13
+11
+ Condensed Interim Financial Statements - For the six months ended 30th September 2026 | Carson Cumberbatch PLC
+(All figures are in Sri Lankan Rupees Thousands) 
+Consolidated Statement of Cash Flows 
+ For the six months ended 30th September 2026 2025
+ Cash flows from operating activities 
+ Profit before tax  32,536,025  33,914,471 
+ Adjustments for:  
+ Changes in fair value of FVTPL financial assets  (25,102)  (3,081,508)
+ Share of net results of equity accounted investee  3,104  (4,126)
+ Write-offs of business assets  440,082  -   
+ Depreciation of property, plant & equipment  5,117,253  4,719,214 
+ Depreciation of bearer plants  951,137  1,057,284 
+ Amortization of intangible assets/prepaid lease payments  269,313  275,729 
+ Provision for employee benefits  539,183  480,576 
+ Finance costs  2,514,925  2,138,764 
+ Unrealized (gain)/ loss on derivative financial instruments  119,954  18,027 
+ Loss/(Profit) on disposal of property, plant & equipment  37,474  (309,364)
+ Gain on Bargain purchase  (99,858)  -   
+ Provision / (reversal) for Inventories  (47,022)  (163,006)
+ Exchange impact on translation of foreign operations  3,318,993  1,115,509 
+ 13,139,436  6,247,099 
+ Operating profit before working capital changes  45,675,461  40,161,570 
+ Changes in working capital: 
+ Inventories  (5,754,294)  (350,761)
+ Trade and other receivables  (8,598,627)  (3,551,212)
+ Trade and other payables  (4,501,980)  (510,881)
+ 26,820,560  35,748,716 
+ Net cash movement in investments   870,522  2,666,300 
+ Cash generated from operations  27,691,082  38,415,016 
+ Interest paid  (2,394,672)  (2,158,963)
+ Income tax paid  (10,371,536)  (7,673,165)
+ Employee benefits paid  (352,697)  (307,813)
+ Net cash generated from operating activities  14,572,177  28,275,075 
+ Cash flows from investing activities 
+ Additions to property, plant & equipment/investment properties  (6,378,944)  (4,012,073)
+ Additions to bearer plants  (1,657,075)  (1,328,890)
+ Additions to intangible assets (including land rights)  (312,590)  (25,238)
+ Advance for capital expenditure  (216,527)  (129,494)
+ Acquisition of subsidiary (net of cash acquired)  88,883  -   
+ Acquisition of additional interest  in subsidiaries  -    (119,182)
+ Increase in investment at fair value through OCI  (20,049,458)  -   
+ Investment in fixed deposits  6,852,542  (349,292)
+ Proceeds from disposal of property, plant & equipment  375,431  427,579 
+ Net cash used in investing activities  (21,297,738)  (5,536,590)
+ Cash flows from financing activities 
+ Net change in borrowings   72,853  (6,336,536)
+ Payment to lease creditors  (128,063)  (161,892)
+ Effects of changes in controlling interests  -    (3,587)
+ Rights issues by subsidiaries  282,273  -   
+ Dividends paid to non - controlling shareholders by subsidiaries  (1,083,325)  (2,576,897)
+ Dividends paid by the Company  (1,436,387)  (1,242,158)
+ Net cash used in financing activities  (2,292,649)  (10,321,070)
+ Net Increase / (decrease) in cash & cash equivalents  (9,018,210)  12,417,415 
+ Cash & cash equivalents at the beginning of the period  49,770,768  45,025,960 
+ Cash & cash equivalents at the end of the period  40,752,558  57,443,375 
+Note A 
+Cash and Cash equivalent comprise the following:
+ As at 30th September 2026 2025
+ Cash and cash equivalents  66,705,543  71,117,962 
+ Less - Short term borrowings  (25,952,985)  (13,674,587)
+ 40,752,558  57,443,375 
+Figures in brackets indicate deductions. 
+ The notes from pages 12 to 22 form an integral part of these financial statements.   
+Unaudited Financial Statements for the six months ended 30th September 2026

@@ -152,9 +152,10 @@ class CSEClient:
         except CSEError:
             return {}
 
-    def document_text(self, file_url: str, max_bytes: int = 3_000_000, max_pages: int = 6) -> str:
+    def document_text(self, file_url: str, max_bytes: int = 3_000_000, max_pages: int = 6, page_marks: bool = False) -> str:
         """Download a CSE PDF (announcement attachment or financial report) from the CDN and return the text
-        of its first `max_pages` pages ('' if unreadable, too big, or a scanned image)."""
+        of its first `max_pages` pages ('' if unreadable, too big, or a scanned image). `page_marks` puts a line
+        "=== PAGE n" before each page (the statement readers use it to keep a table on its own page)."""
         import io
         try:
             from pypdf import PdfReader
@@ -173,7 +174,10 @@ class CSEClient:
         if len(r.content) > max_bytes:
             return ""
         try:
-            return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(r.content)).pages[:max_pages])
+            pages = PdfReader(io.BytesIO(r.content)).pages[:max_pages]
+            if page_marks:
+                return "\n".join(f"=== PAGE {i + 1}\n{p.extract_text() or ''}" for i, p in enumerate(pages))
+            return "\n".join((p.extract_text() or "") for p in pages)
         except Exception:
             return ""
 

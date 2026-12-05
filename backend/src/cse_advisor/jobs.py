@@ -122,6 +122,23 @@ class _Steps:
         return {k: {kk: vv for kk, vv in v.items() if vv not in ({}, None)} for k, v in self.d.items()}
 
 
+BUSY = ("QueuePool limit", "database is locked", "database table is locked")
+
+
+def _busy_retry(fn: Any, waits: tuple[float, ...] = (10.0, 30.0)) -> Any:
+    """Run fn; when the database is busy (every connection in use, or another write holding the lock) wait and try
+    again, up to len(waits) more times. Any other error is raised at once."""
+    for i in range(len(waits) + 1):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            if i == len(waits) or not any(b in str(exc) for b in BUSY):
+                raise
+            log.warning("database busy (%s): trying again in %.0f s", str(exc)[:80], waits[i])
+            time.sleep(waits[i])
+    return None
+
+
 def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None = None) -> dict[str, Any]:
     """Collect today's data, analyse every watchlist stock, send the Telegram digest. `late` notes a run that came
     after its time (the PC was asleep); it is kept in the run's record."""
@@ -186,30 +203,49 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
         prev = _previous_snapshot(syms)
         for sym in syms:
             with steps.each("company info", sym):             # these were fetched once, when the stock was added, and never again
-                with SessionLocal.begin() as s:
-                    ingest.upsert_security(s, sym)
+                def _info() -> None:
+                    with SessionLocal.begin() as s:
+                        ingest.upsert_security(s, sym)
+                _busy_retry(_info)
             with steps.each("announcements", sym):
-                with SessionLocal.begin() as s:
-                    new = ingest.sync_announcements(s, sym)
-                    s.flush()
-                    out.setdefault("enriched", {})[sym] = ingest.enrich_announcements(s, sym, max_requests=40)
+                # three short writes, not one long one: the announcement reader makes up to 40 requests to cse.lk and the
+                # statement reader downloads PDFs, and while one write is open every other part of the app that saves
+                # (the live watchers, the pages you have open) waits on it, each holding a database connection. On the Pi
+                # that ran the pool dry (4 Dec 2026: "QueuePool limit ... reached" for KZOO in three steps).
+                def _anns() -> list[Announcement]:
+                    with SessionLocal.begin() as s:
+                        return ingest.sync_announcements(s, sym)
+                new = _busy_retry(_anns)
+
+                def _enrich() -> None:
+                    with SessionLocal.begin() as s:
+                        out.setdefault("enriched", {})[sym] = ingest.enrich_announcements(s, sym, max_requests=40)
+                _busy_retry(_enrich)
+
+                def _reports() -> None:
                     # the market-wide step above may already have stored today's statement (its row exists, so
                     # sync_reports finds nothing new): read whatever stored statement has not been read yet
-                    ingest.sync_reports(s, sym)
-                    s.flush()
-                    fig = ingest.sync_report_figures(s, sym)
+                    with SessionLocal.begin() as s:
+                        ingest.sync_reports(s, sym)
+                    with SessionLocal.begin() as s:
+                        fig = ingest.sync_report_figures(s, sym)
                     if fig["parsed"] or fig["review"] or fig["unreadable"]:
                         out.setdefault("figures", {})[sym] = fig
-                    out["new_announcements"] += [{"symbol": sym, "id": a.id, "title": a.title, "category": a.category,
-                                                  "materiality": a.materiality, "date": a.date.isoformat() if a.date else None}
-                                                 for a in new if a.date and (started.replace(tzinfo=None) - a.date).days <= 7]
+                _busy_retry(_reports)
+                out["new_announcements"] += [{"symbol": sym, "id": a.id, "title": a.title, "category": a.category,
+                                              "materiality": a.materiality, "date": a.date.isoformat() if a.date else None}
+                                             for a in new if a.date and (started.replace(tzinfo=None) - a.date).days <= 7]
             with steps.each("corporate actions", sym):
-                with SessionLocal.begin() as s:
-                    ingest.sync_corporate_actions(s, sym)
+                def _cacts() -> None:
+                    with SessionLocal.begin() as s:
+                        ingest.sync_corporate_actions(s, sym)
+                _busy_retry(_cacts)
             vap = _today_volume_at_price(sym)   # also records today's trades as 1m intraday bars
             with steps.each("intraday", sym):
-                with SessionLocal.begin() as s:
-                    intraday.backfill_intraday(s, sym, full=not intraday.has_intraday(s, sym))
+                def _intra() -> None:
+                    with SessionLocal.begin() as s:
+                        intraday.backfill_intraday(s, sym, full=not intraday.has_intraday(s, sym))
+                _busy_retry(_intra)
             try:
                 with SessionLocal.begin() as s:
                     r = analyze_symbol(s, sym, intraday_vap=vap)
@@ -247,6 +283,9 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
                 from . import telegram_bot
                 telegram_bot.send_digest([x for x in own if x in owner_wl] + [x for x in own if x not in owner_wl], out["alerts"])
                 _mark_notified([x["id"] for x in out["new_announcements"] if x["symbol"] in mine and (x.get("materiality") or 0) >= 3])
+        with steps.step("breakouts"):                     # the close's verdict, the track record, tomorrow's level book
+            from .breakouts import eod as brk_eod
+            out["breakouts"] = brk_eod.evening()
         with steps.step("corporate actions"):
             from . import dividends
             out["corp_events"] = dividends.poll_recent()
@@ -266,6 +305,14 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             from . import rates_alerts, rates_sensitivity
             out["rates_sensitivity"] = len((rates_sensitivity.run() or {}).get("rows") or [])
             out["rates_signals"] = rates_alerts.signals()
+        with steps.step("cash flows & intrinsic value"):    # display only: the statements' cash flow pages, then every company's value
+            from . import cashflow_data, value_store
+            from .config import settings                        # was missing: the step failed every night from 29 Nov to 4 Dec
+            out["cash_flow_reads"] = cashflow_data.backfill(max_reads=int((settings().get("intrinsic") or {}).get("nightly_reads", 80)))
+            out["intrinsic"] = value_store.snapshot_all()
+            from . import value_study
+            if date.today().weekday() == 5 or value_study.saved() is None:   # the value study, weekly (Saturday) or when missing
+                out["value_study"] = (value_study.run() or {}).get("observations")
         with steps.step("factor links (event layer)"):
             from . import event_lens, factor_links
             out["factor_links"] = len((factor_links.run() or {}).get("rows") or [])

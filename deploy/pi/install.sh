@@ -82,12 +82,17 @@ sudo mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=50M\n' | sudo tee /etc/systemd/journald.conf.d/volatile.conf >/dev/null
 sudo systemctl restart systemd-journald || true
 
-say "7/8 Service (starts at boot, restarts itself if it stops)"
+say "7/8 Service (starts at boot, restarts itself if it stops, can never freeze the Pi)"
+# The app must never take the whole Pi down with it (Nov 2026: it used up the memory, the Pi stopped answering, even SSH,
+# until the app was restarted). So: a memory ceiling (past it, only the app is stopped, and systemd starts it again),
+# the app is the first thing Linux stops when memory runs out (it used to be protected), and SSH and the system get
+# the CPU and the SD card before it when they are busy.
 sudo tee "/etc/systemd/system/$SVC.service" >/dev/null <<EOF
 [Unit]
 Description=CSE Advisor
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -98,13 +103,78 @@ Restart=always
 RestartSec=10
 TimeoutStopSec=30
 Environment=PYTHONUNBUFFERED=1
-OOMScoreAdjust=-300
+MemoryHigh=70%
+MemoryMax=80%
+MemorySwapMax=256M
+OOMScoreAdjust=500
+CPUWeight=50
+IOWeight=50
+Nice=5
 
 [Install]
 WantedBy=multi-user.target
 EOF
+
+# Watchdog: every 5 minutes, ask the app if it is alive; after 3 failed checks in a row (15 minutes) restart it. Each failure
+# and restart is written to ~/CSE-Advisor-data/watchdog.log (it survives a reboot, unlike the system log), with the app's
+# memory use, so the cause can be found afterwards.
+sudo tee /usr/local/bin/cse-advisor-watchdog >/dev/null <<EOF
+#!/usr/bin/env bash
+STATE=/run/cse-advisor-watchdog.fails
+LOG="$DATA/watchdog.log"
+code=\$(curl -s -m 25 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health || true)
+[ -n "\$code" ] || code=000
+if [ "\$code" = "200" ]; then echo 0 > "\$STATE"; exit 0; fi
+mem=\$(systemctl show $SVC -p MemoryCurrent --value)
+n=\$(( \$(cat "\$STATE" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "\$STATE"
+line="\$(date '+%F %T') health check failed (HTTP \$code), \$n in a row; app memory \$(( \${mem:-0} / 1048576 )) MB; free: \$(free -m | awk '/Mem:/{print \$7}') MB"
+echo "\$line" >> "\$LOG"; logger -t cse-advisor-watchdog "\$line"
+if [ "\$n" -ge 3 ]; then
+  echo "\$(date '+%F %T') restarting $SVC" >> "\$LOG"; logger -t cse-advisor-watchdog "restarting $SVC"
+  systemctl restart $SVC; echo 0 > "\$STATE"
+fi
+tail -n 500 "\$LOG" > "\$LOG.tmp" && mv "\$LOG.tmp" "\$LOG"
+EOF
+sudo chmod 755 /usr/local/bin/cse-advisor-watchdog
+sudo tee /etc/systemd/system/cse-advisor-watchdog.service >/dev/null <<EOF
+[Unit]
+Description=CSE Advisor health check
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cse-advisor-watchdog
+EOF
+sudo tee /etc/systemd/system/cse-advisor-watchdog.timer >/dev/null <<EOF
+[Unit]
+Description=Check CSE Advisor every 5 minutes
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+EOF
+
+# A fresh start each night at 04:45 (the quietest time: US markets closed at 02:30, the CSE watchers start at 06:00), so
+# memory that creeps up over days is given back.
+sudo tee /etc/systemd/system/cse-advisor-restart.service >/dev/null <<EOF
+[Unit]
+Description=Nightly fresh start of CSE Advisor
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl restart $SVC
+EOF
+sudo tee /etc/systemd/system/cse-advisor-restart.timer >/dev/null <<EOF
+[Unit]
+Description=Restart CSE Advisor at 04:45 each day
+[Timer]
+OnCalendar=*-*-* 04:45:00
+[Install]
+WantedBy=timers.target
+EOF
+
 sudo systemctl daemon-reload
 sudo systemctl enable "$SVC"
+sudo systemctl enable --now cse-advisor-watchdog.timer cse-advisor-restart.timer
+sudo systemctl enable --now ssh 2>/dev/null || true        # SSH always on, so the Pi can be reached without a monitor
 sudo systemctl restart "$SVC"
 
 say "8/8 Waiting for the app to answer"
@@ -127,6 +197,8 @@ Useful commands
   journalctl -u $SVC -f          follow its log (Ctrl-C to stop)
   sudo systemctl restart $SVC    restart it
   curl -s localhost:8000/api/health
+  cat $DATA/watchdog.log         times the app stopped answering (and was restarted)
+  systemctl list-timers 'cse-advisor*'   the health check (every 5 min) and the 04:45 fresh start
 
 Next: private access from your laptop and phone (see README.md, step 4: Tailscale).
 EOF

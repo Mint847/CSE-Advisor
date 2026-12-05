@@ -2,10 +2,11 @@
 // best signal first, and unconfirmed market results folded into one line. Pure functions, unit-tested (group.test.ts).
 import type { InboxEvent } from '../api'
 
-export type Category = 'positions' | 'signals' | 'price' | 'results' | 'rates' | 'world' | 'news' | 'other'
-export const CATEGORY_ORDER: Category[] = ['positions', 'signals', 'price', 'results', 'rates', 'world', 'news', 'other']
+export type Category = 'breakouts' | 'positions' | 'signals' | 'price' | 'results' | 'rates' | 'world' | 'news' | 'other'
+export const CATEGORY_ORDER: Category[] = ['breakouts', 'positions', 'signals', 'price', 'results', 'rates', 'world', 'news', 'other']
 export const CATEGORY_LABEL: Record<Category, string> = {
-  positions: 'Positions', signals: 'Signals', price: 'Price', results: 'Results', rates: 'Rates & macro', world: 'World & IPOs', news: 'News', other: 'Other',
+  breakouts: 'Breakouts & structure', positions: 'Positions', signals: 'Signals', price: 'Price', results: 'Results', rates: 'Rates & macro',
+  world: 'World & IPOs', news: 'News', other: 'Other',
 }
 /** Best first: the order the results digest lists the grades in. */
 export const GRADES = ['STRONG BEAT', 'TURNAROUND', 'BEAT', 'IN LINE', 'MISS', 'LOSS'] as const

@@ -6,7 +6,7 @@ import { Pin, pct, when } from './EventCards'
 import { levelLayer, smcLayer, smcOn, type Layers } from '../chart/PriceChart'
 import { smcKindOf, smcZoneStyle, type SmcKind } from '../chart/smcStyle'
 import { SmcSwatch } from './SmcSwatch'
-import { CATEGORIES, CATEGORY_LABEL, PRESETS, type Mode, type PlanEngine, type StockPrefs } from '../prefs'
+import { CATEGORIES, CATEGORY_LABEL, CLEAR_PRESET, PRESETS, type Mode, type PlanEngine, type StockPrefs } from '../prefs'
 import { EngineBadge, Switch } from './ui'
 
 const DIR_ICON: Record<string, string> = { bullish: '▲', bearish: '▼', neutral: '◆' }
@@ -172,11 +172,11 @@ export default function PatternDrawer(p: Props) {
   const [q, setQ] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [openSec, setOpenSec] = useState({ orig: true, anly: true, smc: true, ind: true, ev: true })
+  const [openSec, setOpenSec] = useState({ orig: true, anly: true, smc: true, ind: true, ev: true, brk: true })
   const [evAll, setEvAll] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const jump = (id: 'orig' | 'anly' | 'smc' | 'ind') => {
+  const jump = (id: 'orig' | 'anly' | 'smc' | 'ind' | 'brk') => {
     setOpenSec(s => ({ ...s, [id]: true }))
     window.setTimeout(() => scrollRef.current?.querySelector(`#sec-${id}`)?.scrollIntoView({ block: 'start' }), 0)
   }
@@ -209,6 +209,13 @@ export default function PatternDrawer(p: Props) {
   const setLevel = (key: string, v: boolean) => update({ levelOverrides: { ...prefs.levelOverrides, [key]: v }, preset: null })
   const setOverride = (id: string, v: boolean) => update({ overrides: { ...prefs.overrides, [id]: v }, preset: null })
   const bulk = (v: boolean) => update({ overrides: { ...prefs.overrides, ...Object.fromEntries(listed.map(x => [x.id, v])) }, preset: null })
+  // one switch per engine: everything it draws (patterns, levels, its C: / L: / S: plan lines) goes on or off together
+  const engineSwitch = (e: 'original' | 'analyst' | 'smc', what: string) => (
+    <span className="flex items-center gap-1.5" title={`Everything the ${what} engine draws, including its plan lines`}>
+      <EngineBadge e={e} />
+      <Switch on={prefs.engines[e]} onChange={v => update({ engines: { ...prefs.engines, [e]: v }, preset: null })} label={`Show everything from the ${what} engine`} />
+    </span>
+  )
 
   const ind: [keyof Layers, string][] = [['sr', 'S/R zones'], ['vp', 'Volume profile (120d)'], ['pools', 'Liquidity pools'], ['events', 'Splits / XR markers'],
     ['ema', 'EMA 21 / 50 / 200'], ['bb', 'Bollinger bands'], ['volume', 'Volume'], ['rsi', 'RSI pane'], ['macd', 'MACD pane'], ['zigzag', 'Zig-zag swings (price moved 2 × ATR)']]
@@ -228,6 +235,10 @@ export default function PatternDrawer(p: Props) {
       <div className="space-y-2 border-b border-line p-3">
         <input ref={searchRef} className="input w-full" placeholder="Search patterns, levels and layers… (e.g. wedge, fib, zone)" value={q}
                onChange={e => setQ(e.target.value)} aria-label="Search" />
+        <div className="flex items-center gap-2">
+          <button className="btn !border-bear/60 !py-1 text-bear hover:!bg-bear hover:!text-black" onClick={() => p.applyPreset(CLEAR_PRESET)}>Clear chart</button>
+          <span className="text-[11px] text-muted">Candles and volume only. Your own drawings and your position lines stay.</span>
+        </div>
         <div className="label">Presets</div>
         <div className="grid grid-cols-3 gap-1 sm:grid-cols-4">
           {PRESETS.map(x => (
@@ -243,13 +254,14 @@ export default function PatternDrawer(p: Props) {
           <button className="btn !py-0.5" onClick={() => jump('orig')}>1) Classic</button>
           <button className="btn !py-0.5" onClick={() => jump('anly')}>2) Levels</button>
           <button className="btn !py-0.5" onClick={() => jump('smc')}>3) SMC</button>
-          <button className="btn !py-0.5" onClick={() => jump('ind')}>4) Indicators</button>
+          <button className="btn !py-0.5" onClick={() => jump('brk')}>5) Breakouts</button>
+          <button className="btn !py-0.5" onClick={() => jump('ind')}>6) Indicators</button>
         </div>
       </div>
 
       <div ref={scrollRef} className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <Group id="sec-orig" title="1) Classic patterns" count={`${listed.filter(p.isVisible).length} shown · ${listed.length} listed · ${totalOrig} found`}
-               right={<EngineBadge e="original" />} open={openSec.orig} onToggle={() => setOpenSec(s => ({ ...s, orig: !s.orig }))}>
+               right={engineSwitch('original', 'Classic')} open={openSec.orig} onToggle={() => setOpenSec(s => ({ ...s, orig: !s.orig }))}>
           <div className="space-y-2 p-3">
             <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Which classic patterns are drawn">
               {(['top5', 'high', 'all', 'none'] as Mode[]).map(m => (
@@ -314,12 +326,12 @@ export default function PatternDrawer(p: Props) {
           </ul>
         </Group>
 
-        <Group id="sec-anly" title="2) Levels (Fibonacci, zones, trendlines)" right={<EngineBadge e="analyst" />} open={openSec.anly} onToggle={() => setOpenSec(s => ({ ...s, anly: !s.anly }))}>
+        <Group id="sec-anly" title="2) Levels (Fibonacci, zones, trendlines)" right={engineSwitch('analyst', 'Levels')} open={openSec.anly} onToggle={() => setOpenSec(s => ({ ...s, anly: !s.anly }))}>
           {groups.length === 0 && <p className="p-3 text-muted">{needle ? 'Nothing matches.' : 'No levels-engine drawings for this stock yet (re-analyse).'}</p>}
           <LevelGroups groups={groups} prefs={prefs} setLayer={setLayer} setLevel={setLevel} selected={p.selected} onSelect={p.onSelect} />
         </Group>
 
-        <Group id="sec-smc" title="3) SMC: order blocks & liquidity" right={<EngineBadge e="smc" />} open={openSec.smc} onToggle={() => setOpenSec(s => ({ ...s, smc: !s.smc }))}>
+        <Group id="sec-smc" title="3) SMC: order blocks, BoS / CHoCH & liquidity" right={engineSwitch('smc', 'SMC')} open={openSec.smc} onToggle={() => setOpenSec(s => ({ ...s, smc: !s.smc }))}>
           {sGroups.length === 0 && <p className="p-3 text-muted">{needle ? 'Nothing matches.' : 'No SMC drawings for this stock yet (re-analyse).'}</p>}
           <LevelGroups groups={sGroups} prefs={prefs} setLayer={setLayer} setLevel={setLevel} selected={p.selected} onSelect={p.onSelect} />
         </Group>
@@ -362,7 +374,13 @@ export default function PatternDrawer(p: Props) {
           </div>
         </Group>
 
-        <Group id="sec-ind" title="5) Chart & indicators" open={openSec.ind} onToggle={() => setOpenSec(s => ({ ...s, ind: !s.ind }))}>
+        <Group id="sec-brk" title="5) Breakout watch" open={openSec.brk} onToggle={() => setOpenSec(s => ({ ...s, brk: !s.brk }))}
+               right={<Switch on={prefs.layers.brk} onChange={v => setLayer('brk', v)} label="Show the breakout watch lines" />}>
+          <p className="p-3 text-[12px] text-muted">The ⚡ dotted lines in the breakout colours: the next levels the breakout watcher is waiting on
+            (BoS / CHoCH, resistance and support, trendlines, the 52-week high and low). The same switch as "Show on chart" under the chart.</p>
+        </Group>
+
+        <Group id="sec-ind" title="6) Chart & indicators" open={openSec.ind} onToggle={() => setOpenSec(s => ({ ...s, ind: !s.ind }))}>
           <div className="space-y-2 p-3">
             {match('trade plan', 'plan') && (
               <div className="flex flex-wrap items-center gap-2">

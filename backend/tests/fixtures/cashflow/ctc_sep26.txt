@@ -1,0 +1,49 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 6
+CEYLON TOBACCO COMPANY PLC
+Statement of Cash Flows
+(all amounts in Sri Lanka Rupees millions)
+2026 2025
+Un-audited Un-audited
+Cash flows from operating activities
+Profit before Tax 40,296 39,246
+Adjustments for:
+Depreciation & amortisation expense 540 409
+Interest expense 10 4
+Interest income (932) (793)                   
+Write off of property, plant & equipment
+Net interest on retirement benefit obligations 48                       32
+Provision for obsolete inventories and doubtful Debts 62 278                    
+Exchange gain from long term borrowings -                      7                        
+Operating profit before working capital changes 40,024               39,183               
+Changes in working capital 
+Inventories 706 71                      
+Trade & other receivables 583 (1,002)                
+Trade & other payables (3,268) 285                    
+Cash generated from operations 38,045               38,537               
+Interest received 932                     793
+Interest paid (10)                      (4)                       
+Income tax paid (18,770)              (15,873)              
+WHT paid (2,504)                (2,473)                
+Net cash generated from operating activities 17,693               20,980               
+Cash flows from investing activities
+Purchase and construction of property, plant & equipment (122)                    (30)                     
+Purchase of intangible assets -                      
+Proceeds from sale of Property, Plant & Equipment -                      
+Net cash used in investing activities (122)                   (30)                     
+Cash flows from financing activities
+Long term borrowings (297)                   
+Dividends paid (20,080)              (19,851)              
+Unclaimed dividends paid 25                       (5)                       
+New finance leases
+Payment of finance lease liabilities (116)                    (51)                     
+Net cash outflow from financing activities (20,171)              (20,204)             
+Net  increase/ (decrease) in cash & cash equivalents (2,600)                746                    
+Cash & cash equivalents at the beginning of year 31,367 27,561
+Increase/ (Decrease) in cash (2,600) 746                    
+Cash & cash equivalents at the end of the period 28,767               28,307               
+Analysis of cash & cash equivalents at the end of  the period
+Cash in hand & bank balances 21,799 23,193
+Short term investments 6,968                  5,114                 
+Total cash & cash equivalents 28,767               28,307               
+09 months ended 30 Sep

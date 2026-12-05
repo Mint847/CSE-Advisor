@@ -1,11 +1,12 @@
 // The home page: tabs for your portfolio, your named watchlists (Watchlist 1, 2, 3 ...) and every listed stock.
-// The tab is in the address (/?view=portfolio | all | <list id>) and remembered for next time.
+// The tab is in the address (/?view=portfolio | sectors | all | <list id>) and remembered for next time.
 import { useHScroll } from '../useHScroll'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, type ListsInfo, type WatchList } from '../api'
 import RegimeBanner from '../components/RegimeBanner'
 import AllStocks from './AllStocks'
+import SectorsView from './SectorsView'
 import Watchlist, { type Scope } from './Watchlist'
 
 const KEY = 'cse_home_view'
@@ -56,8 +57,8 @@ export default function Home() {
   const fromUrl = sp.get('view')
   // opening /?view=all (the ALL command, a link) is remembered like clicking the tab
   useEffect(() => { if (fromUrl) { try { localStorage.setItem(KEY, fromUrl) } catch { /* storage blocked */ } } }, [fromUrl])
-  const list = lists.find(l => String(l.id) === raw) ?? (raw === 'portfolio' || raw === 'all' ? undefined : lists[0])
-  const view: 'portfolio' | 'all' | 'list' | null = raw === 'portfolio' ? 'portfolio' : raw === 'all' ? 'all' : list ? 'list' : null
+  const list = lists.find(l => String(l.id) === raw) ?? (raw === 'portfolio' || raw === 'all' || raw === 'sectors' ? undefined : lists[0])
+  const view: 'portfolio' | 'all' | 'sectors' | 'list' | null = raw === 'portfolio' ? 'portfolio' : raw === 'all' ? 'all' : raw === 'sectors' ? 'sectors' : list ? 'list' : null
   const key = view === 'list' ? String(list!.id) : view
 
   const go = (v: string) => {
@@ -93,6 +94,7 @@ export default function Home() {
             <button className="tab" aria-label="New list" title="New list" onClick={() => { setAdding(a => !a); setErr(null) }}>+</button>
           )}
         </div>
+        {tab('sectors', 'Sectors')}
         {tab('all', 'All stocks')}
       </div>
       {adding && (
@@ -105,6 +107,7 @@ export default function Home() {
       )}
       {err && <p role="alert" className="mb-2 border border-bear/60 bg-bear/10 px-2 py-1 text-[12px] text-bear">{err}</p>}
       {view === 'all' ? <AllStocks onChanged={loadLists} />
+        : view === 'sectors' ? <SectorsView onChanged={loadLists} />
         : scope ? <Watchlist key={key} scope={scope} onChanged={loadLists}
             actions={view === 'list' ? <ListActions key={list!.id + list!.name} list={list!} canDelete={lists.length > 1}
               onDone={v => { loadLists(); if (v === 'deleted') { try { localStorage.removeItem(KEY) } catch { /* */ } setSp({}, { replace: true }) } }} /> : undefined} />

@@ -12,6 +12,9 @@ chart_pattern:
   rectangle:               {name: "Rectangle / range",         tier: 1, enabled: true, base_reliability: 0.64}
   bull_flag:               {name: "Bull flag",                 tier: 1, enabled: true, base_reliability: 0.68}
   bear_flag:               {name: "Bear flag",                 tier: 1, enabled: true, base_reliability: 0.66}
+  cup_and_handle:          {name: "Cup and handle",            tier: 1, enabled: true, base_reliability: 0.62}
+  ascending_channel:       {name: "Ascending channel",         tier: 2, enabled: true, base_reliability: 0.55}
+  descending_channel:      {name: "Descending channel",        tier: 2, enabled: true, base_reliability: 0.55}
   rising_wedge:            {name: "Rising wedge",              tier: 1, enabled: true, base_reliability: 0.62}
   falling_wedge:           {name: "Falling wedge",             tier: 1, enabled: true, base_reliability: 0.64}
   double_top:              {name: "Double top",                tier: 1, enabled: true, base_reliability: 0.66}

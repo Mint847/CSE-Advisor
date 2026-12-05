@@ -1,0 +1,90 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 14
+9
+Group Bank
+For the nine months ended September 30, 2026 2025 2026 2025
+Rs.'000 Rs.'000 Rs.'000 Rs.'000
+Cash Flows from Operating Activities
+Profit before income tax 79,737,025         73,350,648           76,164,781          70,574,000            
+Adjustments for:
+Non-cash items included in Profit or Loss and Other Comprehensive Income 22,636,083         19,088,255           22,087,433          18,729,954            
+(Increase)/decrease in operating assets (514,747,783)      (355,044,623)        (480,774,759)       (333,561,604)         
+Increase/(decrease) in operating liabilities 435,398,419       292,526,562         405,694,105         273,323,555           
+(Gains)/losses on sale of property, plant and equipment (45,672)               (13,026)                (818)                     (4,420)                   
+(Gains)/losses on investment properties (509)                    2,900                   -                       -                        
+(Gains)/losses on sale of non current assets held for sale (185,083)             -                      -                       -                        
+Share of (profit)/loss from the associate, net of tax -                      143                      -                       -                        
+Dividends received from investments in subsidiaries -                      -                      (43,200)                (43,200)                 
+Interest expense on subordinated liabilities 8,120,548           6,638,661             8,010,752            6,638,661              
+Benefits paid on defined benefit plans (52,749)               (44,993)                (41,282)                (39,719)                 
+Net unrealised gains/(losses) arising from translating the financial statements 
+of foreign operations 4,100,718           1,110,581             3,248,128            783,410                 
+Capital gains tax paid (93,000)               -                      -                       -                        
+Income tax paid (29,828,174)        (13,720,538)          (28,671,382)         (12,961,114)           
+Net cash flow from/(used in) operating activities 5,039,823           23,894,570           5,673,758            23,439,523            
+Cash Flows from Investing Activities
+Purchase of property, plant and equipment (2,978,728)          (1,918,278)           (2,391,631)           (1,770,301)             
+Proceeds from sale of property, plant and equipment 68,279                13,794                 16,867                  4,991                    
+Proceeds from sale of investment properties 28,809                16,000                 -                       -                        
+Proceeds from sale of non current assets held for sale 737,132              -                      27,132                  -                        
+Purchase of financial investments (642,040)             (1,080,760)           (642,040)              (1,080,760)             
+Proceeds from sale and maturity of financial investments 5,822,041           1,411,463             5,822,041            1,411,463              
+Purchase of intangible assets (1,737,997)          (1,222,600)           (1,660,056)           (1,193,735)             
+Investments in subsidiaries -                      (332,880)              (171,050)              (649,800)                
+Dividends received from investments in subsidiaries -                      -                      43,200                  43,200                   
+Net cash flow from/(used in) investing activities 1,297,496           (3,113,261)           1,044,463            (3,234,942)             
+Cash Flows from Financing Activities
+Proceeds from issue of ordinary voting shares under  Employee Share Option Plans 511,372              119,058                511,372                119,058                 
+Proceeds from issue of subordinated liabilities 20,000,000         15,000,000           20,000,000          15,000,000            
+Redemption of subordinated liabilities (5,986,560)          -                      (5,986,560)           -                        
+Interest paid on subordinated liabilities (7,022,015)          (5,489,977)           (7,022,015)           (5,489,977)             
+Payment of lease liabilities/advance payment o/a right-of-use assets (2,322,724)          (1,586,976)           (2,391,078)           (1,592,056)             
+Dividend paid to shareholders (Including unclaimed dividend of prior years) (11,331,454)        (10,445,314)          (11,331,454)         (10,445,314)           
+Withholding tax paid on dividend (2,381,424)          (2,117,825)           (2,381,424)           (2,117,825)             
+Dividend paid to non-controlling interest (4,800)                 (4,800)                  -                       -                        
+Net cash flow from /(used in) financing activities (8,537,605)          (4,525,834)           (8,601,159)           (4,526,114)             
+Net increase/(decrease) in cash & cash equivalents (2,200,286)          16,255,475           (1,882,938)           15,678,467            
+Gross cash and cash equivalents as at January 01, 88,891,410         89,623,605           84,970,891          86,855,486            
+Gross cash and cash equivalents at end of the period 86,691,124         105,879,080         83,087,953          102,533,953           
+Less: Impairment charges on cash and cash equivalents (8,575)                 (43,454)                (8,497)                  (42,975)                 
+Cash and cash equivalents as per Statement of Financial Position 86,682,549         105,835,626         83,079,456          102,490,978           
+STATEMENT OF CASH FLOWS
+=== PAGE 22
+17            
+For the nine months ended September 30, 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025
+Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000
+External operating  income :
+Net interest income 56,426,425        45,496,927       16,315,914     14,638,385    21,521,599     18,803,254    15,643,488        15,928,551       1,717,327     1,092,073    9,432,512      7,524,238        121,057,265      103,483,428      
+Foreign exchange profit 782,100             477,740            (82,651)          575,835         2,296,752       3,927,765      2,556,852          3,097,554         5,132            1,610          7,414,742      2,146,665        12,972,927        10,227,169       
+Net fee and commission income 15,650,900        12,702,039       4,274,493       4,984,676      2,712,228       2,354,252      (7,393)                (6,176)              401,386        201,400       1,026,459      488,489           24,058,073        20,724,680       
+Other income 124,816             137,895            (51,005)          878,515         440,630          1,255,080      723,921             2,717,047         1,818,454     1,177,270    (815,520)        (414,730)          2,241,296          5,751,077         
+Total operating income 72,984,241        58,814,601       20,456,751     21,077,411    26,971,209     26,340,351    18,916,868        21,736,976       3,942,299     2,472,353    17,058,193    9,744,662        160,329,561      140,186,354      
+Impairment charges and other losses (11,656,748)       (9,429,590)        (1,254,096)     (6,527,518)    (5,731,584)     3,126,209      2,360,162          (1,081,165)        (381,579)      (148,420)      95,236           -                  (16,568,609)       (14,060,484)      
+Net operating income 61,327,493        49,385,011       19,202,655     14,549,893    21,239,625     29,466,560    21,277,030        20,655,811       3,560,720     2,323,933    17,153,429    9,744,662        143,760,952      126,125,870      
+Segment result 30,001,704        22,659,212       12,831,752     9,954,968      14,802,808     23,778,454    17,014,121        16,579,304       1,107,719     748,222       3,978,921      (369,369)          79,737,025        73,350,791       
+Profit from operations 79,737,025        73,350,791       
+Share of profit/(loss) of associate, net of tax -                     (143)                 
+Income tax expense (27,572,992)       (25,329,106)      
+Non-controlling Interest (794,463)            (669,177)           
+Net profit for the period, attributable to equity holders of the parent 51,369,570        47,352,365     
+As at September 30, 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025 2026 2025
+Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000
+Other information
+Segment assets 1,175,345,849   920,407,280      847,101,455   710,488,980  630,793,268   504,840,844  1,134,693,543   1,077,272,477   49,965,862   29,628,567  37,045,196    (10,010,646)     3,874,945,173   3,232,627,502   
+Investment in associate -                     -                   -                  -               -                  -               -                     -                   -               -              -                 58,647             -                     58,647              
+Total assets 1,175,345,849   920,407,280      847,101,455   710,488,980  630,793,268   504,840,844  1,134,693,543   1,077,272,477   49,965,862   29,628,567  37,045,196    (9,951,999)       3,874,945,173   3,232,686,149   
+Segment liabilities 2,184,504,743   1,899,923,376   657,958,509   540,546,556  523,250,026   413,668,122  128,768,921      118,735,879      41,661,000   22,731,064  (39,517,990)   (85,359,326)     3,496,625,209   2,910,245,671   
+Total liabilities 2,184,504,743   1,899,923,376   657,958,509   540,546,556  523,250,026   413,668,122  128,768,921      118,735,879      41,661,000   22,731,064  (39,517,990)   (85,359,326)     3,496,625,209   2,910,245,671   
+For the nine months ended September 30, 2026 2025
+Rs.'000 Rs.'000
+Information on cash flows
+Cash flows from operating activities 5,039,823          23,894,570       
+Cash flows from investing activities 5,917,133          (2,177)              
+Cash flows from financing activities (8,537,605)         (4,525,834)        
+Proceeds from disposal/(capital expenditure)
+Property, Plant & Equipment (2,910,449)         (1,904,484)        
+Investment Properties 28,809               16,000              
+Intangible assets (1,737,997)         (1,222,600)        
+Net cash flow generated during the period (2,200,286)         16,255,475       
+OPERATING SEGMENTS - GROUP
+Personal  Banking Corporate Banking International Operations Dealing/Treasury NBFI, Real Estate & Services Unallocated/Eliminations Total/Consolidated

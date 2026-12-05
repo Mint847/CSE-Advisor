@@ -153,6 +153,10 @@ def _stub_run(monkeypatch, failing=()):
     monkeypatch.setattr(earnings_data, "tv_top_up", ok("tv", {"skipped": "test"}))
     monkeypatch.setattr(earnings_data, "read_new", ok("read", []))
     monkeypatch.setattr(earnings_data, "link_release_dates", ok("links", 0))
+    from cse_advisor import cashflow_data, value_store, value_study                    # no PDFs downloaded from a test
+    monkeypatch.setattr(cashflow_data, "backfill", ok("cashflows", {"read": 0}))
+    monkeypatch.setattr(value_store, "snapshot_all", ok("intrinsic", {"stored": 0}))
+    monkeypatch.setattr(value_study, "saved", lambda: {"observations": 1})
 
 
 def _last_record(S):
@@ -168,8 +172,9 @@ def test_a_clean_run_records_every_step(Session, monkeypatch):
     ok, rec = _last_record(Session)
     assert ok and rec["analysed"] == 1
     steps = rec["steps"]
-    for name in ("market extras", "headlines", "world series", "company info", "announcements", "analysis", "journal", "alerts & digest", "backup"):
-        assert steps[name]["ok"], name
+    for name in ("market extras", "headlines", "world series", "company info", "announcements", "analysis", "journal", "alerts & digest", "backup",
+                 "cash flows & intrinsic value"):                              # it failed on every real run 29 Nov - 4 Dec (a missing import)
+        assert steps[name]["ok"], (name, steps[name])
     assert steps["headlines"]["failed_feeds"] == ["Daily News"]               # information only: still ok
 
 

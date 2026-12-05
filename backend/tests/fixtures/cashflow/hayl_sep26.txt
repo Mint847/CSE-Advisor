@@ -1,0 +1,65 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 10
+STATEMENT OF CASH FLOWS
+Consolidated Company
+Audited Audited Unaudited Unaudited Unaudited Unaudited
+Year ended Year ended 6 months to 6 months to 6 months to 6 months to
+31.03.26 31.03.26 30.09.26 30.09.25 30.09.26 30.09.25
+Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000 Rs.'000
+Cash flows from operating activities
+(4,705,218)         6,123,264           Cash generated from operations after working capital changes (Note A) 16,635,716            1,055,446          (132,043)          2,967,024          
+(1,392,313)         (13,540)               Employee benefit paid (688,745)                 (614,724)           -                           -                           
+(11,027,379)      (161,904)            Income tax paid (8,625,979)             (7,116,107)        (94,565)            (166,201)           
+(17,124,910)      5,947,820           Net cash generated from/(used in) operating activities 7,320,992               (6,675,385)        (226,608)          2,800,823          
+Cash flows from investing activities
+(30,661,405)      (622,071)            Purchase and construction of property, plant & equipment (43,638,292)          (10,378,471)     (414,225)          (313,716)           
+-                        -                        5,440,649               -                           -                           -                           
+(2,695,391)         (3,198)                 Purchase of intangible assets (146,120)                 (48,414)              -                           970                     
+-                        -                        (242,349)                 -                           -                           -                           
+(171,124)            -                        Acquisition of non-controlling interest (97,090)                   (78,212)              -                           -                           
+(385,801)            -                        Investments in other non-current assets (179,947)                 (139,242)           -                           -                           
+(12,408,154)      -                        Investments in other current financial assets (5,290,124)             (8,332,436)        -                           -                           
+(4,233,245)         (3,683,245)         Investments in other non -current financial assets -                                  (1,345,378)        -                           (1,095,378)        
+26,708                 -                        Decrease due to harvest/(Development of biological assets) (4,893)                      10,203               -                           -                           
+19,288                 -                        Grants received - capital 4,621                        14,956               -                           -                           
+(6,079)                 -                        Improvements to investment property -                                  -                           -                           -                           
+1,014,238           84,034                 Proceeds from disposal of property, plant & equipment 1,489,383               92,211               33,991              30,378               
+1,096,992           -                        Proceeds from insurance claims 227,922                  116,833             -                           -                           
+9,717                   -                        Proceeds from disposal of intangible assets 1,107                        87                        -                           -                           
+12,430,120        10,865                 Proceeds from disposal of current financial assets 5,523,940               7,810,695          -                           -                           
+-                        7,500                   Proceeds from transfer of ownership of subsidiaries -                                  -                           -                           -                           
+-                        -                        (5,902)                      -                           -                           -                           
+759,120              327,471              Proceeds from disposal of non-current financial assets 24,233                     -                           24,233              -                           
+-                        (960,803)            Long term investments in group companies and others -                                  -                           (3,607,233)      (620,210)           
+2,452,560           98,910                 Interest received 1,657,149               1,256,255          229,309            74,519               
+416,631              -                        Net movement in deferred revenue (237,291)                 (1,153,747)        -                           -                           
+363,500              -                        Dividends received from equity accounted investees -                                  130,092             -                           -                           
+8,147                   845                       Dividends received from non-group companies 87,112                     17,399               86,736              772                     
+(31,964,178)      (4,739,692)         Net cash used in investing activities (35,385,892)          (12,027,169)     (3,647,189)      (1,922,665)        
+(49,089,088)      1,208,128           Net cash inflow/(outflow) before financing activities (28,064,900)          (18,702,554)     (3,873,797)      878,158             
+Cash flows from financing activities
+(4,269,792)         (431,851)            Payment on lease (2,351,873)             (1,923,643)        (215,926)          (215,926)           
+(16,418,737)      (3,682,710)         Interest paid (including interest capitalized) (11,845,851)          (7,608,188)        (2,386,466)      (1,857,817)        
+(3,891,227)         -                        Dividends paid by subsidiaries to non-controlling interest (1,754,778)             (1,050,703)        -                           -                           
+14,882,820        12,882,820        Proceeds from debenture issue -                                  9,119,540          -                           7,000,000          
+-                        -                        Proceeds received from rights issue 8,998,841               -                           8,998,841        -                           
+-                        -                        Debenture redemption net of issue expenses (1,997,832)             (144,995)           -                           -                           
+50,274,909        4,000,000           Proceeds from interest-bearing borrowings 31,516,837            17,901,069       3,000,000        -                           
+(32,805,102)      (11,496,317)      Repayment of Interest-bearing borrowings net of issue costs (22,425,106)          (18,727,044)     (3,250,317)      (8,131,654)        
+-                        -                        Long term loan facility fee -                           -                           -                           
+396,804              -                        Net movement in security deposits 295,668                  187,567             -                           -                           
+1,128,303           -                        Shares issued by subsidiaries to non-controlling interest 195,000                  -                           -                           -                           
+(8,943,803)         (8,943,803)         Dividends paid to equity holders of parent -                                  (4,472,516)        -                           (4,472,516)        
+354,175              (7,671,861)         Net cash generated from/(used in) from financing activities 630,906                  (6,718,913)        6,146,132        (7,677,913)        
+(48,734,913)      (6,463,733)         Net increase / (decrease) in cash and cash equivalents (27,433,994)          (25,421,467)     2,272,335        (6,799,755)        
+(50,175,311)      (6,091,305)         Cash and cash equivalents at beginning of the year/period (98,910,224)          (50,175,311)     (12,555,038)   (6,091,305)        
+(98,910,224)     (12,555,038)     Cash and cash equivalents at end of the year/period (Note B) (126,344,218)        (75,596,778)     (10,282,703)   (12,891,060)     
+The Notes on pages 12 to 18 form an integral part of these Financial Statements. 
+Figures in brackets indicate deductions. 
+Consolidated Company
+ Proceed from disposal of subsidiaries (net of cash &cash equivalants 
+disposed) 
+ Acquisition of subsidiaries (net of cash & cash equivalants acquired) 
+ Proceeds received from realization of Assets Held for sale (net of 
+liabilities held for sale) 
+HAYLEYS PLC | Page 10

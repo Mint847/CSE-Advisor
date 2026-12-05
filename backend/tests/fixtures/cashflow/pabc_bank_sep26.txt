@@ -1,0 +1,127 @@
+Interim Financial Statements for the Quarter ended 30th September 2026
+Regulatory Capital Adequacy (LKR ’000)
+Reclassification of Gains to Profit or Loss due to Derecognition (67,207)            (262,907)          74          (456)                (8,665)             95            
+(846,255)          11,652             (7,363)   (68,589)           (47,871)           (43)           
+Deferred Tax Effect on above 253,877           (3,496)              7,362     20,577            14,361            43            
+Other Comprehensive Income/(Losses) for the Period (592,378)          8,156               (7,363)   (48,012)           (33,510)           (43)           
+Total Comprehensive Income for the Period 3,001,824        3,032,573        (1)           1,044,133       838,996          24            
+In Rupee Thousands
+For the Nine Months ended 
+30th September
+For the Quarter ended
+ 30th September
+Change  
+%
+Change  
+%
+Statement of Comprehensive Income
+=== PAGE 11
+As at 30/09/2026 As at 31/12/2025 Change
+(Audited) %
+Assets
+Cash and Cash Equivalents 7,263,259                5,273,592                             38 
+Balances with Central Bank of Sri Lanka 13,080,257              11,847,843                           10 
+Placements with Banks 5,788,586                1,049,717                           451 
+Reverse Repurchase Agreements -                           2,531,544                         (100)
+Derivative Financial Instruments 80,360                     158,553                              (49)
+Financial Assets at Fair Value through Profit or Loss (FVPL) 661,964                   2,577,568                           (74)
+Financial Assets at Amortised Cost
+     -Loans and Advances 243,448,873            208,052,059                         17 
+     -Debt and Other Instruments 59,197,101              55,056,833                             8 
+Financial Assets at Fair Value through Other Comprehensive Income (FVOCI) 37,495,891              14,336,711                         162 
+Property, Plant and Equipment 3,316,992                3,356,173                             (1)
+Right-of-Use Assets 1,594,361                1,488,444                               7 
+Intangible Assets 432,225                   391,016                                11 
+Deferred Tax Assets 482,529                   212,056                              128 
+Other Assets 1,602,851                1,683,686                             (5)
+Total Assets 374,445,249            308,015,795                         22 
+Liabilities
+Due to Banks 5,620,437                13,052,683                         (57)
+Repurchase Agreements 36,455,904              20,241,528                           80 
+Derivative Financial Instruments 181,239                   26,685                                579 
+Financial Liabilities at Amortised Cost
+     -Due to Depositors 274,887,780            231,039,744                         19 
+     -Due to Debt Securities Holders 15,973,415              4,998,322                           220 
+Retirement Benefit Obligations 864,363                   762,826                                13 
+Current Tax Liabilities 937,957                   1,419,410                           (34)
+Other Provisions and Accruals 865,109                   804,821                                  7 
+Other Liabilities 5,709,613                5,279,606                               8 
+Total Liabilities 341,495,817            277,625,625                         23 
+Equity
+Stated Capital 3,614,253                3,614,253                              -   
+Statutory Reserve Fund 1,394,753                1,394,753                              -   
+Special Reserve 752,067                   595,771                                26 
+Retained Earnings 26,336,920              23,331,770                           13 
+FVOCI Reserve (457,524)                  134,854                            (439)
+Revaluation Reserve 1,308,963                1,318,769                             (1)
+Total Equity 32,949,432              30,390,170                             8 
+Total Equity and Liabilities 374,445,249            308,015,795                         22 
+Commitments and Contingencies 76,159,786              98,210,306                         (22)
+Net Assets Value Per Share (Rs.)                         74.45 68.67                                      8 
+Memorandum Information
+Number of Employees 1,650                       1,604                      
+Number of Branches 88                            88                           
+CERTIFICATION:
+(Sgd)
+M.D.J.S. Fernando
+Chief Financial Officer
+We, the undersigned, being the Chairman and Director/Chief Executive Officer of Pan Asia Banking Corporation PLC, certify jointly that;
+ 
+(a) the above Financial Statements have been prepared in compliance with the format and definitions prescribed by the Central Bank of Sri Lanka; 
+(Sgd) (Sgd)
+B.D.A. Perera                                                  E.M.N. Edirisinghe
+Chairman                                                                                                Director/Chief Executive Officer
+30th October 2026
+Colombo
+In Rupee Thousands
+Statement of Financial Position
+(b) the information contained in these Financial Statements have been extracted from the Unaudited Financial Statements of the Bank unless indicated as 'Audited'.
+I certify that the above Financial Statements are in compliance with the requirements of the Companies Act No. 07 of 2007 and give a true and fair view of the state of 
+affairs of the Pan Asia Banking Corporation PLC as at 30th September 2026 and its profit for the period then ended.
+
+=== PAGE 13
+Current Period Previous Period
+From 01/01/2026 To 
+30/09/2026
+From 01/01/2025 
+To 30/09/2025
+Cash Flows from Operating Activities
+Profit Before Tax 4,712,526                 4,326,553                
+Adjustments for:
+Non-Cash Items included in Profit before Tax 1,284,449                 1,082,495                
+Change in Operating Assets (59,346,295)              (29,166,792)            
+Change in Operating Liabilities 51,511,190               30,796,631              
+Interest Expense on Subordinated Debentures and Other Term Borrowings 820,460                    83,842                     
+Interest Expense on Lease Liabilities 126,902                    117,016                   
+Gratuity Paid (36,755)                     (39,770)                   
+Income Tax Paid (1,616,373)                (1,242,197)              
+Net Cash Flows Generated from/(Used in) Operating Activities (2,543,896)                5,957,778                
+Cash Flows from Investing Activities
+Purchase of Property, Plant and Equipment (135,596)                   (277,019)                 
+Proceeds from the Sale of Property, Plant and Equipment -                            74                            
+Aquisition of Intangible Assets (104,898)                   (113,168)                 
+Net Cash Flows Used in Investing Activities (240,494)                   (390,113)                 
+Cash Flows from Financing Activities
+Proceeds from Term Borrowings 12,015,828               -                           
+Repayment of Term Borrowings (1,187,500)                (1,576,645)              
+Repayment of Subordinated Debentures -                            (820,000)                 
+Interest Paid on Subordinated Debentures and Other Term Borrowings (673,695)                   (153,484)                 
+Dividend Paid (442,562)                   (442,561)                 
+Repayment of Principal Portion of Lease Liabilities (200,428)                   (188,605)                 
+Interest Paid on Lease Liabilities (126,902)                   (117,016)                 
+Net Cash Flows Generated from/(Used in) Financing Activities 9,384,741                 (3,298,311)              
+Net Increase in Cash & Cash Equivalents 6,600,351                 2,269,354                
+Net Foreign Exchange Difference 127,706                    11,798                     
+Cash and Cash Equivalents at the Beginning of the Period 6,325,256                 3,414,202                
+Cash and Cash Equivalents at the End of the Period (Note A) 13,053,313               5,695,354                
+Note A - Cash & Cash Equivalents As at 30/09/2026 As at 30/09/2025
+Cash in Hand 3,598,886                 3,590,657                
+Balances with Local and Foreign Banks 3,665,173                 2,104,697                
+Placements with Banks 5,789,254                 -                           
+Cash & Cash Equivalents as per the Statement of Cash Flows 13,053,313               5,695,354                
+Less : Placements with Banks (5,789,254)                -                           
+         Allowance for Expected Credit Losses (800)                          (1,974)                      
+Cash & Cash Equivalents as per the Statement of Financial Position 7,263,259                 5,693,380                
+ In Rupee Thousands 
+Statement of Cash Flows 
+In Rupee Thousands

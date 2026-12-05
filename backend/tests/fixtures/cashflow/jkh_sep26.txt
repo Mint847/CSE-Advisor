@@ -1,0 +1,115 @@
+# Interim Financial Statements for the Quarter ended 30th September 2026
+=== PAGE 12
+10 
+John Keells Holdings PLC Interim Condensed Financial Statements Six Months Ended 30 September 2026
+CONSOLIDATED STATEMENT OF CASH FLOWS
+For the six months ended 30 September 2026 2025
+ Note
+OPERATING ACTIVITIES
+Profit before working capital changes A  15,869,634  15,085,229 
+(Increase) / Decrease in inventories  2,784,208  (10,903,638)
+(Increase) / Decrease in trade and other receivables  7,574,297  222,856 
+(Increase) / Decrease in other current assets  (2,701,113)  (5,104,877)
+Increase / (Decrease) in trade and other payables  (2,447,985)  (1,699,392)
+Increase / (Decrease) in other current liabilities  (4,523,272)  1,033,357 
+Increase / (Decrease) in insurance contract liabilities  10,407,450  10,312,311 
+Cash generated from operations  26,963,219  8,945,846 
+Finance income received  10,704,629 8,581,878
+Finance costs paid  (11,187,301)  (11,542,481)
+Dividend received  311,400  344,832 
+Tax paid  (7,743,569)  (3,347,137)
+Gratuity paid  (221,481)  (133,682)
+Net cash flow from operating activities 18,826,897  2,849,256 
+INVESTING ACTIVITIES
+Purchase and construction of property, plant and equipment  (6,286,500)  (6,089,805)
+Purchase of intangible assets  (732,600)  (793,841)
+Proceeds from sale of a subsidiary -  401,420 
+Changes in business combination -  2,924,950
+Increase in interest in equity accounted investees  (96,386) -
+Proceeds from sale of equity accounted investee -  2,638,080
+Addition to other non-current assets  (793,591)  (139,229)
+Proceeds from sale of property, plant and equipment and intangible assets  123,976  290,640 
+Proceeds from sale of financial instruments - fair valued through profit or loss  1,383,720  4,181,884 
+Purchase of financial instruments - fair valued through profit or loss  (1,519,751)  (4,131,453)
+(Purchase) / disposal of deposits and government securities (net)  (14,386,115)  (14,500,124)
+(Purchase) / disposal of non current financial assets (net)  (372,096)  (214,217)
+Net cash flow used in investing activities  (22,679,343)  (15,431,695)
+FINANCING ACTIVITIES
+Proceeds from issue of shares  595,649  661,215 
+Changes in non controlling interest  (23,614) -
+Dividend paid to equity holders of parent  (1,771,489)  (881,555)
+Dividend paid to shareholders with non-controlling interest  (955,898)  (639,707)
+Proceeds from long term borrowings  1,357,861  2,557,250 
+Repayment of long term borrowings  (20,490,470)  (24,447,744)
+Payment of principal portion of lease liability  (2,185,648)  (1,909,965)
+Proceeds from / (repayment of ) short term borrowings (net)  3,632,747  23,782,752 
+Net cash flow used in financing activities  (19,840,862)  (877,754)
+NET INCREASE / (DECREASE) IN CASH AND CASH EQUIVALENTS  (23,693,308)  (13,460,193)
+CASH AND CASH EQUIVALENTS AT THE BEGINNING  8,008,106 11,504,657
+CASH AND CASH EQUIVALENTS AT THE END  (15,685,202)  (1,955,536)
+ANALYSIS OF CASH AND CASH EQUIVALENTS
+Favourable balances
+Short term investments (less than 3 months)  27,874,787 19,833,336
+Cash in hand and at bank  17,562,630 21,596,798
+Unfavourable balances
+Bank overdrafts  (61,122,619)  (43,385,670)
+Total cash and cash equivalents  (15,685,202)  (1,955,536)
+Note : All values are in Rs '000s, unless otherwise stated.
+ Figures in brackets indicate deductions.
+ The above figures are not audited.
+=== PAGE 18
+16 
+John Keells Holdings PLC Interim Condensed Financial Statements Six Months Ended 30 September 2026
+COMPANY STATEMENT OF CASH FLOWS
+ For the six months ended 30 September  Note 2026 2025
+OPERATING ACTIVITIES
+Profit before tax  4,938,659  1,063,468 
+Adjustments for:
+ Finance income 7  (2,723,237)  (2,470,066)
+ Dividend income  (7,765,492)  (3,489,049)
+ Finance cost 7  4,711,326  4,495,366 
+ Depreciation of property, plant and equipment  14,856 16,833
+ Profit on disposal of a subsidiary  -  (317,409)
+ Profit on sale of property, plant and equipment  (1,833)  - 
+ Amortisation of right- of - use assets 7,723  7,723 
+ Amortisation of intangible assets  149,150  143,247 
+ Share based payment expenses  83,497  64,242 
+ Employee benefit provision and related costs  15,572  12,093 
+Loss before working capital changes  (569,779)  (473,552)
+(Increase) / Decrease in trade and other receivables  (425,837)  (295,147)
+(Increase) / Decrease in other current assets  567,783  461,808 
+Increase / (Decrease) in trade and other payables  (433,508)  (206,095)
+Increase / (Decrease) in other current liabilities 1,358  (3,559)
+Cash used in operations  (859,983)  (516,545)
+Finance income received  2,612,601  1,786,485 
+Finance costs paid  (4,887,784)  (4,613,826)
+Dividend received  7,765,492  3,489,049 
+Tax paid  (6,385)  (5,765)
+Gratuity paid  (1,695)  (3,742)
+Net cash flow from operating activities  4,622,246  135,656 
+INVESTING ACTIVITIES 
+Purchase and construction of property, plant and equipment  (101,202)  (1,851)
+Increase in interest in subsidiaries  (8,715,000)  (8,963,192)
+Proceeds from sale of a subsidiary -  384,218 
+Proceeds from sale of property, plant and equipment  6,055 -
+(Purchase) / disposal of deposits and government securities (net)  (9,859,334)  (3,487,866)
+Net cash flow used in investing activities  (18,669,481)  (12,068,691)
+FINANCING ACTIVITIES 
+Proceeds from issue of shares  595,649  661,215 
+Dividend paid  (1,771,489)  (881,555)
+Payment of principal portion of lease liability  (6,074)  (2,104)
+Repayment of long term borrowings  (5,390,136)  (18,982,032)
+Proceeds from/(repayment of ) short term borrowings (net)  1,755,971  11,478,574 
+Net cash flow used in financing activities  (4,816,079)  (7,725,902)
+NET INCREASE / (DECREASE) IN CASH AND CASH EQUIVALENTS  (18,863,314)  (19,658,937)
+CASH AND CASH EQUIVALENTS AT THE BEGINNING  2,173,675  15,449,266 
+CASH AND CASH EQUIVALENTS AT THE END  (16,689,639)  (4,209,671)
+ANALYSIS OF CASH & CASH EQUIVALENTS 
+Favourable balances 
+Short term investments (less than 3 months)  10,405,745  12,301,670 
+Cash in hand and at bank  478,397  1,172,242 
+Unfavourable balances 
+Bank overdrafts  (27,573,781)  (17,683,583)
+Total cash and cash equivalents  (16,689,639)  (4,209,671)
+Note : All values are in Rs '000s, unless otherwise stated. 
+ Figures in brackets indicate deductions.
