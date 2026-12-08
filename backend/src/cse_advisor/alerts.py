@@ -12,13 +12,14 @@ from __future__ import annotations
 import hashlib
 import html
 import logging
+import re
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
 
-from .db import AlertEvent, PriceDaily, SessionLocal, UserAlert
+from .db import AlertEvent, PriceDaily, SessionLocal, UserAlert, UserPref
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +55,10 @@ KINDS: dict[str, dict[str, Any]] = {
     # liquid market) or one stock. stages: setup, break, break_novol, confirmed, fakeout, failed; telegram: high | all | none
     "breakout": {"label": "Breakout / break of structure (live, with volume)", "when": "breakout",
                  "fields": {"stages": "setup,break,break_novol,confirmed,fakeout,failed", "telegram": "high|all|none"}},
+    # one of your chart drawings (drawing_levels.py): made from the drawing's ⚙ settings on the chart, not the alert form.
+    # on = "close" (checked after the evening analysis) or "live" (on each quote while the market is open)
+    "drawing": {"label": "Your drawing on the chart (line, channel, box, Fib, position)", "when": "drawing",
+                "fields": {"drawing": "id", "cond": "cross|cross_up|cross_down|exit|break_up|break_down|either|target|stop", "on": "close|live"}},
 }
 SCOPED = ("results", "dividend", "insider", "crossing", "breakout")   # kinds that can cover the whole market or your lists
 WORLD = {k for k, v in KINDS.items() if v["when"] == "world"}
@@ -67,14 +72,14 @@ _CATEGORY = {"stop": "positions", "target": "positions", "position": "positions"
              "price_above": "price", "price_below": "price", "day_up": "price", "day_down": "price", "near_high": "price", "volume_spike": "price",
              "results": "results", "results_due": "results", "announcement": "news",
              "world_results": "world", "world_move": "world", "world_news": "world", "ipo": "world", "rates": "rates", "impact": "news",
-             "dividend": "positions", "insider": "news", "crossing": "news", "breakout": "breakouts"}
+             "dividend": "positions", "insider": "news", "crossing": "news", "breakout": "breakouts", "drawing": "price"}
 
 
 # ------------------------------------------------------------------ Sri Lanka or world, and high priority (4 Dec 2026)
 # The inbox can show Sri Lankan stocks only (the default), world (GLB) stocks only, or both; and only what needs
 # attention. These rules are mirrored as SQL in alerts_api (market_clause / high_clause): keep the two in step.
 WORLD_KINDS = ("world_results", "world_move", "world_news", "ipo")
-HIGH_KINDS = ("stop", "target", "position", "signal_change", "verdict_change", "price_above", "price_below")
+HIGH_KINDS = ("stop", "target", "position", "signal_change", "verdict_change", "price_above", "price_below", "drawing")
 
 
 def market_of(kind: str | None, symbol: str | None, data: dict[str, Any] | None = None) -> str:
@@ -121,6 +126,21 @@ def clean_params(kind: str, params: dict[str, Any] | None) -> dict[str, Any]:
     p = params or {}
     if kind in ("price_above", "price_below"):
         return {"level": round(_num(p, "level", 0, 1e7), 4)}
+    if kind == "drawing":
+        from .drawing_levels import CONDS
+        did = str(p.get("drawing") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", did):
+            raise ValueError("drawing must be the id of one of your drawings")
+        cond = p.get("cond", "cross")
+        if cond not in {c for cs in CONDS.values() for c in cs}:
+            raise ValueError("unknown condition for a drawing")
+        on = p.get("on", "close")
+        if on not in ("close", "live"):
+            raise ValueError("on must be close or live")
+        out = {"drawing": did, "cond": cond, "on": on}
+        if p.get("label"):
+            out["label"] = str(p["label"])[:60]
+        return out
     if kind in ("day_up", "day_down"):
         return {"pct": round(_num(p, "pct", 0, 100), 2)}
     if kind == "near_high":
@@ -232,6 +252,13 @@ def describe(kind: str, params: dict[str, Any]) -> str:
                 + {"high": "; Telegram for high priority", "all": "; everything to Telegram", "none": " (inbox only)"}.get(p.get("telegram", "high"), ""))
     if kind == "rsi_cross":
         return f"RSI(14) crosses {p['dir']} {p['level']:g}"
+    if kind == "drawing":
+        what = p.get("label") or "drawing"
+        words = {"cross": "price crosses", "cross_up": "price crosses up through", "cross_down": "price crosses down through",
+                 "exit": "price leaves", "break_up": "price breaks above", "break_down": "price breaks below",
+                 "either": "price reaches the target or stop of", "target": "price reaches the target of", "stop": "price reaches the stop of"}
+        return (f"{words.get(p.get('cond', 'cross'), 'price crosses')} your {what}"
+                + (" (live)" if p.get("on") == "live" else " (on the daily close)"))
     return KINDS.get(kind, {}).get("label", kind)
 
 
@@ -242,7 +269,8 @@ def has_live_rules() -> bool:
     """Is any live price rule switched on? (cached for 20 s: the live loop asks every few seconds)"""
     if time.monotonic() - _live_cache["at"] > 20:
         with SessionLocal() as s:
-            _live_cache["n"] = s.scalar(select(func.count()).select_from(UserAlert).where(UserAlert.active.is_(True), UserAlert.kind.in_(LIVE))) or 0
+            _live_cache["n"] = s.scalar(select(func.count()).select_from(UserAlert).where(UserAlert.active.is_(True),
+                                                                                         UserAlert.kind.in_(LIVE | {"drawing"}))) or 0
         _live_cache["at"] = time.monotonic()
     return bool(_live_cache["n"])
 
@@ -370,13 +398,15 @@ def evaluate_quotes(quotes: dict[str, dict[str, Any]], today: date) -> list[dict
     fired: list[dict[str, Any]] = []
     iso = str(today)
     with SessionLocal.begin() as s:
-        rules = s.scalars(select(UserAlert).where(UserAlert.active.is_(True), UserAlert.kind.in_(LIVE))).all()
+        rules = s.scalars(select(UserAlert).where(UserAlert.active.is_(True), UserAlert.kind.in_(LIVE | {"drawing"}))).all()
         for r in rules:
+            if r.kind == "drawing" and (r.params or {}).get("on") != "live":
+                continue
             q = quotes.get(r.symbol)
             if not q or q.get("time") != iso:
                 continue
             try:
-                text = _live_text(s, r, q, today)
+                text = _drawing_live(s, r, q, today) if r.kind == "drawing" else _live_text(s, r, q, today)
             except Exception as exc:  # noqa: BLE001
                 log.warning("alert %s: %s", r.id, exc)
                 continue
@@ -386,6 +416,73 @@ def evaluate_quotes(quotes: dict[str, dict[str, Any]], today: date) -> list[dict
                     fired.append(ev)
     deliver(fired)
     return fired
+
+
+# ------------------------------------------------------------------ alerts on your chart drawings (7 Dec 2026)
+_bars_cache: dict[str, tuple[date, list[str], list[float]]] = {}
+
+
+def _daily(s, symbol: str, today: date | None = None) -> tuple[list[str], list[float]]:
+    """The adjusted daily closes the chart draws on (labels YYYY-MM-DD); cached for the day when `today` is given."""
+    if today is not None:
+        hit = _bars_cache.get(symbol)
+        if hit and hit[0] == today:
+            return hit[1], hit[2]
+    from .engine import load_adjusted
+    adj, _ = load_adjusted(s, symbol)
+    times = [str(ix.date()) for ix in adj.index] if adj is not None and len(adj) else []
+    closes = [float(v) for v in adj["close"]] if times else []
+    if today is not None:
+        _bars_cache[symbol] = (today, times, closes)
+    return times, closes
+
+
+def _drawing_of(s, rule: UserAlert) -> dict[str, Any] | None:
+    """The rule's drawing, read now (it may have been moved). Deleted or hidden: the rule is switched off, with a note."""
+    from .drawing_levels import find_drawing
+    pref = s.get(UserPref, (rule.user_id, f"draw:{rule.symbol}"))
+    d = find_drawing(pref.value if pref else None, str((rule.params or {}).get("drawing")))
+    if d is None or d.get("hidden"):
+        rule.active = False
+        what = (rule.params or {}).get("label") or "drawing"
+        _emit(s, rule.user_id, rule.symbol, rule.kind, f"your {what} was {'hidden' if d else 'deleted'}, so its alert is now off",
+              f"a{rule.id}:gone", rule.id)
+        return None
+    return d
+
+
+def _drawing_live(s, rule: UserAlert, q: dict[str, Any], today: date) -> str | None:
+    """Live: the last close before today on one side of the drawing, the live price on the other (once a day)."""
+    from .drawing_levels import check, index_of, levels
+    price = q.get("close")
+    if not price:
+        return None
+    times, closes = _daily(s, rule.symbol, today)
+    past = [i for i, t in enumerate(times) if t < str(today)]
+    if not past:
+        return None
+    ip = past[-1]
+    d = _drawing_of(s, rule)
+    if d is None:
+        return None
+    i_now = index_of(times, str(today))
+    if i_now is None:
+        return None
+    return check(d, rule.params.get("cond", "cross"), closes[ip], float(price), levels(d, times, ip), levels(d, times, i_now))
+
+
+def _drawing_close(s, rule: UserAlert) -> str | None:
+    """The evening: yesterday's close and today's close, against the drawing on each of those days."""
+    from .drawing_levels import check, levels
+    times, closes = _daily(s, rule.symbol)
+    if len(times) < 2:
+        return None
+    d = _drawing_of(s, rule)
+    if d is None:
+        return None
+    n = len(times)
+    text = check(d, rule.params.get("cond", "cross"), closes[n - 2], closes[n - 1], levels(d, times, n - 2), levels(d, times, n - 1))
+    return f"closed: {text}" if text else None
 
 
 # ------------------------------------------------------------------ evening rules (after the analysis)
@@ -406,8 +503,9 @@ def evaluate_eod(symbols: list[str], prev: dict[str, dict[str, Any]], new_anns: 
     fired: list[dict[str, Any]] = []
     wanted = set(symbols)
     with SessionLocal.begin() as s:
-        rules = s.scalars(select(UserAlert).where(UserAlert.active.is_(True), UserAlert.kind.in_(EOD),
+        rules = s.scalars(select(UserAlert).where(UserAlert.active.is_(True), UserAlert.kind.in_(EOD | {"drawing"}),
                                                   UserAlert.symbol.in_(wanted))).all()
+        rules = [r for r in rules if r.kind != "drawing" or (r.params or {}).get("on", "close") == "close"]
         by_sym: dict[str, list[UserAlert]] = {}
         for r in rules:
             by_sym.setdefault(r.symbol, []).append(r)
@@ -439,6 +537,11 @@ def evaluate_eod(symbols: list[str], prev: dict[str, dict[str, Any]], new_anns: 
                     ch = [f"{ENGINES[e]} {o} → {n}" for e, (o, n) in pairs.items() if (eng in ("any", e)) and o and n and o != n]
                     if ch:
                         text = "verdict change: " + ", ".join(ch)
+                elif r.kind == "drawing":
+                    try:
+                        text = _drawing_close(s, r)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("drawing alert %s: %s", r.id, exc)
                 elif r.kind == "rsi_cross":
                     try:
                         pr = _rsi_pair(s, sym)

@@ -262,8 +262,8 @@ def bonds_item(s: Session, b: dict[str, Any]) -> dict[str, Any] | None:
     bench = []
     big = avg is not None and abs(avg) >= c["alert_bond_bp"]
     for yrs in (5, 7):
-        now = L.value_on_or_before(s, L.BENCH[yrs], b["date"])
-        then = L.value_on_or_before(s, L.BENCH[yrs], b["date"] - timedelta(days=7))
+        now = L.value_on_or_before(s, L.DEALER[yrs], b["date"])
+        then = L.value_on_or_before(s, L.DEALER[yrs], b["date"] - timedelta(days=7))
         if now and now[0] == b["date"]:
             ch5 = (now[1] - then[1]) * 100 if then and then[0] < b["date"] else None
             big |= ch5 is not None and abs(ch5) >= c["alert_bond_5d_bp"]
@@ -275,6 +275,71 @@ def bonds_item(s: Session, b: dict[str, Any]) -> dict[str, Any] | None:
     return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:bonds:{b['date']}:{b['session']}", "tg_level": "big" if big else "routine",
             "rank": 45 if big else 15, "data": {"type": "bonds", "avg_bp": avg, "date": str(b["date"]), "session": b["session"], "big": big, "url": b.get("url")},
             "telegram": f"📊 <b>Bonds</b> {text}"}
+
+
+def _big_dealer_alert(s: Session, d: date) -> bool:
+    from .db import AlertEvent
+    for ev in s.scalars(select(AlertEvent).where(AlertEvent.key.like(f"rates:bonds:{d}:%"))):
+        if (ev.data or {}).get("big"):
+            return True
+    return False
+
+
+def curve_item(s: Session, today: date | None = None) -> dict[str, Any] | None:
+    """The fitted market curve's daily move (5 and 10 years): an alert only when it is big (settings alert_bond_bp in a
+    day, alert_bond_5d_bp over a week) and the dealer quotes have not already said so that day."""
+    from . import lk_curve as C
+    today = today or date.today()
+    c = L.cfg()
+    parts, big, day = [], False, None
+    for k in ("5y", "10y"):
+        code = C.CODE[k]
+        now = L.last(s, code)
+        if not now or now[0] < today - timedelta(days=4):
+            continue
+        day = now[0]
+        prev = L.value_on_or_before(s, code, now[0] - timedelta(days=1))
+        week = L.value_on_or_before(s, code, now[0] - timedelta(days=7))
+        d1 = (now[1] - prev[1]) * 100 if prev else None
+        w1 = (now[1] - week[1]) * 100 if week else None
+        big |= (d1 is not None and abs(d1) >= c["alert_bond_bp"]) or (w1 is not None and abs(w1) >= c["alert_bond_5d_bp"])
+        parts.append(f"{C.LABEL[k]} {now[1]:.2f}% (day {_bp(d1)}, week {_bp(w1)})")
+    if not big or day is None or _big_dealer_alert(s, day):
+        return None
+    text = "Government bond curve (all listed bonds, ICE prices): " + " · ".join(parts) + "."
+    return {"kind": "rates", "symbol": None, "inbox": text, "key": f"rates:curve:{day}", "tg_level": "big", "rank": 45,
+            "data": {"type": "curve", "date": str(day), "big": True}, "telegram": f"📊 <b>Bond curve</b> {text}"}
+
+
+def curve_moves(today: date | None = None) -> dict[str, Any]:
+    with SessionLocal() as s:
+        it = curve_item(s, today)
+        if it and _sent(s, it["key"]):
+            it = None
+    return send([it] if it else [])
+
+
+def rating_items(actions: list[dict[str, Any]], today: date | None = None) -> dict[str, Any]:
+    """New sovereign rating actions (lk_ratings): level decision (Telegram), each once; old ones found late are only stored."""
+    today = today or date.today()
+    items = []
+    with SessionLocal() as s:
+        for a in actions:
+            if a["date"] < today - timedelta(days=3):
+                continue
+            key = f"rates:rating:{a['agency']}:{a['date']}:{a.get('scale', 'fc')}"
+            if _sent(s, key):
+                continue
+            verb = {"upgrade": "upgraded", "downgrade": "downgraded", "affirm": "affirmed", "new": "rated",
+                    "outlook": "changed the outlook on"}.get(a.get("action") or "", "rated")
+            text = (f"{a['agency']} {verb} Sri Lanka{' (local currency)' if a.get('scale') == 'lc' else ''} at {a['rating']}"
+                    + (f", outlook {a['outlook']}" if a.get("outlook") else "") + f": “{a.get('title', '')[:140]}”")
+            icon = "⬆️" if a.get("action") == "upgrade" else "⬇️" if a.get("action") == "downgrade" else "🏷️"
+            items.append({"kind": "rates", "symbol": None, "inbox": text, "key": key, "tg_level": "decision", "rank": 75,
+                          "data": {"type": "rating", "agency": a["agency"], "rating": a["rating"], "action": a.get("action"), "url": a.get("url"),
+                                   "date": str(a["date"])},
+                          "telegram": f"{icon} <b>Credit rating</b> {text}" + (f"\n{a['url']}" if a.get("url") else "")})
+    return send(items)
 
 
 def markets(new: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:

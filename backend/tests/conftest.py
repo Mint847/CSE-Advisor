@@ -12,12 +12,13 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     from cse_advisor import world_sources as ws
     from cse_advisor import event_lens, factor_links, impact_alerts, policy, routed_study
     from cse_advisor import cashflow_data, value_store
+    from cse_advisor import lk_curve, lk_ratings
     from cse_advisor.db import Base
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(eng)
     S = sessionmaker(bind=eng, expire_on_commit=False)
     for mod in (world_earnings, world_alerts, ipo_watch, lk_rates, rates_alerts, rates_study, world_live, rates_sensitivity, dividends, insiders, flows, drivers, fxcom,
-                llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store):
+                llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store, lk_curve, lk_ratings):
         monkeypatch.setattr(mod, "SessionLocal", S)
     monkeypatch.setattr(value_store, "BACKGROUND", False)               # no background statement downloads from a test
     from cse_advisor import setup_queue

@@ -10,7 +10,10 @@ import { CHART_FONT, PatternOverlay, SESSION_CLOSE, SESSION_OPEN, TimeMapper, re
 import { EventsOverlay } from './events'
 import { eventsShown } from './eventFilter'
 import { EventPeek } from '../components/EventCards'
-import { DrawingsOverlay, MAX_DRAWINGS, TWO_POINT, newId, shifted, snapPrice, tidy, type DrawKind, type DrawPoint, type Drawing, type Hit } from './drawings'
+import {
+  DrawingsOverlay, MAX_DRAWINGS, POINTS, POSITION_BARS, indexPast, labelAt, movePoint, newId, newPosition, rangeStats, shifted, snapPrice, tidy,
+  type DrawKind, type DrawPoint, type Drawing, type Hit,
+} from './drawings'
 
 export type ScaleMode = 'normal' | 'log' | 'pct'
 // dragging and pinching stay with the chart library; the mouse wheel is handled by our own listener (TradingView's rules)
@@ -25,7 +28,11 @@ export const COMPARE_COLORS = ['#2f8fd6', '#b8890a', '#d1497a']
 export const COMPARE_MAIN = '#e6e6e6'
 export const MAX_COMPARE = 3
 /** What the page can ask of the chart (PNG export). */
-export interface ChartHandle { screenshot: () => HTMLCanvasElement | null }
+export interface ChartHandle {
+  screenshot: () => HTMLCanvasElement | null
+  /** scroll the chart so that a drawing's first point is in view */
+  scrollTo: (p: DrawPoint) => void
+}
 
 /** Another series' closes on this chart's bars: each bar takes the last close on or before its date (no extra bars on
  *  days only the other market traded). Bars before the other series starts are left out. */
@@ -171,6 +178,10 @@ interface Props {
   selectedDrawing?: string | null
   onDrawings?: (next: Drawing[], select?: string | null) => void
   onSelectDrawing?: (id: string | null) => void
+  /** drawings that have an alert (a bell is drawn beside them) */
+  alertedDrawings?: Set<string>
+  /** double-click on one of your drawings: open its settings */
+  onEditDrawing?: (id: string) => void
   handleRef?: { current: ChartHandle | null }
   /** the event layer: marks from /api/stocks/{s}/events, the selected one (its impact window is shaded) */
   events?: EventMark[]
@@ -184,6 +195,8 @@ const NO_EVENTS: EventMark[] = []
 const NO_WATCH: { price: number; dir: 'up' | 'down'; label: string }[] = []
 export { eventsShown }
 const NO_DRAWINGS: Drawing[] = []
+const NO_ALERTED = new Set<string>()
+const fmtVol = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)))
 const NO_COMPARE: CompareLine[] = []
 
 const NO_OVERRIDES: Record<string, boolean> = {}
@@ -194,7 +207,7 @@ const alpha = (hex: string, a: number) => {
 }
 
 export default function PriceChart({ candles, analysis, visible, layers, highlightId, onSelect, quote, focus, planEngine = 'both', levelOverrides = NO_OVERRIDES, chartStyle = 'candles', engineMask = ALL_ENGINES,
-  scaleMode = 'normal', compare = NO_COMPARE, drawings = NO_DRAWINGS, tool = null, drawColor = '#ffa028', selectedDrawing = null, onDrawings, onSelectDrawing, handleRef,
+  scaleMode = 'normal', compare = NO_COMPARE, drawings = NO_DRAWINGS, tool = null, drawColor = '#ffa028', selectedDrawing = null, onDrawings, onSelectDrawing, alertedDrawings = NO_ALERTED, onEditDrawing, handleRef,
   events = NO_EVENTS, selectedEvent = null, onSelectEvent, eventWindow = 5, watchLevels = NO_WATCH }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -215,6 +228,9 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
   const evOv = useRef<EventsOverlay | null>(null)
   const [evHover, setEvHover] = useState<{ key: string; x: number; y: number } | null>(null)
   const draw = useRef<DrawingsOverlay | null>(null)
+  const clicksRef = useRef(0)                                     // points placed so far of the drawing being drawn
+  const onEditRef = useRef(onEditDrawing)
+  onEditRef.current = onEditDrawing
   const compareSeries = useRef<Map<string, ISeriesApi<'Line'>>>(new Map())
   const [textAt, setTextAt] = useState<{ x: number; y: number; p: DrawPoint } | null>(null)
   const [text, setText] = useState('')
@@ -280,9 +296,12 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       const lg = chart.timeScale().coordinateToLogical(x)
       const price = candle.coordinateToPrice(y)
       if (lg == null || price == null || !L.times.length) return null
-      const i = Math.max(0, Math.min(L.times.length - 1, Math.round(lg)))
+      const n = L.times.length
+      let i = Math.max(0, Math.min(n - 1 + 500, Math.round(lg)))
+      let time = labelAt(L.times, i)
+      if (time == null) { i = n - 1; time = L.times[i] }          // past the end of an intraday / weekly series: the last bar
       const bar = L.bars[i]
-      return { time: L.times[i], price: tidy(snapPrice(price, bar, v => candle.priceToCoordinate(v), y)) }
+      return { time, price: tidy(snapPrice(price, bar, v => candle.priceToCoordinate(v), y)) }
     }
 
     chart.subscribeCrosshairMove(param => {
@@ -291,7 +310,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       const d = draw.current?.state.draft
       if (d && param.point) {
         const p = pointAt(param.point.x, param.point.y)
-        if (p) draw.current?.set({ draft: { ...d, p2: p } })
+        if (p) draw.current?.set({ draft: clicksRef.current >= 2 ? { ...d, p3: p } : { ...d, p2: p } })
       }
       draw.current?.set({ hover: id?.startsWith('draw:') ? id.slice(5) : null })
       const ev = id?.startsWith('ev:') ? id.slice(3) : null
@@ -308,10 +327,14 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
         if (d) setLegend({ time: t, o: d.open, h: d.high, l: d.low, c: d.close, v: v?.value ?? null, est: false })
       } else setLegend(null)
     })
+    let placedAt = 0                                                // when the last drawing point was placed
     chart.subscribeClick(param => {
       const L = live.current
       const id = typeof param.hoveredObjectId === 'string' ? param.hoveredObjectId : null
       if (L.tool) return                                            // drawing: handled on pointer up below
+      // the click that finished a drawing (the tool is already off by now) must not also select a pattern under it,
+      // which would scroll the chart to that pattern and move where the next drawing goes
+      if (Date.now() - placedAt < 600) return
       if (id?.startsWith('draw:')) { L.onSelectDrawing?.(id.slice(5)); return }
       L.onSelectDrawing?.(null)
       if (id?.startsWith('ev:')) {                                  // an event pin: select it (its impact window is shaded)
@@ -328,15 +351,30 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
     const place = (x: number, y: number) => {
       const L = live.current
       if (!L.tool) return
+      placedAt = Date.now()
       const p = pointAt(x, y)
       if (!p) return
       const d = draw.current?.state.draft
-      if (d) {                                                      // the second point of a trendline / rectangle
+      const need = POINTS[L.tool]
+      if (d) {
+        if (need === 3 && clicksRef.current === 1) {                           // the second of three points: now the third follows the pointer
+          clicksRef.current = 2
+          draw.current?.set({ draft: { ...d, p2: p, p3: p } })
+          return
+        }
+        const done = clicksRef.current >= 2 ? { ...d, p3: p } : { ...d, p2: p }
+        clicksRef.current = 0
         draw.current?.set({ draft: null })
-        L.onDrawings?.([...L.drawings, { ...d, p2: p }].slice(-MAX_DRAWINGS), d.id)
+        L.onDrawings?.([...L.drawings, done].slice(-MAX_DRAWINGS), d.id)
       } else if (L.tool === 'text') {
         setText(''); setTextAt({ x, y, p })
-      } else if (TWO_POINT[L.tool]) {
+      } else if (L.tool === 'long' || L.tool === 'short') {        // one click: stop 5% away, target at 2R, drag them after
+        const i = L.times.indexOf(p.time)
+        const right = labelAt(L.times, (i < 0 ? L.times.length - 1 : i) + POSITION_BARS) ?? L.times[L.times.length - 1]
+        const nd = newPosition(L.tool, p, right, L.drawColor)
+        L.onDrawings?.([...L.drawings, nd].slice(-MAX_DRAWINGS), nd.id)
+      } else if (need > 1) {
+        clicksRef.current = 1
         draw.current?.set({ draft: { id: newId(), kind: L.tool, p1: p, p2: p, color: L.drawColor } })
       } else {
         const nd: Drawing = { id: newId(), kind: L.tool, p1: p, color: L.drawColor }
@@ -357,6 +395,7 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       const d = h ? L.drawings.find(z => z.id === h.id) : null
       const p = pointAt(x, y)
       if (!h || !d || !p) return
+      if (d.locked) { L.onSelectDrawing?.(d.id); return }           // locked: it can be selected (and edited), not moved
       drag = { hit: h, orig: d, from: p, idx: L.times.indexOf(p.time) }
       chart.applyOptions({ handleScroll: false, handleScale: false })
       dragging = true
@@ -369,10 +408,10 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       const p = pointAt(e.clientX - r.left, e.clientY - r.top)
       if (!p) return null
       const { hit, orig, from, idx } = drag
-      if (hit.part === 'p1') return { ...orig, p1: p }
-      if (hit.part === 'p2') return { ...orig, p2: p }
-      const di = L.times.indexOf(p.time) - idx
-      return shifted(orig, di, p.price - from.price, t => { const k = L.times.indexOf(t); return k < 0 ? null : k }, i => L.times[i] ?? null)
+      if (hit.part !== 'body') return movePoint(orig, hit.part, p)
+      const at = (t: string) => { const k = L.times.indexOf(t); return k >= 0 ? k : t > L.times[L.times.length - 1] ? indexPast(L.times, t) : null }
+      const di = (at(p.time) ?? idx) - idx
+      return shifted(orig, di, p.price - from.price, at, i => labelAt(L.times, i))
     }
     const move = (e: PointerEvent) => {
       const nd = moved(e)
@@ -443,15 +482,32 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
       ts.setVisibleLogicalRange({ from: (at - nw * f) as Logical, to: (at + nw * (1 - f)) as Logical })
     }
     el.addEventListener('wheel', wheel, { passive: false, capture: true })
+    const dbl = (e: MouseEvent) => {
+      if (live.current.tool) return
+      const r = el.getBoundingClientRect()
+      const h = draw.current?.hit(e.clientX - r.left, e.clientY - r.top)
+      if (h) { e.preventDefault(); e.stopPropagation(); live.current.onSelectDrawing?.(h.id); onEditRef.current?.(h.id) }
+    }
+    el.addEventListener('dblclick', dbl, true)
     el.addEventListener('pointerdown', down, true)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     // the theme is dark-only; re-read the tokens once styles have settled
     const t = window.setTimeout(() => setPalette(readPalette()), 300)
-    if (handleRef) handleRef.current = { screenshot: () => chart.takeScreenshot(true, false) }   // with the top layer: your drawings and the pattern labels
+    if (handleRef) handleRef.current = {
+      screenshot: () => chart.takeScreenshot(true, false),         // with the top layer: your drawings and the pattern labels
+      scrollTo: (p: DrawPoint) => {
+        const i = draw.current?.logicalOf(p)
+        const lr = chart.timeScale().getVisibleLogicalRange()
+        if (i == null || !lr) return
+        const w = lr.to - lr.from
+        chart.timeScale().setVisibleLogicalRange({ from: (i - w / 2) as Logical, to: (i + w / 2) as Logical })
+      },
+    }
     return () => {
       window.clearTimeout(t)
       el.removeEventListener('wheel', wheel, { capture: true })
+      el.removeEventListener('dblclick', dbl, true)
       el.removeEventListener('pointerdown', down, true)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -516,7 +572,23 @@ export default function PriceChart({ candles, analysis, visible, layers, highlig
 
   // ---- your drawings (the draft of a two-point drawing ends when the tool changes)
   useEffect(() => { draw.current?.set({ drawings, selected: selectedDrawing }) }, [drawings, selectedDrawing])
-  useEffect(() => { draw.current?.set({ draft: null }); setTextAt(null) }, [tool])
+  useEffect(() => { draw.current?.set({ draft: null }); clicksRef.current = 0; setTextAt(null) }, [tool])
+  useEffect(() => { draw.current?.set({ alerted: alertedDrawings }) }, [alertedDrawings])
+  // the ruler's label needs the bars: change, %, bars, calendar days and the volume traded in between
+  useEffect(() => {
+    const vols = candles.bars.map(b => b.volume)
+    draw.current?.set({
+      tf: candles.timeframe,
+      rangeText: (d: Drawing) => {
+        const r = rangeStats(d, times, vols)
+        const parts = [`${r.change > 0 ? '+' : ''}${r.change}${r.pct != null ? ` (${r.pct > 0 ? '+' : ''}${r.pct}%)` : ''}`]
+        if (r.bars != null) parts.push(`${Math.abs(r.bars)} bars`)
+        if (r.days != null && candles.timeframe !== '1W' && times[0]?.length === 10) parts.push(`${Math.abs(r.days)} days`)
+        if (r.volume) parts.push(`vol ${fmtVol(r.volume)}`)
+        return parts.join(' · ')
+      },
+    })
+  }, [candles, times])
 
   // ---- price scale: normal, logarithmic or % (comparison lines force %: each line from its first visible bar)
   const pct = scaleMode === 'pct' || compare.length > 0

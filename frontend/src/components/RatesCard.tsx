@@ -1,4 +1,4 @@
-// MKT: Sri Lanka rates at a glance (stance, policy rate, 12-month bill, 5-year bond, inflation, shares vs T-bills, the next
+// MKT: Sri Lanka rates at a glance (stance, policy rate, 12-month bill, 10-year bond and the 10Y-2Y spread, inflation, shares vs T-bills, the next
 // decision); RATE has it all.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -18,12 +18,13 @@ export default function RatesCard() {
   const items: [string, string, number | null | undefined, number | null | undefined, [string, number][] | undefined][] = [
     ['Policy rate (OPR)', 'lk_opr', d.opr?.value, d.last_decision?.change_bp ?? null, d.charts.lk_opr],
     ['12-month T-bill', 'lk_tb12m', row('lk_tb12m')?.value, row('lk_tb12m')?.w1, d.charts.lk_tb12m],
-    ['5-year bond', 'lk_y5', row('lk_y5')?.value, row('lk_y5')?.w1, d.charts.lk_y5],
+    ['10-year bond', 'lk_y10', row('lk_y10')?.value, row('lk_y10')?.w1, d.charts.lk_y10],
   ]
+  const s102 = d.yield_curve?.spreads.find(x => x.key === '10y_2y')
   return (
     <section className="card" aria-label="Sri Lanka rates">
       <div className="panel-title"><h2 className="flex-1">Sri Lanka rates</h2><Link to="/rates" className="pr-2 text-[11px] text-amber hover:underline">RATE ›</Link></div>
-      <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-8">
         {d.outlook && <div className="min-w-0"><div className="label">Stance</div><b className={`text-[15px] ${STANCE_TONE[d.outlook.stance.label]}`}>{d.outlook.stance.label}</b>
           <div className="text-[11px] text-muted">bills: {d.outlook.pricing.words}</div></div>}
         {items.map(([label, code, v, ch, pts]) => (
@@ -33,6 +34,9 @@ export default function RatesCard() {
             {pts && pts.length > 2 && <Sparkline data={pts.map(p => p[1])} w={110} h={20} />}
           </div>
         ))}
+        {s102 && <div className="min-w-0"><div className="label">10Y − 2Y</div><b className="num text-[15px] text-fg">{bp(s102.bp)}</b>
+          <div className="text-[11px] text-muted">{s102.shape === 'inverted' ? 'inverted curve' : s102.shape === 'flat' ? 'flat curve' : 'normal curve'}
+            {s102.trend ? `, ${s102.trend}` : ''}</div></div>}
         <div className="min-w-0"><div className="label">CCPI inflation</div><b className="num text-[15px] text-fg">{pc(d.cpi?.value, 1)}</b>
           {d.cpi?.real_rate != null && <div className="text-[11px] text-muted">real rate {d.cpi.real_rate >= 0 ? '+' : ''}{d.cpi.real_rate.toFixed(2)}%</div>}</div>
         {d.vs_bills?.now && <div className="min-w-0"><div className="label">Shares vs T-bills</div>

@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import lk_rates as L
@@ -15,7 +16,7 @@ from .db import Headline, PriceDaily, RateEvent, SessionLocal
 
 router = APIRouter()
 LABELS = {L.OPR: "Policy rate (OPR)", L.BILLS[3]: "3-month T-bill", L.BILLS[6]: "6-month T-bill", L.BILLS[12]: "12-month T-bill",
-          L.BENCH[5]: "5-year bond", L.BENCH[7]: "7-year bond", L.CPI: "CCPI inflation"}
+          L.BENCH[5]: "5-year bond", L.BENCH[7]: "7-year bond", L.BENCH[10]: "10-year bond", L.CPI: "CCPI inflation"}
 
 
 def _jsonable(o: Any) -> Any:
@@ -62,14 +63,14 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
         opr, cpi = L.last(s, L.OPR), L.last(s, L.CPI)
         fx = L.last(s, "usdlkr")
         table = []
-        for code in (L.OPR, L.BILLS[3], L.BILLS[6], L.BILLS[12], L.BENCH[5], L.BENCH[7]):
+        for code in (L.OPR, L.BILLS[3], L.BILLS[6], L.BILLS[12], L.BENCH[5], L.BENCH[7], L.BENCH[10]):
             v = L.last(s, code)
             if v is None:
                 continue
             table.append({"code": code, "label": LABELS[code], "value": v[1], "as_of": str(v[0]), "d1": _change_bp(s, code, v[0] - timedelta(days=1)),
                           "w1": _change_bp(s, code, v[0] - timedelta(days=7)), "m1": _change_bp(s, code, v[0] - timedelta(days=30)),
                           "since_decision": _change_bp(s, code, last_dec.date - timedelta(days=1)) if last_dec else None})
-        charts = {code: [[str(d), v] for d, v in L.series(s, code, since)] for code in (L.BILLS[3], L.BILLS[6], L.BILLS[12], L.BENCH[5], L.BENCH[7])}
+        charts = {code: [[str(d), v] for d, v in L.series(s, code, since)] for code in (L.BILLS[3], L.BILLS[6], L.BILLS[12], L.BENCH[5], L.BENCH[7], L.BENCH[10])}
         charts[L.OPR] = [[str(d), v] for d, v in L.series(s, L.OPR, since - timedelta(days=400))]
         policy_all = [[str(d), v] for d, v in L.series(s, L.OPR)]
         cur = L.curve(s)
@@ -91,10 +92,13 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
         mine = _mine_since(s, u.uid, last_dec.date) if last_dec else []
         status = L.source_status(s)
         watch = L.watch_status(s)
+        from . import lk_curve, lk_ratings
         from . import rates_outlook as O
         extra: dict[str, Any] = {}
         for key, fn in (("outlook", lambda: O.outlook(s, today)), ("vs_bills", lambda: O.vs_bills(s, u.uid, today)),
-                        ("auctions", lambda: O.auctions(s, today)), ("monthly", lambda: O.monthly(s, today))):
+                        ("auctions", lambda: O.auctions(s, today)), ("monthly", lambda: O.monthly(s, today)),
+                        ("yield_curve", lambda: lk_curve.view(s, today)), ("ratings", lambda: lk_ratings.view(s)),
+                        ("curve_load", lambda: lk_curve.load_state(s))):
             try:
                 extra[key] = fn()
             except Exception as exc:  # noqa: BLE001  one section failing must not take the page down
@@ -137,8 +141,33 @@ def sensitivity_run(_: User = Depends(require_admin)) -> dict[str, Any]:
 
 @router.post("/api/rates/refresh")
 def refresh(_: User = Depends(require_admin)) -> dict[str, Any]:
-    out = {"policy": L.poll_policy(), "feed": L.poll_feed(force=True)}
+    from . import lk_curve
+    out = {"policy": L.poll_policy(), "feed": L.poll_feed(force=True), "curve": lk_curve.update(n=10)}
     return _jsonable(out)
+
+
+class RatingIn(BaseModel):
+    agency: str = Field(pattern=r"^(S&P|Moody's|Fitch)$")
+    rating: str = Field(min_length=1, max_length=8)
+    day: date
+    outlook: str | None = Field(default=None, max_length=20)
+    action: str | None = Field(default=None, pattern=r"^(upgrade|downgrade|affirm|new|outlook)$")
+    scale: str = Field(default="fc", pattern=r"^(fc|lc)$")
+    url: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/api/rates/ratings")
+def rating_add(body: RatingIn, _: User = Depends(require_admin)) -> dict[str, Any]:
+    """Add or correct a sovereign rating by hand (when the news reader missed it)."""
+    from . import lk_ratings
+    return lk_ratings.add_manual(body.agency, body.rating.strip(), body.day, (body.outlook or "").strip().lower() or None, body.action,
+                                 body.scale, body.url)
+
+
+@router.delete("/api/rates/ratings/{rid}")
+def rating_hide(rid: int, _: User = Depends(require_admin)) -> dict[str, Any]:
+    from . import lk_ratings
+    return lk_ratings.hide(rid)
 
 
 @router.post("/api/rates/study")

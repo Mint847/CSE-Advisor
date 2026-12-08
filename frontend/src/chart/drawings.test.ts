@@ -50,3 +50,125 @@ test('moving a drawing shifts both points by bars and price', () => {
   const off = shifted(d, 9, 0, t => labels.indexOf(t), i => labels[i] ?? null)          // past the last bar: the time stays
   assert.equal(off.p2!.time, 'c')
 })
+
+// ---------------------------------------------------------------- 7 Dec 2026: the TradingView-style tools
+import {
+  alertConds, channelLines, extendSeg, fibPrices, indexPast, labelAt, movePoint, newPosition, pitchforkLines, positionStats,
+  rangeStats, readDrawState, shapeOf, visibleIn,
+} from './drawGeom.ts'
+
+const P = (time: string, price: number) => ({ time, price })
+
+test('Fib retracement: 0 at the second point, 1 at the first; extension: 0 at the pullback, 1 a full move beyond', () => {
+  const fib: Drawing = { id: 'f', kind: 'fib', p1: P('a', 10), p2: P('b', 20), color: '#fff' }
+  const lv = Object.fromEntries(fibPrices(fib).map(x => [x.level, x.price]))
+  assert.equal(lv[0], 20); assert.equal(lv[1], 10); assert.equal(lv[0.5], 15); assert.equal(lv[0.618], 13.82)
+  const ext: Drawing = { id: 'e', kind: 'fibext', p1: P('a', 10), p2: P('b', 20), p3: P('c', 15), color: '#fff', levels: [0, 1, 1.618] }
+  assert.deepEqual(fibPrices(ext).map(x => x.price), [15, 25, 31.18])
+  assert.deepEqual(fibPrices({ ...ext, p3: undefined }), [])
+})
+
+test('lines extend to the pane edges only on the sides asked', () => {
+  const a = { x: 10, y: 50 }, b = { x: 20, y: 40 }
+  assert.deepEqual(extendSeg(a, b, false, false, 100, 100), [a, b])
+  const [u, v] = extendSeg(a, b, false, true, 100, 100)
+  assert.deepEqual(u, a); assert.deepEqual(v, { x: 60, y: 0 })                       // up and to the right, to the top edge
+  const [s, e] = extendSeg(a, b, true, true, 100, 100)
+  assert.deepEqual([s, e], [{ x: 0, y: 60 }, { x: 60, y: 0 }])
+  const [h1, h2] = extendSeg({ x: 10, y: 5 }, { x: 20, y: 5 }, true, true, 100, 100)  // flat: the whole width
+  assert.deepEqual([h1.x, h2.x], [0, 100])
+})
+
+test('channel: the parallel goes through the third point, the midline halfway', () => {
+  const ch = channelLines({ x: 0, y: 100 }, { x: 100, y: 50 }, { x: 50, y: 95 })    // the line is at y 75 at x 50
+  assert.deepEqual(ch.par, [{ x: 0, y: 120 }, { x: 100, y: 70 }])
+  assert.deepEqual(ch.mid, [{ x: 0, y: 110 }, { x: 100, y: 60 }])
+})
+
+test('pitchfork: the median runs from the pivot through the middle of the other two', () => {
+  const pf = pitchforkLines({ x: 0, y: 100 }, { x: 50, y: 40 }, { x: 50, y: 80 })
+  assert.deepEqual(pf.median, [{ x: 0, y: 100 }, { x: 50, y: 60 }])
+  assert.deepEqual(pf.upper, [{ x: 50, y: 40 }, { x: 100, y: 0 }])
+  assert.deepEqual(pf.lower, [{ x: 50, y: 80 }, { x: 100, y: 40 }])
+})
+
+test('the ruler: change, %, bars, calendar days and volume', () => {
+  const times = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']
+  const r = rangeStats({ id: 'r', kind: 'range', p1: P('2026-12-02', 40), p2: P('2026-12-07', 44), color: '#fff' }, times, [1, 2, 3, 4, 5])
+  assert.deepEqual(r, { change: 4, pct: 10, bars: 3, days: 5, volume: 14 })
+  const down = rangeStats({ id: 'r', kind: 'range', p1: P('2026-12-07', 44), p2: P('2026-12-02', 40), color: '#fff' }, times)
+  assert.equal(down.pct, -9.09); assert.equal(down.bars, -3); assert.equal(down.volume, null)
+})
+
+test('a long / short position: 5% stop, 2R target, risk-reward and the right sides', () => {
+  const l = newPosition('long', P('2026-12-04', 100), '2027-01-01', '#fff')
+  assert.equal(l.p2!.price, 95); assert.equal(l.p3!.price, 110)
+  const s = positionStats(l)
+  assert.deepEqual([s.risk, s.reward, s.rr, s.stopPct, s.targetPct, s.valid], [5, 10, 2, -5, 10, true])
+  const sh = positionStats(newPosition('short', P('2026-12-04', 100), 'x', '#fff'))
+  assert.deepEqual([sh.stop, sh.target, sh.valid], [105, 90, true])
+  assert.equal(positionStats({ ...l, p2: P('x', 105) }).valid, false)                 // a long with its stop above the entry
+  const moved = movePoint(l, 'p2', P('2027-02-01', 97))                              // the stop and target share the right edge
+  assert.equal(moved.p3!.time, '2027-02-01'); assert.equal(moved.p2!.price, 97); assert.equal(moved.p3!.price, 110)
+})
+
+test('hit testing reaches every tool and its third handle', () => {
+  const W = 1000, H = 1000
+  const ch: Drawing = { id: 'c', kind: 'channel', p1: P('a', 1), p2: P('b', 1), p3: P('c', 1), color: '#fff' }
+  const a = { x: 0, y: 100 }, b = { x: 100, y: 50 }, c = { x: 50, y: 95 }
+  const placed: Placed[] = [{ d: ch, a, b, c, w: 0, shape: shapeOf(ch, a, b, c, W, H) }]
+  assert.deepEqual(hitTest(placed, { x: 51, y: 96 }), { id: 'c', part: 'p3' })
+  assert.deepEqual(hitTest(placed, { x: 80, y: 80 }), { id: 'c', part: 'body' })       // on the parallel (y 80 at x 80)
+  const v: Drawing = { id: 'v', kind: 'vline', p1: P('a', 1), color: '#fff' }
+  assert.deepEqual(hitTest([{ d: v, a: { x: 300, y: 10 }, b: null, w: 0, shape: shapeOf(v, { x: 300, y: 10 }, null, null, W, H) }], { x: 302, y: 700 }), { id: 'v', part: 'body' })
+  const fib: Drawing = { id: 'f', kind: 'fib', p1: P('a', 10), p2: P('b', 20), color: '#fff' }
+  const fa = { x: 100, y: 200 }, fb = { x: 300, y: 100 }
+  const sh = shapeOf(fib, fa, fb, null, W, H, p => 300 - p * 10)                    // 10 px per unit
+  assert.deepEqual(hitTest([{ d: fib, a: fa, b: fb, w: 0, shape: sh }], { x: 200, y: 151 }), { id: 'f', part: 'body' })  // the 50% line (15)
+  const lg = newPosition('long', P('a', 100), 'b', '#fff')
+  const la = { x: 100, y: 500 }, lb = { x: 300, y: 550 }, lc = { x: 300, y: 400 }
+  assert.deepEqual(hitTest([{ d: lg, a: la, b: lb, c: lc, w: 0, shape: shapeOf(lg, la, lb, lc, W, H) }], { x: 300, y: 401 }), { id: lg.id, part: 'p3' })
+})
+
+test('moving a three-point drawing moves its third point too', () => {
+  const labels = ['a', 'b', 'c', 'd', 'e', 'f']
+  const d: Drawing = { id: '1', kind: 'pitchfork', p1: P('a', 10), p2: P('b', 12), p3: P('c', 8), color: '#fff' }
+  const m = shifted(d, 1, 1, t => labels.indexOf(t), i => labels[i] ?? null)
+  assert.deepEqual(m.p3, { time: 'd', price: 9 })
+})
+
+test('labels past the last daily bar skip weekends; weekly and intraday series do not project', () => {
+  const daily = ['2026-12-03', '2026-12-04']                                           // Thursday, Friday
+  assert.equal(labelAt(daily, 1), '2026-12-04')
+  assert.equal(labelAt(daily, 2), '2026-12-07')                                       // the Monday after
+  assert.equal(labelAt(daily, 6), '2026-12-11')
+  assert.equal(indexPast(daily, '2026-12-11'), 6)
+  assert.equal(labelAt(['2026-11-23', '2026-11-30'], 3), null)                         // weekly bars
+  assert.equal(labelAt(['2026-12-04 10:00', '2026-12-04 10:05'], 4), null)
+})
+
+test('timeframe visibility and hiding', () => {
+  const d: Drawing = { id: '1', kind: 'hline', p1: P('a', 1), color: '#fff' }
+  assert.equal(visibleIn(d, '5m'), true)
+  assert.equal(visibleIn({ ...d, tfs: 'daily' }, '5m'), false)
+  assert.equal(visibleIn({ ...d, tfs: 'daily' }, '1W'), true)
+  assert.equal(visibleIn({ ...d, tfs: 'intraday' }, '1D'), false)
+  assert.equal(visibleIn({ ...d, hidden: true }, '1D'), false)
+})
+
+test('saved drawings: an old plain list opens as the set "Main"; a broken value is an empty set', () => {
+  const old = [{ id: 'x', kind: 'hline', p1: P('a', 1), color: '#fff' }]
+  const st = readDrawState(old)
+  assert.deepEqual([st.v, st.active, st.mineOnly, st.sets.length, st.sets[0].name, st.sets[0].drawings.length], [2, 'main', false, 1, 'Main', 1])
+  const two = readDrawState({ v: 2, active: 'b', mineOnly: true, sets: [{ id: 'a', name: 'Swing', drawings: [] }, { id: 'b', name: 'Long term', drawings: old }] })
+  assert.deepEqual([two.active, two.mineOnly, two.sets[1].drawings.length], ['b', true, 1])
+  assert.equal(readDrawState({ v: 2, active: 'zz', sets: [{ id: 'a', name: 'A', drawings: [] }] }).active, 'a')   // a missing set: the first
+  assert.equal(readDrawState('junk').sets[0].drawings.length, 0)
+})
+
+test('alert choices by tool', () => {
+  assert.deepEqual(alertConds('trend').map(c => c.id), ['cross', 'cross_up', 'cross_down'])
+  assert.deepEqual(alertConds('channel').map(c => c.id), ['exit', 'break_up', 'break_down'])
+  assert.deepEqual(alertConds('long').map(c => c.id), ['either', 'target', 'stop'])
+  assert.deepEqual(alertConds('range'), [])
+})

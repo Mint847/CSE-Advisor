@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { TF_LABEL, TIMEFRAMES, api, engines, fmt, isIntraday, ticker, type Analysis, type GlobalQuote, type Candles, type Coverage, type EngineRec, type LiveOverlay, type LiveStatus, type StockEvents, type Timeframe } from '../api'
+import { TF_LABEL, TIMEFRAMES, api, engines, type AlertRule, type EngineMask, fmt, isIntraday, ticker, type Analysis, type GlobalQuote, type Candles, type Coverage, type EngineRec, type LiveOverlay, type LiveStatus, type StockEvents, type Timeframe } from '../api'
 import PriceChart, { COMPARE_COLORS, engineOf, eventsShown, levelPatterns, smcPatterns, type ChartHandle, type CompareLine, type ScaleMode } from '../chart/PriceChart'
 import type { DrawKind } from '../chart/drawings'
+import type { Layers } from '../chart/PriceChart'
+import DrawingSettings from '../components/DrawingSettings'
+import DrawingsPanel from '../components/DrawingsPanel'
 import { CompareLegend, CompareMenu, DrawBar, LayoutsMenu, exportPng, type Layout } from '../components/ChartTools'
 import { AlertDialog } from '../components/AlertForm'
 import { EventDetail, PolicyFixes } from '../components/EventCards'
@@ -121,6 +124,9 @@ function EnginePanel({ r, engine, onOpen, tfTag, live }: { r: EngineRec | null; 
   )
 }
 
+const NO_PATTERNS: never[] = []
+const NO_ENGINES: EngineMask = { original: false, analyst: false, smc: false }
+
 export default function StockDetail({ world = false }: { world?: boolean } = {}) {
   const { symbol = '' } = useParams()
   const [params, setParams] = useSearchParams()
@@ -150,6 +156,9 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const dr = useDrawings(symbol)
   const [tool, setTool] = useState<DrawKind | null>(null)
   const [drawColor, setDrawColor] = useState('#ffa028')
+  const [drawList, setDrawList] = useState(false)               // the list of your drawings
+  const [editing, setEditing] = useState<string | null>(null)  // the drawing whose settings are open
+  const [drawRules, setDrawRules] = useState<AlertRule[]>([])  // your alerts on drawings of this stock
   const chartHandle = useRef<ChartHandle | null>(null)
   const [cmpData, setCmpData] = useState<Record<string, { label: string; points: { time: string; value: number }[]; error?: string }>>({})
   const order = useRef<string[] | null>(null)                  // the stocks [ and ] step through
@@ -166,8 +175,11 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
   const [counts, setCounts] = useState({ alerts: 0, notes: 0 })
   const loadCounts = useCallback(() => {
     if (!symbol || world) return
-    Promise.all([api.alerts().then(d => d.rules.filter(r => r.symbol === symbol && r.active).length), api.notes({ symbol }).then(n => n.length)])
-      .then(([alerts, notes]) => setCounts({ alerts, notes })).catch(() => {})
+    Promise.all([api.alerts().then(d => d.rules.filter(r => r.symbol === symbol)), api.notes({ symbol }).then(n => n.length)])
+      .then(([rules, notes]) => {
+        setCounts({ alerts: rules.filter(r => r.active).length, notes })
+        setDrawRules(rules.filter(r => r.kind === 'drawing'))
+      }).catch(() => {})
   }, [symbol, world])
   useEffect(() => { loadCounts() }, [loadCounts])
 
@@ -262,7 +274,13 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
       else if (k === 't' || k === 'T') setTool('trend')
       else if (k === 'b' || k === 'B') setTool('rect')
       else if (k === 'n' || k === 'N') setTool('text')
-      else if (k === 'Escape') { if (tool) setTool(null); else dr.select(null) }
+      else if (k === 'r' || k === 'R') setTool('ray')
+      else if (k === 'v' || k === 'V') setTool('vline')
+      else if (k === 'f' || k === 'F') setTool('fib')
+      else if (k === 'k' || k === 'K') setTool('channel')
+      else if (k === 'm' || k === 'M') setTool('range')
+      else if (k === 'o' || k === 'O') dr.setMineOnly(!dr.mineOnly)
+      else if (k === 'Escape') { if (editing) setEditing(null); else if (tool) setTool(null); else dr.select(null) }
       else if ((k === 'Delete' || k === 'Backspace') && dr.selected) { e.preventDefault(); dr.remove(dr.selected) }
     }
     window.addEventListener('keydown', onKey)
@@ -330,7 +348,13 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
     ...(prefs.layers.brk && watchLv.length ? [{ key: 'layer:brk', label: '⚡ Breakout watch lines', cls: 'text-brk-up',
       off: () => update({ layers: { ...prefs.layers, brk: false }, preset: null }) }] : []),
   ]
-  const chips = [...new Map(allChips.map(c => [c.key, c])).values()]
+  const chips = dr.mineOnly ? [] : [...new Map(allChips.map(c => [c.key, c])).values()]
+  // "Mine only": the engines' drawings, patterns, plan lines, breakout lines and event pins are left out of what is
+  // passed to the chart (nothing in the saved preferences changes, so switching it off brings back exactly what was on)
+  const mine = dr.mineOnly
+  const mineLayers = { ...(Object.fromEntries(Object.keys(prefs.layers).map(k => [k, false])) as unknown as Layers), volume: prefs.layers.volume }
+  const editDrawing = editing ? dr.drawings.find(x => x.id === editing) ?? null : null
+  const alertedIds = new Set(drawRules.filter(r => r.active).map(r => String(r.params.drawing)))
 
   return (
     <div className="mx-auto max-w-[1700px] px-3 py-2">
@@ -463,7 +487,11 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
         <CompareMenu value={cmpIds} onChange={v => update({ compare: v })} enabled={tf === '1D'} />
         <DrawBar tool={tool} setTool={setTool} color={drawColor} setColor={setDrawColor} selected={dr.selected} count={dr.drawings.length}
                  onDelete={() => dr.selected && dr.remove(dr.selected)} onUndo={dr.undo} canUndo={dr.canUndo} onClear={dr.clear}
-                 onRecolor={c => dr.selected && dr.recolor(dr.selected, c)} />
+                 onRecolor={c => dr.selected && dr.recolor(dr.selected, c)}
+                 mineOnly={dr.mineOnly} onMineOnly={() => dr.setMineOnly(!dr.mineOnly)} onList={() => setDrawList(true)}
+                 onEdit={() => dr.selected && setEditing(dr.selected)}
+                 sets={dr.sets} active={dr.active} onSwitchSet={id => { setEditing(null); dr.switchTo(id) }} onAddSet={dr.addSet}
+                 onRenameSet={dr.renameSet} onDeleteSet={id => { setEditing(null); dr.deleteSet(id) }} />
         <LayoutsMenu current={(): Layout => ({ layers: prefs.layers, engines: prefs.engines, chartStyle: prefs.chartStyle, planEngine: prefs.planEngine,
                                                scale: prefs.scale ?? 'normal', tf, compare: cmpIds })}
                      apply={l => { update({ layers: l.layers, engines: l.engines, chartStyle: l.chartStyle, planEngine: l.planEngine, scale: l.scale, compare: l.compare, preset: null }); setTf(l.tf) }} />
@@ -476,7 +504,7 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
             Raw prices {raw ? 'ON' : 'OFF'}
           </button>
         )}
-        <span className="ml-auto hidden text-[11px] text-muted xl:inline">keys: P patterns · 1-7 timeframe · C line · L log · [ ] prev/next · H T B N draw · F1 all keys</span>
+        <span className="ml-auto hidden text-[11px] text-muted xl:inline">keys: P patterns · 1-7 timeframe · C line · L log · [ ] prev/next · H T R V B N F K M draw · O mine only · F1 all keys</span>
       </div>
 
       {/* chart */}
@@ -487,7 +515,13 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
             ? <CompareLegend main={title} items={cmpIds.map(id => ({ id, label: cmpData[id]?.label ?? id, error: !!cmpData[id] && !cmpData[id].points.length }))}
                              onRemove={id => update({ compare: cmpIds.filter(x => x !== id) })} />
             : <span className="shrink-0 border-r border-line pr-2 text-[11px] text-warn">comparison: daily chart only</span>)}
-          {chips.length === 0 && <span className="text-[11px] text-muted">nothing drawn; open 1) Patterns & layers</span>}
+          {mine && (
+            <span className="chip shrink-0 border border-amber/60 bg-amber/10 !normal-case !font-medium text-amber">
+              Mine only: your {dr.drawings.length} drawing{dr.drawings.length === 1 ? '' : 's'} in “{dr.activeName}”
+              <button className="ml-1 underline hover:text-fg" onClick={() => dr.setMineOnly(false)} title="Show the engines' drawings again (O)">show all (O)</button>
+            </span>
+          )}
+          {!mine && chips.length === 0 && <span className="text-[11px] text-muted">nothing drawn; open 1) Patterns & layers</span>}
           {chips.map(c => (
             <span key={c.key} className={`chip shrink-0 border border-line bg-panel-2 !normal-case !font-medium ${c.cls}`}>
               {c.swatch && <SmcSwatch kind={c.swatch.kind} dir={c.swatch.dir} faded={c.swatch.faded} />}
@@ -495,18 +529,23 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
               <button className="text-muted hover:text-bear" onClick={c.off} aria-label={`Hide ${c.label}`}>✕</button>
             </span>
           ))}
-          <button className="chip shrink-0 border border-amber/60 text-amber hover:bg-amber hover:text-black" onClick={() => setDrawer(true)}>+ Patterns</button>
+          {!mine && <button className="chip shrink-0 border border-amber/60 text-amber hover:bg-amber hover:text-black" onClick={() => setDrawer(true)}>+ Patterns</button>}
           {chips.length > 0 && <button className="chip shrink-0 border border-line text-muted hover:border-bear hover:text-bear" onClick={() => applyPreset(CLEAR_PRESET)}
                   title="Candles and volume only: every engine drawing, plan line and breakout line off (your own drawings and position lines stay)">Clear chart ✕</button>}
         </div>
-        <div className="h-[64vh] min-h-[420px]">
-          {candles && candles.bars.length === 0 ? <p className="p-4 text-[12px] text-muted">No price bars yet.</p> : candles ? <PriceChart candles={candles} analysis={a} visible={drawn} layers={prefs.layers} highlightId={selected}
+        <div className="relative h-[64vh] min-h-[420px]">
+          {editDrawing && !raw && (
+            <DrawingSettings d={editDrawing} symbol={symbol} canAlert={!world} rules={drawRules.filter(r => String(r.params.drawing) === editDrawing.id)}
+                             onChange={patch => dr.update(editDrawing.id, patch)} onClose={() => setEditing(null)} onAlertsChanged={loadCounts} />
+          )}
+          {candles && candles.bars.length === 0 ? <p className="p-4 text-[12px] text-muted">No price bars yet.</p> : candles ? <PriceChart candles={candles} analysis={a} visible={mine ? NO_PATTERNS : drawn} layers={mine ? mineLayers : prefs.layers} highlightId={selected}
                                  onSelect={selectPattern} quote={tf === '1D' || intra ? quote : null} focus={focus}
-                                 planEngine={prefs.planEngine} levelOverrides={prefs.levelOverrides} chartStyle={prefs.chartStyle} engineMask={mask}
+                                 planEngine={prefs.planEngine} levelOverrides={prefs.levelOverrides} chartStyle={prefs.chartStyle} engineMask={mine ? NO_ENGINES : mask}
                                  scaleMode={prefs.scale ?? 'normal'} compare={compareLines} drawings={raw ? [] : dr.drawings} tool={raw ? null : tool} drawColor={drawColor}
                                  selectedDrawing={dr.selected} onDrawings={(next, sel) => { dr.commit(next, sel); setTool(null) }} onSelectDrawing={dr.select}
-                                 handleRef={chartHandle} events={shownEvents} selectedEvent={selEvent} onSelectEvent={setSelEvent} eventWindow={evWindow}
-                                 watchLevels={tf === '1D' || intra ? watchLv : undefined} /> : <Spinner label="Loading chart…" />}
+                                 alertedDrawings={alertedIds} onEditDrawing={setEditing}
+                                 handleRef={chartHandle} events={mine ? undefined : shownEvents} selectedEvent={selEvent} onSelectEvent={setSelEvent} eventWindow={evWindow}
+                                 watchLevels={!mine && (tf === '1D' || intra) ? watchLv : undefined} /> : <Spinner label="Loading chart…" />}
         </div>
         {chips.some(c => c.swatch) && <SmcKey />}
       </section>
@@ -560,6 +599,15 @@ export default function StockDetail({ world = false }: { world?: boolean } = {})
 
       {alertDlg && <AlertDialog symbol={symbol} price={price ?? null} onClose={() => setAlertDlg(false)} onChanged={loadCounts} />}
 
+      {drawList && (
+        <DrawingsPanel drawings={dr.drawings} setName={dr.activeName} selected={dr.selected} alerted={alertedIds}
+                       onSelect={d => { dr.select(d.id); chartHandle.current?.scrollTo(d.p1) }} onUpdate={dr.update}
+                       onRemove={id => {
+                         dr.remove(id)
+                         Promise.all(drawRules.filter(r => String(r.params.drawing) === id).map(r => api.deleteAlert(r.id))).then(loadCounts).catch(() => {})
+                       }}
+                       onEdit={id => { dr.select(id); setEditing(id); setDrawList(false) }} onClose={() => setDrawList(false)} />
+      )}
       {drawer && a && (
         <PatternDrawer a={a} prefs={prefs} update={update} applyPreset={applyPreset} saveAsDefault={saveAsDefault} loadMyDefault={loadMyDefault}
                        listed={f.listed} analystPatterns={f.analystPatterns} isVisible={f.isVisible} isAnalystVisible={f.isAnalystVisible}

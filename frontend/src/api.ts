@@ -427,6 +427,30 @@ export interface RateEventRow {
 }
 export interface CurvePoint { maturity: string; years: number; mid: number; bid: number; ask: number; prev_mid: number | null }
 export interface Curve { date: string; session: 'open' | 'close'; points: CurvePoint[] }
+/** The government bond curve (lk_curve.py): every listed bond's ICE price on TradingView, smoothed to fixed maturities. */
+export interface YcPoint { tenor: string; label: string; years: number; yield: number }
+export interface YcRow {
+  tenor: string; label: string; years: number; yield: number; source: 'fit' | 'auction'; source_date?: string; zero_price: number
+  ch_w1: number | null; ch_m1: number | null; ch_m6: number | null; ch_y1: number | null; vs_policy_bp: number | null
+  duration: number; up_100: number; up_50: number; down_50: number; down_100: number
+}
+export interface YcBond { isin: string; coupon: number; maturity: string; years: number; price: number; ytm: number; stale: boolean; fit_gap_bp: number | null }
+export interface YcSpread { key: string; label: string; bp: number; shape: 'normal' | 'flat' | 'inverted' | null; ch_m1: number | null; trend: 'steepening' | 'flattening' | null }
+export interface YcHistoryRow { year: number; date: string; partial: boolean; values: Record<string, number | null>; spread_10_2: number | null }
+export interface YcPeer { cc: string; name: string; symbol: string; yield: number; date: string; ch_m1: number | null; lk_spread_bp: number | null }
+export interface YieldCurve {
+  date: string
+  curves: { now: { date: string; points: YcPoint[] }; w1?: { date: string; points: YcPoint[] }; m1?: { date: string; points: YcPoint[] }
+            m6?: { date: string; points: YcPoint[] }; y1?: { date: string; points: YcPoint[] } }
+  table: YcRow[]; spreads: YcSpread[]; matrix: { tenors: string[]; rows: (number | null)[][] }; bonds: YcBond[]
+  dealer: (Curve & { gap_bp: number | null }) | null; policy: { value: number; date: string } | null
+  fit: { rms_bp: number; n: number; dropped: number } | null; line: [number, number][]
+  quality: { bonds: number; stale: number; ice_date: string; dealer_date: string | null }
+  history: YcHistoryRow[]; spread_series: [string, number][]; peers: YcPeer[]
+}
+export interface RatingRow { id: number; agency: string; date: string; rating: string; scale: 'fc' | 'lc'; outlook: string | null; action: string | null
+  title: string | null; url: string | null; source: 'headline' | 'manual' }
+export interface Ratings { latest: RatingRow[]; history: RatingRow[] }
 export interface RateRow { code: string; label: string; value: number; as_of: string; d1: number | null; w1: number | null; m1: number | null; since_decision: number | null }
 export interface StudyCell { n: number; median?: number; mean?: number; up?: number; few?: boolean }
 export interface RatesStudy {
@@ -448,6 +472,8 @@ export interface Rates {
   watch?: RatesWatch
   outlook: RatesOutlook | null; vs_bills: RatesVsBills | null; auctions: RatesAuctions | null; monthly: RatesMonthly | null
   sensitivity: RatesSensitivity | null
+  yield_curve?: YieldCurve | null; ratings?: Ratings | null
+  curve_load?: { text: string | null; at: string | null; bonds: number; prices: number } | null
 }
 export type PricingVerdict = 'hike' | 'cut' | 'none' | 'unknown'
 /** What the rates watcher is doing: times are UTC ISO without a zone. */
@@ -992,6 +1018,9 @@ export const api = {
   worldMarketsMajor: () => req<{ now: string; markets: WorldSession[] }>('/api/global/markets?set=major'),
   rates: (years = 2) => req<Rates>(`/api/rates?years=${years}`),
   ratesRefresh: () => req<Record<string, unknown>>('/api/rates/refresh', { method: 'POST' }),
+  ratingAdd: (r: { agency: string; rating: string; day: string; outlook?: string | null; action?: string | null; scale?: 'fc' | 'lc'; url?: string | null }) =>
+    req<{ ok: boolean }>('/api/rates/ratings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r) }),
+  ratingHide: (id: number) => req<{ ok: boolean }>(`/api/rates/ratings/${id}`, { method: 'DELETE' }),
   ratesStudy: () => req<{ started: boolean }>('/api/rates/study', { method: 'POST' }),
   rateSensitivity: (symbol: string) => req<{ row: (RateSensRow & { market: RatesSensitivity['market']; since: string; rate: string }) | null }>(`/api/rates/sensitivity?symbol=${encodeURIComponent(symbol)}`),
   rateSensitivityRun: () => req<{ started: boolean }>('/api/rates/sensitivity/run', { method: 'POST' }),

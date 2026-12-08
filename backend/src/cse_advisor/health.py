@@ -132,6 +132,12 @@ def health(s: Session, now: datetime, session: date, running: bool = False, admi
     if bond:
         wd = sum(1 for k in range(1, (now.date() - bond).days + 1) if (bond + timedelta(days=k)).weekday() < 5)
         sources.append({"key": "lk_bonds", "label": "Bond yields", "as_of": bond.isoformat(), "kind": "days", "stale": wd > 3, "optional": True})
+    from . import lk_curve
+    cv = lk_curve.status(s)
+    if cv:
+        wd = sum(1 for k in range(1, (now.date() - cv["date"]).days + 1) if (cv["date"] + timedelta(days=k)).weekday() < 5)
+        sources.append({"key": "lk_curve", "label": "Bond curve (ICE prices)", "as_of": cv["date"].isoformat(), "kind": "days", "stale": wd > 3,
+                        "optional": True, "note": f"{cv['bonds']} bonds, {cv['stale']} with old prices left out" if cv["stale"] else f"{cv['bonds']} bonds"})
     fetched = s.scalar(select(func.max(Headline.fetched_at)))                  # UTC
     if fetched is not None:
         age = (datetime.utcnow() - fetched).total_seconds() / 3600

@@ -98,7 +98,8 @@ def test_store_reports_series_and_risk_free_rate(S):
     with Ses() as s:
         assert L.last(s, "lk_tb12m") == (date(2026, 11, 18), 9.95)
         assert L.last(s, "lk_tbill_3m") == (date(2026, 11, 18), 9.35)                 # the app's risk-free rate is current again
-        y5 = dict(L.series(s, "lk_y5"))
+        y5 = dict(L.series(s, "lk_dy5"))                                                # the dealer quotes (lk_y5 is the market curve now)
+        assert not L.series(s, "lk_y5")
         assert y5[date(2026, 11, 20)] == pytest.approx(11.42, abs=0.01)                 # the close session wins over the morning
         assert s.scalar(select(BondQuote).where(BondQuote.date == date(2026, 11, 20), BondQuote.session == "close")) is not None
         c = L.curve(s, date(2026, 11, 20))

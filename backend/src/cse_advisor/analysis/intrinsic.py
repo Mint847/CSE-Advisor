@@ -152,7 +152,7 @@ def _cagr(first: float | None, last: float | None, years: int) -> float | None:
 # ---------------------------------------------------------------- inputs from the database
 def _rate(s: Session) -> dict[str, Any]:
     from .. import lk_rates as LR
-    for code, label in (("lk_y7", "LKR 7-year government bond"), ("lk_y5", "LKR 5-year government bond"), ("lk_tb12m", "12-month T-bill")):
+    for code, label in (("lk_y7", "LKR 7-year government yield (bond curve)"), ("lk_y5", "LKR 5-year government yield (bond curve)"), ("lk_tb12m", "12-month T-bill")):
         got = LR.last(s, code)
         if got:
             return {"pct": got[1], "as_of": str(got[0]), "source": label}

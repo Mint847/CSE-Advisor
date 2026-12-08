@@ -301,6 +301,15 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             from . import flows, insiders
             out["insider_alerts"] = insiders.alert_new()
             out["crossing_alerts"] = flows.alert_unusual()
+        with steps.step("yield curve & ratings"):             # display + alerts: the bond curve, peers' 10-year, rating headlines
+            from . import lk_curve, lk_ratings
+            if date.today().weekday() == 6:
+                out["bonds_found"] = lk_curve.discover().get("bonds")
+            cu = lk_curve.update()
+            if cu.get("error"):
+                raise RuntimeError(cu["error"])
+            out["yield_curve_days"] = (cu.get("curve") or {}).get("days")
+            out["rating_actions"] = lk_ratings.scan_headlines(days=3)
         with steps.step("rates sensitivity & signals"):
             from . import rates_alerts, rates_sensitivity
             out["rates_sensitivity"] = len((rates_sensitivity.run() or {}).get("rows") or [])

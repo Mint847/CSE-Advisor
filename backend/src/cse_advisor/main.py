@@ -104,12 +104,23 @@ async def lifespan(_: FastAPI):
     sched.add_job(impact_alerts.shocks, CronTrigger(day_of_week="mon-fri", hour=8, minute=20, timezone=tz), id="impact_shocks",
                   misfire_grace_time=3600, coalesce=True)
     sched.add_job(rates_study.run, CronTrigger(day=1, hour=3, minute=30, timezone=tz), id="rates_study", misfire_grace_time=24 * 3600, coalesce=True)
+    # the government bond curve (every listed bond's ICE price on TradingView): mid-morning and mid-afternoon on weekdays
+    from . import lk_curve
+    for hh, mm in ((10, 30), (15, 30)):
+        sched.add_job(lk_curve.update, CronTrigger(day_of_week="mon-fri", hour=hh, minute=mm, timezone=tz), id=f"yield_curve_{hh}",
+                      misfire_grace_time=3600, coalesce=True, max_instances=1)
     # breakouts: the close's verdict right after the CSE close (the live watcher runs inside live.py), GLB each morning
     from .breakouts import eod as brk_eod
     sched.add_job(lambda: brk_eod.close_check(closes=_closing_quotes()), CronTrigger(day_of_week="mon-fri", hour=14, minute=42, timezone=tz),
                   id="breakout_close", misfire_grace_time=3600, coalesce=True)
     sched.add_job(brk_eod.glb_morning, CronTrigger(day_of_week="tue-sat", hour=6, minute=40, timezone=tz), id="breakout_glb",
                   misfire_grace_time=4 * 3600, coalesce=True)
+
+    sched.add_job(lk_curve.resume, IntervalTrigger(minutes=20, timezone=tz), id="yield_curve_resume", coalesce=True, max_instances=1,
+                  misfire_grace_time=None)           # finishes the first-time load if it stopped (a busy database)
+
+    def _curve_start() -> None:                              # on its own, not behind the rates backfill (that can take 20 minutes)
+        log.info("yield curve catch-up: %s", lk_curve.catch_up())
 
     def _rates_start() -> None:
         lk_rates.catch_up()
@@ -149,7 +160,7 @@ async def lifespan(_: FastAPI):
                 log.info("breakout level book: %s", brk_levels.build())
         except Exception as exc:  # noqa: BLE001
             log.warning("breakout book start: %s", exc)
-    for delay, fn in ((120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start),
+    for delay, fn in ((60, _curve_start), (120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start),
                       (360, _breakouts_start)):     # at start-up too (catches up when the figures are old)
         t = threading.Timer(delay, fn)
         t.daemon = True

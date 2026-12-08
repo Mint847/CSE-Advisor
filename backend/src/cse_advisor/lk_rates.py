@@ -10,9 +10,10 @@ Sources (CBSL's own site refuses scripted requests since Nov 2026, so none of th
 
 Stored: rate_events (decisions, inflation), bond_quotes, rate_articles (each report read once) and MacroDaily series:
 lk_opr, lk_cpi_yy, lk_tb3m / lk_tb6m / lk_tb12m (auction yields), lk_blr / lk_psc / lk_m2 / lk_fer (monthly: bank lending
-rate, private-sector credit, M2, foreign reserves; TradingView economics), lk_y5 / lk_y7 (the day's quoted curve
-interpolated at 5 and 7 years; never extrapolated: no 10-year bond is quoted in these reports). The 3-month auction yield also refreshes lk_tbill_3m, the app's
-risk-free rate. Quoted yields are dealer quotes as reported, not official CBSL figures. Display and alerts only.
+rate, private-sector credit, M2, foreign reserves; TradingView economics), lk_dy5 / lk_dy7 (the dealers' quoted curve
+interpolated at 5 and 7 years; never extrapolated). Since 6 Dec 2026 the benchmarks lk_y5 / lk_y7 / lk_y10 come from
+the fitted market curve (lk_curve.py: every listed bond's ICE price on TradingView). The 3-month auction yield also
+refreshes lk_tbill_3m, the app's risk-free rate. Quoted yields are dealer quotes as reported, not official CBSL figures. Display and alerts only.
 """
 from __future__ import annotations
 
@@ -43,7 +44,8 @@ TV_HEADERS = {**UA, "Origin": "https://www.tradingview.com", "Referer": "https:/
 OPR, CPI = "lk_opr", "lk_cpi_yy"
 BILLS = {3: "lk_tb3m", 6: "lk_tb6m", 12: "lk_tb12m"}
 MONTHLY = {"LKBLR": "lk_blr", "LKPSC": "lk_psc", "LKM2": "lk_m2", "LKFER": "lk_fer"}   # TradingView ECONOMICS, monthly
-BENCH = {5: "lk_y5", 7: "lk_y7"}         # quoted bonds run about 1.5-9.8 years out: 5 and 7 years are inside the range almost every day
+BENCH = {5: "lk_y5", 7: "lk_y7", 10: "lk_y10"}   # the fitted market curve's benchmarks (lk_curve.build_cm)
+DEALER = {5: "lk_dy5", 7: "lk_dy7"}               # the dealer quotes' (twice a day; about 1.5-9.8 years out, so 5 and 7 only)
 CAL_KINDS = {"Interest Rate Decision": "decision", "Inflation Rate YoY": "cpi", "NCPI Inflation Rate YoY": "ncpi",
              "GDP Growth Rate YoY": "gdp", "Cash Reserve Ratio": "crr"}
 KIND_LABEL = {"decision": "CBSL policy rate decision", "cpi": "CCPI inflation (Colombo)", "ncpi": "NCPI inflation (national)",
@@ -297,7 +299,7 @@ def store_items(s: Session, items: list[dict[str, Any]]) -> dict[str, list[dict[
                                                       BondQuote.maturity == q["maturity"]))
                 if row is None:
                     s.add(BondQuote(date=parsed["date"], session=parsed["session"], url=it["url"][:300], **q))
-            for yrs, code in BENCH.items():
+            for yrs, code in DEALER.items():
                 v = interpolate(parsed["quotes"], yrs)
                 if v is not None:
                     _put(s, code, parsed["date"], round(v, 4))
@@ -646,6 +648,11 @@ def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - never in the way of the rates alerts
             log.warning("policy scan: %s", exc)
         sig = rates_alerts.signals(new_bills=new["bills"]) if (new["bills"] or rel) else None
+        try:                                                     # sovereign rating actions in the same feed
+            from . import lk_ratings
+            lk_ratings.scan_items(items)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ratings scan: %s", exc)
         return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), "releases": len(rel), "flashes": len(flashes), **sent,
                 **({"first_word": first} if first else {}), **({"flash_alerts": fl} if fl else {}), **({"signals": sig} if sig else {})}
     except Exception as exc:

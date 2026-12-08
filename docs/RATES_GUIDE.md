@@ -44,14 +44,49 @@ record of what happened, not a forecast.
 | First word of a decision or an inflation figure | EconomyNext's headlines (and the article, for the new rate) | Every 5 minutes, 06:00–22:00 every day |
 | T-bill auction yields (3, 6, 12 months) | EconomyNext's weekly auction report | Every 5 minutes, 06:00–22:00 every day |
 | Bond yields | EconomyNext's market reports: dealers' quotes for each bond, morning and close | Every 5 minutes, 06:00–22:00 every day |
+| The yield curve (3 months to 15 years), the 5-, 7- and 10-year yields | Every listed treasury bond's daily price (ICE, via TradingView), since 2019 | 10:30 and 15:30 on weekdays, and the evening run |
+| Other countries' 10-year yields | TradingView | With the curve |
+| Credit ratings (S&P, Moody's, Fitch) | Rating headlines in the news feeds | Every 5 minutes, with the rates feed |
 
 **About these sources:**
 - **CBSL's website** refuses automated requests (since November 2026), so the app does not read it. That also means the
   app's older T-bill rate stopped updating; the weekly auction yield now keeps it current. The earnings card's "vs
   T-bill" and the QNT risk-free rate use it.
-- **The 5- and 7-year bond yields** are read off each day's quoted bonds, between the two nearest maturities. No 10-year
-  bond is quoted in these reports, so there is no 10-year figure rather than a guessed one.
+- **Dealer quotes** cover only the 4–11 bonds the report names (about 1.5–10 years). Since 6 Dec 2026 the curve and the
+  5-, 7- and 10-year figures come from the bond prices instead (below); the dealer quotes stay for the intraday alerts and
+  as a cross-check.
 - **Quoted yields** are dealer quotes as reported, not the central bank's official secondary-market rates.
+
+## The yield curve (added 6 Dec 2026)
+
+**How it is built:**
+1. TradingView lists every rupee treasury bond (about 54, maturing within a month to 18 years) with a daily price from
+   ICE, a bond-pricing service. New bonds are picked up each week.
+2. Each price is turned into a yield to maturity: coupons twice a year, plus the interest built up since the last coupon.
+3. Each day's yields are smoothed into one curve, then read at fixed maturities: 3 months, 6 months, 1–10 years and 15
+   years. Nearby bonds count most, so the curve follows the market where bonds are many and evens out one bond's noise.
+   A bond far off the rest, or one whose price has not changed for 10 sessions, is left out.
+4. The 3- and 6-month points are the latest weekly T-bill auction (when at most 10 days old): bills are what those
+   maturities trade as.
+5. Nothing past the longest bond: no guessed figures.
+
+It matched worldgovernmentbonds.com's Sri Lanka page within about 3 bp on 6 Dec 2026 (10-year 12.43%). The curve is
+worked out by the app; it is not an official CBSL rate.
+
+**Reading it:**
+- **Spreads** (in bp): the longer maturity's yield minus the shorter one's. Positive is the usual shape (*normal*). Near
+  zero is *flat*. Negative (*inverted*) often comes before rate cuts or a slowdown. *Steepening* or *flattening* means
+  the spread moved 10 bp or more in a month.
+- **vs policy:** how far each maturity sits above the CBSL policy rate. A large gap at the long end means the market
+  expects rates to rise, or wants extra pay for holding long.
+- **Zero price:** what 100 paid at maturity is worth today at that yield.
+- **Yields ±1% and duration:** how much a bond's price moves if yields rise or fall one percentage point. Long bonds move
+  most. This is why rising yields hurt bond funds, and why the market re-prices banks' bond holdings.
+- **Year ends:** the curve each December since 2019; earlier years show only T-bill yields.
+- **10-year yields:** Sri Lanka against the US, India, China, Indonesia, Vietnam and the Philippines. The gap is the extra
+  pay for Sri Lanka's risk.
+- **Credit ratings:** read from rating headlines (each linked). The admin can add or hide one by hand if a headline is
+  missed or misread.
 
 ## The outlook and the newer sections (added 24 Nov 2026)
 
@@ -146,7 +181,7 @@ setting decides what also reaches your phone.
 
 | Setting | Telegram gets |
 |---|---|
-| **Decisions, inflation and big moves** (default) | Each CBSL decision (with the consensus and whether it was a surprise), the heads-up the evening before, inflation releases, the first word from the headlines, corrections, and the "not reported yet" and "source failing" warnings. T-bill auctions only when a yield moves 15 bp or more on the last auction (or 30 bp in 4 weeks). Bond yields only when they move 20 bp or more on average in a day (or the 5/7-year 40 bp in a week). |
+| **Decisions, inflation and big moves** (default) | Each CBSL decision (with the consensus and whether it was a surprise), the heads-up the evening before, inflation releases, the first word from the headlines, corrections, and the "not reported yet" and "source failing" warnings. T-bill auctions only when a yield moves 15 bp or more on the last auction (or 30 bp in 4 weeks). Bond yields only when they move 20 bp or more on average in a day (or the 5/7-year 40 bp in a week): from the dealer quotes during the day, and from the bond curve's 5- and 10-year once its prices are in (skipped if the dealers already flagged that day). A new credit rating action. |
 | Everything | Also every weekly auction and every evening's bond close |
 | Decisions and inflation only | Only decisions, their heads-up and inflation |
 | Nothing | Inbox only |

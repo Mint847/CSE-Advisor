@@ -1,16 +1,17 @@
 // RATE: Sri Lanka interest rates. The stance and outlook (what the T-bills price, inflation against CBSL's target, the
 // next decision), shares vs T-bills, the CBSL policy rate and its decisions, T-bill auction yields and demand, government
-// bond yields (dealer quotes, twice a day), the yield curve, rate-sensitive stocks, monthly credit / money / reserves,
+// bond yields and the yield curve (every listed bond's ICE price, smoothed to 3M-15Y; dealer quotes twice a day), rate-sensitive stocks, monthly credit / money / reserves,
 // and what the CSE did after past decisions. Display only: no engine uses it.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, ticker, type Curve, type Rates as R, type RatesWatch, type RateEventRow, type StudyCell } from '../api'
+import { api, ticker, type Rates as R, type RatesWatch, type RateEventRow, type StudyCell } from '../api'
 import { useSession } from '../auth/session'
 import { COMPARE_COLORS, COMPARE_MAIN } from '../chart/PriceChart'
 import { when } from '../components/Inbox'
 import { ErrorBox, Section, Spinner, Stat } from '../components/ui'
 import { AuctionsSection, MonthlySection, OutlookSection, SensitivitySection, StanceStat, VsBillsSection } from '../components/RatesSections'
+import { YieldCurveSections } from '../components/YieldCurve'
 
 const pc = (v: number | null | undefined, nd = 2) => v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(nd)}%`
 export const bp = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(0)} bp`
@@ -49,45 +50,6 @@ function RateChart({ lines, height = 260 }: { lines: { key: string; label: strin
                      formatter={(v, n) => [pc(Number(v)), lines.find(l => l.key === n)?.label ?? String(n)]} />
             {shown.map(l => <Line key={l.key} dataKey={l.key} name={l.key} stroke={l.color} strokeWidth={2} dot={false} connectNulls
                                   type={l.step ? 'stepAfter' : 'monotone'} strokeDasharray={l.dash ? '5 4' : undefined} isAnimationActive={false} />)}
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-    </figure>
-  )
-}
-
-/** Yield against years to maturity: today's quoted bonds, and the curve a week / a month / the day before the decision. */
-function CurveChart({ curves }: { curves: R['curves'] }) {
-  const sets: { key: string; label: string; c: Curve | null | undefined; color: string; dash?: boolean }[] = [
-    { key: 'now', label: 'Now', c: curves.now, color: COMPARE_MAIN },
-    { key: 'week', label: 'A week ago', c: curves.week, color: COMPARE_COLORS[0], dash: true },
-    { key: 'month', label: 'A month ago', c: curves.month, color: COMPARE_COLORS[1], dash: true },
-    { key: 'decision', label: 'Day before the last decision', c: curves.decision, color: COMPARE_COLORS[2], dash: true },
-  ]
-  const shown = sets.filter(x => x.c && x.c.points.length > 1 && (x.key === 'now' || x.c.date !== curves.now?.date))
-  if (!curves.now) return <p className="p-3 text-[12px] text-muted">No bond quotes yet.</p>
-  const xs = shown.flatMap(x => x.c!.points.map(p => p.years))
-  const lo = Math.floor(Math.min(...xs)), hi = Math.ceil(Math.max(...xs))
-  return (
-    <figure>
-      <figcaption className="flex flex-wrap gap-x-3 px-1 pb-1 text-[11px]">
-        {shown.map(x => (
-          <span key={x.key} className="flex items-center gap-1">
-            <svg width="16" height="8" aria-hidden="true"><line x1="0" x2="16" y1="4" y2="4" stroke={x.color} strokeWidth="2" strokeDasharray={x.dash ? '4 3' : undefined} /></svg>
-            <span className="text-fg">{x.label}</span><span className="text-muted">{x.c!.date} {x.c!.session}</span>
-          </span>
-        ))}
-      </figcaption>
-      <div className="h-[240px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
-            <CartesianGrid stroke="var(--line)" strokeOpacity={0.5} vertical={false} />
-            <XAxis type="number" dataKey="years" domain={[lo, hi]} tick={{ fontSize: 10, fill: 'var(--muted)' }} tickFormatter={(v: number) => `${v}y`} allowDuplicatedCategory={false} />
-            <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} domain={['auto', 'auto']} tickFormatter={(v: number) => `${v}%`} width={48} />
-            <Tooltip contentStyle={{ background: 'var(--panel)', border: '1px solid var(--line)', fontSize: 11 }}
-                     labelFormatter={(v) => `${Number(v).toFixed(1)} years to maturity`} formatter={(v, n) => [pc(Number(v)), sets.find(x => x.key === n)?.label ?? String(n)]} />
-            {shown.map(x => <Line key={x.key} data={x.c!.points} dataKey="mid" name={x.key} stroke={x.color} strokeWidth={2} isAnimationActive={false}
-                                  strokeDasharray={x.dash ? '5 4' : undefined} dot={x.key === 'now' ? { r: 4, fill: x.color, stroke: 'var(--panel)', strokeWidth: 2 } : false} />)}
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -176,6 +138,7 @@ export default function Rates() {
   if (!d) return <Spinner label="Reading the rates…" />
   const c = d.charts, ld = d.last_decision, nd = d.next_decision
   const opr = c.lk_opr ?? []
+  const s102 = d.yield_curve?.spreads.find(x => x.key === '10y_2y')
   return (
     <div className="mx-auto max-w-[1700px] space-y-2 px-3 py-3">
       <section className="card">
@@ -183,15 +146,18 @@ export default function Rates() {
           <h1 className="flex-1">RATE · Sri Lanka rates <span className="font-normal normal-case text-muted">policy rate, T-bills, bonds, inflation</span></h1>
           {admin && <button className="btn !py-0.5" disabled={busy} onClick={async () => { setBusy(true); try { await api.ratesRefresh(); await load() } finally { setBusy(false) } }}>{busy ? 'Reading…' : 'Update now'}</button>}
         </div>
-        <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-8">
           <StanceStat o={d.outlook} />
           <Stat label="Policy rate (OPR)" value={pc(d.opr?.value)} tone={ld?.change_bp ? (ld.change_bp > 0 ? 'bear' : 'bull') : undefined}
                 sub={ld ? `${ld.verb ?? ''} ${ld.change_bp ? bp(ld.change_bp) : ''} on ${ld.date}${ld.surprise_bp ? ' · a surprise' : ld.forecast != null ? ' · as expected' : ''}` : undefined} />
           <Stat label="Next decision" value={nd ? nd.date : 'not scheduled yet'} sub={nd ? `in ${nd.days} days${nd.forecast != null ? ` · consensus ${pc(nd.forecast)}` : ''}` : 'appears once CBSL publishes it'} />
           <Stat label="12-month T-bill" value={pc(d.table.find(r => r.code === 'lk_tb12m')?.value)} sub={`week ${bp(d.table.find(r => r.code === 'lk_tb12m')?.w1)}`} />
-          <Stat label="5-year bond" value={pc(d.table.find(r => r.code === 'lk_y5')?.value)} sub={`since the decision ${bp(d.table.find(r => r.code === 'lk_y5')?.since_decision)}`} />
+          <Stat label="10-year bond" value={pc(d.table.find(r => r.code === 'lk_y10')?.value)}
+                sub={s102 ? `10Y−2Y ${bp(s102.bp)}${s102.shape ? ` · ${s102.shape}` : ''}` : `since the decision ${bp(d.table.find(r => r.code === 'lk_y10')?.since_decision)}`} />
           <Stat label="CCPI inflation" value={pc(d.cpi?.value, 1)} sub={d.cpi?.real_rate != null ? `real policy rate ${d.cpi.real_rate >= 0 ? '+' : ''}${d.cpi.real_rate.toFixed(2)}%` : undefined} />
           <Stat label="USD / LKR" value={d.usdlkr ? d.usdlkr.value.toFixed(2) : '–'} sub={d.usdlkr?.as_of} />
+          <Stat label="Credit rating" value={d.ratings?.latest.length ? d.ratings.latest.map(r => r.rating).join(' / ') : '–'}
+                sub={d.ratings?.latest.length ? d.ratings.latest.map(r => r.agency).join(' / ') : 'read from the news'} />
         </div>
         {ld?.text && <p className="border-t border-line px-3 py-1.5 text-[12px]"><b className="text-amber">Last decision:</b> {ld.text}.</p>}
         {d.watch && <WatchStrip w={d.watch} />}
@@ -200,32 +166,21 @@ export default function Rates() {
       <OutlookSection d={d} />
       <VsBillsSection v={d.vs_bills} />
 
-      <div className="grid gap-2 lg:grid-cols-2 [&>*]:min-w-0">
-        <Section title={<>Yields over time <span className="font-normal normal-case text-muted">in % a year</span></>}
-          right={<span className="flex gap-1 pr-2" role="radiogroup" aria-label="Range">{RANGES.map(([y, l]) => <button key={y} role="radio" aria-checked={years === y} className="btn !py-0 text-[11px]" onClick={() => setYears(y)}>{l}</button>)}</span>}>
-          <div className="space-y-3">
-            <RateChart lines={[{ key: 'lk_opr', label: 'Policy rate', color: COMPARE_MAIN, pts: opr, step: true, dash: true },
-                               { key: 'lk_tb3m', label: '3-month bill', color: COMPARE_COLORS[0], pts: c.lk_tb3m ?? [] },
-                               { key: 'lk_tb6m', label: '6-month bill', color: COMPARE_COLORS[1], pts: c.lk_tb6m ?? [] },
-                               { key: 'lk_tb12m', label: '12-month bill', color: COMPARE_COLORS[2], pts: c.lk_tb12m ?? [] }]} />
-            <RateChart lines={[{ key: 'lk_opr', label: 'Policy rate', color: COMPARE_MAIN, pts: opr, step: true, dash: true },
-                               { key: 'lk_y5', label: '5-year bond', color: COMPARE_COLORS[0], pts: c.lk_y5 ?? [] },
-                               { key: 'lk_y7', label: '7-year bond', color: COMPARE_COLORS[1], pts: c.lk_y7 ?? [] }]} />
-          </div>
-        </Section>
-        <Section title={<>Yield curve <span className="font-normal normal-case text-muted">government bonds quoted by dealers, % a year</span></>}>
-          <CurveChart curves={d.curves} />
-          {d.curves.now && (
-            <details className="mt-2 text-[12px]"><summary className="cursor-pointer text-muted">Today's quoted bonds ({d.curves.now.points.length})</summary>
-              <div className="scroll-thin overflow-x-auto"><table className="bb-table num mt-1 w-full">
-                <thead><tr><th className="text-left">Matures</th><th className="text-right">Years</th><th className="text-right">Bid / ask</th><th className="text-right">Change</th></tr></thead>
-                <tbody>{d.curves.now.points.map(p => <tr key={p.maturity}><td className="text-left">{p.maturity}</td><td className="text-right">{p.years.toFixed(1)}</td>
-                  <td className="text-right">{p.bid.toFixed(2)} / {p.ask.toFixed(2)}%</td><td className={`text-right ${bpTone(p.prev_mid == null ? null : (p.mid - p.prev_mid) * 100)}`}>{p.prev_mid == null ? '–' : bp((p.mid - p.prev_mid) * 100)}</td></tr>)}</tbody>
-              </table></div>
-            </details>
-          )}
-        </Section>
-      </div>
+      <YieldCurveSections yc={d.yield_curve} ratings={d.ratings} dealer={d.curves.now} admin={admin} onChanged={load} load={d.curve_load} />
+
+      <Section title={<>Yields over time <span className="font-normal normal-case text-muted">in % a year</span></>}
+        right={<span className="flex gap-1 pr-2" role="radiogroup" aria-label="Range">{RANGES.map(([y, l]) => <button key={y} role="radio" aria-checked={years === y} className="btn !py-0 text-[11px]" onClick={() => setYears(y)}>{l}</button>)}</span>}>
+        <div className="grid gap-3 lg:grid-cols-2 [&>*]:min-w-0">
+          <RateChart lines={[{ key: 'lk_opr', label: 'Policy rate', color: COMPARE_MAIN, pts: opr, step: true, dash: true },
+                             { key: 'lk_tb3m', label: '3-month bill', color: COMPARE_COLORS[0], pts: c.lk_tb3m ?? [] },
+                             { key: 'lk_tb6m', label: '6-month bill', color: COMPARE_COLORS[1], pts: c.lk_tb6m ?? [] },
+                             { key: 'lk_tb12m', label: '12-month bill', color: COMPARE_COLORS[2], pts: c.lk_tb12m ?? [] }]} />
+          <RateChart lines={[{ key: 'lk_opr', label: 'Policy rate', color: COMPARE_MAIN, pts: opr, step: true, dash: true },
+                             { key: 'lk_y5', label: '5-year bond', color: COMPARE_COLORS[0], pts: c.lk_y5 ?? [] },
+                             { key: 'lk_y7', label: '7-year bond', color: COMPARE_COLORS[1], pts: c.lk_y7 ?? [] },
+                             { key: 'lk_y10', label: '10-year bond', color: COMPARE_COLORS[2], pts: c.lk_y10 ?? [] }]} />
+        </div>
+      </Section>
 
       <Section title={<>Changes <span className="font-normal normal-case text-muted">in basis points (1 bp = 0.01%); higher yields = tighter money</span></>}>
         <div className="scroll-thin overflow-x-auto">

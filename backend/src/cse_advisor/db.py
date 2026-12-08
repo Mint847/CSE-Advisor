@@ -886,6 +886,45 @@ class BillAuction(Base):
     url: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 
+class LkBond(Base):
+    """A Sri Lanka rupee treasury bond priced on TradingView (exchange OTCB, ICE evaluated prices), found by symbol
+    search; coupon and maturity are read from its description ("Government of Sri Lanka 10.85% 15-AUG-2036")."""
+    __tablename__ = "lk_bonds"
+    isin: Mapped[str] = mapped_column(String(16), primary_key=True)
+    coupon: Mapped[float] = mapped_column(Float)                              # % a year, paid twice a year
+    maturity: Mapped[date] = mapped_column(Date, index=True)
+    description: Mapped[str] = mapped_column(String(120))
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class LkBondPrice(Base):
+    """One bond's daily clean price (ICE, via TradingView) and the yield to maturity worked out from it (lk_curve.ytm)."""
+    __tablename__ = "lk_bond_prices"
+    isin: Mapped[str] = mapped_column(String(16), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    clean: Mapped[float] = mapped_column(Float)
+    ytm: Mapped[float | None] = mapped_column(Float, nullable=True)           # % a year (semi-annual)
+    stale: Mapped[bool] = mapped_column(Boolean, default=False)               # the price had not changed for 10+ sessions
+
+
+class CreditRating(Base):
+    """A rating action on Sri Lanka's sovereign rating (S&P, Moody's, Fitch), read from news headlines or entered by hand."""
+    __tablename__ = "credit_ratings"
+    __table_args__ = (UniqueConstraint("agency", "date", "scale"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    agency: Mapped[str] = mapped_column(String(12))                           # S&P | Moody's | Fitch
+    date: Mapped[date] = mapped_column(Date, index=True)
+    rating: Mapped[str] = mapped_column(String(8))
+    scale: Mapped[str] = mapped_column(String(6), default="fc")               # fc (foreign currency) | lc (local currency)
+    outlook: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    action: Mapped[str | None] = mapped_column(String(12), nullable=True)     # upgrade | downgrade | affirm | new
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source: Mapped[str] = mapped_column(String(10), default="headline")       # headline | manual
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class RateArticle(Base):
     """A market report read for rates (once each): what it gave, so a restart never reads or alerts twice."""
     __tablename__ = "rate_articles"

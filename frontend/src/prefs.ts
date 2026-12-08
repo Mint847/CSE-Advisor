@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ALL_ENGINES, api, type CatalogEntry, type ChartStyle, type EngineMask, type Pattern } from './api'
 import { DEFAULT_LAYERS, type Layers, type ScaleMode } from './chart/PriceChart'
-import type { Drawing } from './chart/drawings'
+import { MAX_DRAWINGS, MAX_SETS, newId, readDrawState, type DrawState, type Drawing } from './chart/drawGeom'
 
 export type Mode = 'top5' | 'high' | 'all' | 'none'
 export type PlanEngine = 'original' | 'analyst' | 'smc' | 'both'   // 'both' = every engine (kept for saved prefs)
@@ -145,41 +145,72 @@ export function filterPatterns(all: Pattern[], prefs: StockPrefs, enabled: (t: s
 }
 
 
-/** Your drawings on one stock's chart, saved for your account (UserPref `draw:<symbol>`), with undo. */
+/** Your drawings on one stock's chart, saved for your account (UserPref `draw:<symbol>`): named sets (one is shown at a
+ *  time), "Mine only", and undo within the set shown. A list saved before 7 Dec 2026 opens as the set "Main". */
 export function useDrawings(symbol: string) {
-  const [drawings, setDrawings] = useState<Drawing[]>([])
+  const [state, setState] = useState<DrawState>(() => readDrawState(null))
   const [selected, setSelected] = useState<string | null>(null)
-  const list = useRef<Drawing[]>([])
+  const cur = useRef<DrawState>(readDrawState(null))
   const past = useRef<Drawing[][]>([])
   const timer = useRef<number | undefined>(undefined)
   const key = `draw:${symbol}`
   useEffect(() => {
     let alive = true
-    list.current = []; past.current = []
-    setDrawings([]); setSelected(null)
-    api.getPref<Drawing[]>(key).then(v => { if (alive && Array.isArray(v)) { list.current = v; setDrawings(v) } }).catch(() => {})
+    cur.current = readDrawState(null); past.current = []
+    setState(cur.current); setSelected(null)
+    api.getPref<unknown>(key).then(v => { if (alive && v != null) { cur.current = readDrawState(v); setState(cur.current) } }).catch(() => {})
     return () => { alive = false }
   }, [key])
-  const save = (next: Drawing[]) => {
+  const save = (next: DrawState) => {
+    cur.current = next
+    setState(next)
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => { api.putPref(key, next).catch(() => {}) }, 300)
   }
+  const activeSet = (st: DrawState) => st.sets.find(x => x.id === st.active) ?? st.sets[0]
+  const withDrawings = (st: DrawState, drawings: Drawing[]): DrawState =>
+    ({ ...st, sets: st.sets.map(x => (x.id === activeSet(st).id ? { ...x, drawings: drawings.slice(-MAX_DRAWINGS) } : x)) })
+  const list = () => activeSet(cur.current).drawings
   const commit = (next: Drawing[], select?: string | null) => {
-    past.current = [...past.current.slice(-49), list.current]
-    list.current = next
-    setDrawings(next)
+    past.current = [...past.current.slice(-49), list()]
+    save(withDrawings(cur.current, next))
     if (select !== undefined) setSelected(select)
-    save(next)
   }
   const undo = () => {
     const prev = past.current.pop()
     if (!prev) return
-    list.current = prev
-    setDrawings(prev)
+    save(withDrawings(cur.current, prev))
     setSelected(null)
-    save(prev)
   }
-  const remove = (id: string) => commit(list.current.filter(d => d.id !== id), null)
-  const recolor = (id: string, color: string) => commit(list.current.map(d => d.id === id ? { ...d, color } : d), id)
-  return { drawings, selected, select: setSelected, commit, undo, remove, recolor, clear: () => commit([], null), canUndo: past.current.length > 0 }
+  const update = (id: string, patch: Partial<Drawing>) => commit(list().map(d => (d.id === id ? { ...d, ...patch } : d)), id)
+  const remove = (id: string) => commit(list().filter(d => d.id !== id), null)
+  const recolor = (id: string, color: string) => update(id, { color })
+  // ---- sets
+  const switchTo = (id: string) => { past.current = []; setSelected(null); save({ ...cur.current, active: id }) }
+  const addSet = (name: string, copy = false) => {
+    const st = cur.current
+    if (st.sets.length >= MAX_SETS) return false
+    const id = `s${Date.now().toString(36)}`
+    const drawings = copy ? activeSet(st).drawings.map(d => ({ ...d, id: newId() })) : []
+    past.current = []; setSelected(null)
+    save({ ...st, active: id, sets: [...st.sets, { id, name: name.trim().slice(0, 40) || 'Set', drawings }] })
+    return true
+  }
+  const renameSet = (id: string, name: string) =>
+    save({ ...cur.current, sets: cur.current.sets.map(x => (x.id === id ? { ...x, name: name.trim().slice(0, 40) || x.name } : x)) })
+  const deleteSet = (id: string) => {
+    const st = cur.current
+    if (st.sets.length <= 1) return
+    const sets = st.sets.filter(x => x.id !== id)
+    past.current = []; setSelected(null)
+    save({ ...st, sets, active: st.active === id ? sets[0].id : st.active })
+  }
+  const all = state.sets.flatMap(x => x.drawings)
+  const shown = activeSet(state)
+  return {
+    drawings: shown.drawings, selected, select: setSelected, commit, undo, update, remove, recolor,
+    clear: () => commit([], null), canUndo: past.current.length > 0,
+    sets: state.sets, active: shown.id, activeName: shown.name, switchTo, addSet, renameSet, deleteSet, allDrawings: all,
+    mineOnly: state.mineOnly, setMineOnly: (on: boolean) => save({ ...cur.current, mineOnly: on }),
+  }
 }
