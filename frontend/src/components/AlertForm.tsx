@@ -51,8 +51,10 @@ const WORLD = new Set(['world_results', 'world_move', 'world_news', 'ipo', 'rate
 /** The results alert can watch every listed company, or your lists and portfolio, as well as one stock. */
 const RESULT_SCOPES: [string, string][] = [['*', 'Whole market (every company)'], ['@lists', 'My lists and portfolio']]
 
-export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
+export function AlertForm({ symbols, symbol, price, kinds, onCreated, closeOnly = false }: {
   symbols?: string[]; symbol?: string; price?: number | null; kinds: Record<string, AlertKind>; onCreated: (r: AlertRule) => void
+  /** an index, currency or commodity: its rules are checked on the daily close, not live */
+  closeOnly?: boolean
 }) {
   const [sym, setSym] = useState(symbol ?? symbols?.[0] ?? '')
   const [kind, setKind] = useState('price_above')
@@ -108,7 +110,9 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
         <label className="flex items-center gap-1.5 text-[12px]"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} /> only once, then switch off</label>
         <button className="btn btn-primary ml-auto" disabled={busy || !sym}>{busy ? 'Adding…' : 'Add alert'}</button>
       </div>
-      {price != null && ['price_above', 'price_below'].includes(kind) && <p className="text-[11px] text-muted">Last price {fmt(price)}. The alert fires when a live quote reaches the level, during market hours.</p>}
+      {price != null && ['price_above', 'price_below'].includes(kind) && <p className="text-[11px] text-muted">Last price {fmt(price)}. {closeOnly
+        ? 'Checked on each daily close, in the evening: the alert fires when the close crosses the level.'
+        : 'The alert fires when a live quote reaches the level, during market hours.'}</p>}
       {err && <p className="text-[12px] text-bear" role="alert">{err}</p>}
     </form>
   )
@@ -117,7 +121,7 @@ export function AlertForm({ symbols, symbol, price, kinds, onCreated }: {
 export function RuleRow({ r, onChange, showSymbol = true }: { r: AlertRule; onChange: () => void; showSymbol?: boolean }) {
   return (
     <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line/60 px-2.5 py-1.5 text-[12px] ${r.active ? '' : 'text-muted'}`}>
-      {showSymbol && <b className="w-16 shrink-0 text-amber">{r.symbol === '*' ? (r.kind === 'ipo' ? 'IPOs' : r.kind === 'rates' ? 'RATES' : r.kind.startsWith('world_') ? 'GLB' : 'MARKET') : r.symbol === '@lists' ? 'MY LISTS' : r.symbol.includes(':') ? r.symbol.split(':')[1] : ticker(r.symbol)}</b>}
+      {showSymbol && <b className="w-16 shrink-0 text-amber">{r.symbol === '*' ? (r.kind === 'ipo' ? 'IPOs' : r.kind === 'rates' ? 'RATES' : r.kind.startsWith('world_') ? 'GLB' : 'MARKET') : r.symbol === '@lists' ? 'MY LISTS' : r.symbol.startsWith('^') ? r.symbol.slice(1) : r.symbol.includes(':') ? r.symbol.split(':')[1] : ticker(r.symbol)}</b>}
       <span className="min-w-0 flex-1">{r.text}{r.once && <span className="chip ml-1.5 bg-panel-3 text-muted">once</span>}
         <span className="block text-[10px] text-muted">{r.fired_count ? `fired ${r.fired_count}× · last ${r.last_fired ? when(r.last_fired) : ''}` : 'not fired yet'}{!r.active && r.fired_count ? ' · switched off' : ''}</span>
       </span>
@@ -128,7 +132,11 @@ export function RuleRow({ r, onChange, showSymbol = true }: { r: AlertRule; onCh
 }
 
 /** "+ Alert" on the stock page: one-click ±3% / ±5% price alerts, the full form, and this stock's existing rules. */
-export function AlertDialog({ symbol, price, onClose, onChanged }: { symbol: string; price: number | null; onClose: () => void; onChanged: () => void }) {
+export function AlertDialog({ symbol, price, onClose, onChanged, only, label }: {
+  symbol: string; price: number | null; onClose: () => void; onChanged: () => void
+  /** offer only these kinds (an index, currency or commodity: price levels and day moves, on the daily close) */
+  only?: string[]; label?: string
+}) {
   const [data, setData] = useState<{ rules: AlertRule[]; kinds: Record<string, AlertKind> } | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const load = () => api.alerts().then(d => { setData(d); onChanged() }).catch(e => setMsg(String(e.message)))
@@ -149,10 +157,10 @@ export function AlertDialog({ symbol, price, onClose, onChanged }: { symbol: str
     } catch (e) { setMsg(String((e as Error).message)) }
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-16" role="dialog" aria-modal="true" aria-label={`Alerts for ${ticker(symbol)}`} onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:pt-16" role="dialog" aria-modal="true" aria-label={`Alerts for ${label ?? ticker(symbol)}`} onPointerDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="w-full max-w-[520px] border border-amber/60 bg-panel">
         <div className="flex items-center gap-2 bg-panel-2 px-3 py-1.5">
-          <b className="text-[12px] uppercase tracking-wide text-amber">Alerts · {ticker(symbol)}</b>
+          <b className="text-[12px] uppercase tracking-wide text-amber">Alerts · {label ?? ticker(symbol)}</b>
           <span className="num text-[12px] text-muted">{price != null ? fmt(price) : ''}</span>
           <button className="ml-auto text-muted hover:text-fg" onClick={onClose} aria-label="Close">✕</button>
         </div>
@@ -165,13 +173,15 @@ export function AlertDialog({ symbol, price, onClose, onChanged }: { symbol: str
               </div>
             </div>
           )}
-          {data ? <AlertForm symbol={symbol} price={price} kinds={data.kinds} onCreated={() => load()} /> : <p className="text-[12px] text-muted">Loading…</p>}
+          {data ? <AlertForm symbol={symbol} price={price} closeOnly={!!only} onCreated={() => load()}
+                             kinds={only ? Object.fromEntries(Object.entries(data.kinds).filter(([k]) => only.includes(k))) : data.kinds} /> : <p className="text-[12px] text-muted">Loading…</p>}
           {msg && <p className="text-[12px] text-bear" role="alert">{msg}</p>}
           <div>
-            <div className="label mb-0.5">Your alerts on {ticker(symbol)} ({mine.length})</div>
+            <div className="label mb-0.5">Your alerts on {label ?? ticker(symbol)} ({mine.length})</div>
             {mine.length === 0 ? <p className="text-[12px] text-muted">None yet.</p> : mine.map(r => <RuleRow key={r.id} r={r} showSymbol={false} onChange={load} />)}
           </div>
-          <p className="text-[11px] text-muted">Alerts go to the inbox (the bell) and, for the Telegram owner, to Telegram. Price alerts need the app running while the market is open.</p>
+          <p className="text-[11px] text-muted">Alerts go to the inbox (the bell) and, for the Telegram owner, to Telegram. {only
+            ? 'These are checked once a day, after the evening price update.' : 'Price alerts need the app running while the market is open.'}</p>
         </div>
       </div>
     </div>

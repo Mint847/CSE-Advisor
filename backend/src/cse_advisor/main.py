@@ -23,7 +23,7 @@ from sqlalchemy import Integer, func, select
 
 from .strategy.recommend import plan_summary, split_engines
 from . import engine as eng
-from . import accounts, alerts_api, assist_api, auth, review_queue, discovery_api, drivers_api, dividends_api, earnings_api, eqs, globalstocks_api, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
+from . import accounts, admin_prices, alerts_api, assist_api, auth, review_queue, discovery_api, drivers_api, dividends_api, earnings_api, econ_api, eqs, globalstocks_api, instruments, instruments_api, lk_econ, lk_imf, lk_isb, market_api, position_ops, quant_api, ingest, jobs, journal, portfolio, rates_api, screener, telegram_bot, world_api
 from .auth import User, current_user, require_admin
 from .config import FRONTEND_DIST, env, pattern_catalog, settings
 from .cse_client import CDN
@@ -100,6 +100,12 @@ async def lifespan(_: FastAPI):
     from . import policy
     sched.add_job(policy.scan_headlines, IntervalTrigger(minutes=15, timezone=tz), id="policy_scan", coalesce=True, max_instances=1,
                   misfire_grace_time=None)
+    # Sri Lanka economic figures (GDP sectors, production, confidence, core / food inflation, trade, debt, taxes) every 12 h
+    # (about 2.5 min of TradingView requests); fuel prices and electricity tariffs from the stored headlines
+    sched.add_job(lk_econ.update, IntervalTrigger(hours=12, timezone=tz), id="econ_series",
+                  coalesce=True, max_instances=1, misfire_grace_time=None)
+    sched.add_job(admin_prices.scan_headlines, IntervalTrigger(minutes=15, timezone=tz), id="admin_prices", coalesce=True, max_instances=1,
+                  misfire_grace_time=None)
     from . import impact_alerts
     sched.add_job(impact_alerts.shocks, CronTrigger(day_of_week="mon-fri", hour=8, minute=20, timezone=tz), id="impact_shocks",
                   misfire_grace_time=3600, coalesce=True)
@@ -161,7 +167,8 @@ async def lifespan(_: FastAPI):
         except Exception as exc:  # noqa: BLE001
             log.warning("breakout book start: %s", exc)
     for delay, fn in ((60, _curve_start), (120, world_earnings.poll), (150, ipo_watch.poll), (180, _rates_start), (240, dividends.catch_up), (300, _drivers_start),
-                      (360, _breakouts_start)):     # at start-up too (catches up when the figures are old)
+                      (360, _breakouts_start), (420, instruments.catch_up), (540, lk_econ.catch_up),
+                      (600, lk_imf.catch_up), (660, lk_isb.catch_up)):     # at start-up too (catches up when the figures are old)
         t = threading.Timer(delay, fn)
         t.daemon = True
         t.start()
@@ -184,6 +191,8 @@ app.include_router(rates_api.router)
 app.include_router(dividends_api.router)
 app.include_router(discovery_api.router)      # INSD, FLOW, RV
 app.include_router(drivers_api.router)        # DRV, FX, PARK
+app.include_router(instruments_api.router)    # indices, currencies, commodities as securities (/sec/ASPI, USDLKR GP)
+app.include_router(econ_api.router)            # Sri Lanka releases, surprises, liquidity, fuel / power / tax (Phase C)
 app.include_router(assist_api.router)         # phone notifications, BRIEF, ASK, AI spending       # DVD, a stock's dividends, PORT income and cash          # Sri Lanka rates (RATES page, MKT card)
 app.include_router(world_api.router)          # GLB extras: world earnings, filings, report calendar, IPOs (before the /{symbol} routes)
 app.include_router(globalstocks_api.router)   # world stocks (GLB)

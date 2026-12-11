@@ -36,7 +36,10 @@ COLOMBO = ZoneInfo("Asia/Colombo")
 EXCHANGE_TZ = {"NASDAQ": "America/New_York", "NYSE": "America/New_York", "AMEX": "America/New_York", "NYSEARCA": "America/New_York",
                "KRX": "Asia/Seoul", "TSE": "Asia/Tokyo", "TWSE": "Asia/Taipei", "HKEX": "Asia/Hong_Kong", "NSE": "Asia/Kolkata",
                "BSE": "Asia/Kolkata", "LSE": "Europe/London", "XETR": "Europe/Berlin", "EURONEXT": "Europe/Paris", "SIX": "Europe/Zurich",
-               "SSE": "Asia/Shanghai", "SZSE": "Asia/Shanghai", "SGX": "Asia/Singapore", "ASX": "Australia/Sydney", "TSX": "America/Toronto"}
+               "SSE": "Asia/Shanghai", "SZSE": "Asia/Shanghai", "SGX": "Asia/Singapore", "ASX": "Australia/Sydney", "TSX": "America/Toronto",
+               # the /sec instruments' exchanges (intraday charts in their own wall time; their daily bars: instruments.bar_date)
+               "CSELK": "Asia/Colombo", "MYX": "Asia/Kuala_Lumpur", "NZX": "Pacific/Auckland", "CBOT": "America/Chicago",
+               "ICEUS": "America/New_York"}
 SEEDED_KEY = "global_stocks_seeded"
 SCAN_URL = "https://scanner.tradingview.com/global/scan"
 SCAN_COLS = ["description", "close", "change", "change_abs", "volume", "market_cap_basic", "currency", "sector", "industry",

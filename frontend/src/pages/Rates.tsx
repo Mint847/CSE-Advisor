@@ -12,6 +12,7 @@ import { when } from '../components/Inbox'
 import { ErrorBox, Section, Spinner, Stat } from '../components/ui'
 import { AuctionsSection, MonthlySection, OutlookSection, SensitivitySection, StanceStat, VsBillsSection } from '../components/RatesSections'
 import { YieldCurveSections } from '../components/YieldCurve'
+import EconSections from '../components/EconSections'
 
 const pc = (v: number | null | undefined, nd = 2) => v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(nd)}%`
 export const bp = (v: number | null | undefined) => v == null || !Number.isFinite(v) ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(0)} bp`
@@ -242,6 +243,7 @@ export default function Rates() {
           </div>
         </Section>
       </div>
+      <EconSections />
       <p className="px-1 text-[11px] text-muted">Policy rate and calendar from TradingView (decision history since 2003, consensus forecasts); T-bill auction yields and bond quotes from EconomyNext's market reports (dealer quotes, twice each trading day), read {d.sources.feed ? when(d.sources.feed + 'Z') : 'not yet'}. CBSL's own website refuses automated requests, so it is not used. Bond yields at 5 and 7 years are interpolated on each day's quoted bonds (no 10-year bond is quoted). Auction amounts from the same weekly reports; lending rate, credit, M2 and reserves are CBSL's monthly figures via TradingView. The stance, the bill pricing and the shares-vs-T-bills gap are rules of thumb (thresholds in settings rates.signals). Rising yields mean tighter money: usually a headwind for share prices and borrowers, mixed for banks. Not advice.</p>
     </div>
   )

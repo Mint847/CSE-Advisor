@@ -13,13 +13,25 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     from cse_advisor import event_lens, factor_links, impact_alerts, policy, routed_study
     from cse_advisor import cashflow_data, value_store
     from cse_advisor import lk_curve, lk_ratings
+    from cse_advisor import instruments, instruments_api
+    from cse_advisor import admin_prices, econ_api, lk_econ, releases
+    from cse_advisor import lk_imf, lk_isb
     from cse_advisor.db import Base
+    import pandas as _pd
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(eng)
     S = sessionmaker(bind=eng, expire_on_commit=False)
     for mod in (world_earnings, world_alerts, ipo_watch, lk_rates, rates_alerts, rates_study, world_live, rates_sensitivity, dividends, insiders, flows, drivers, fxcom,
-                llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store, lk_curve, lk_ratings):
+                llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store, lk_curve, lk_ratings,
+                instruments, instruments_api, admin_prices, econ_api, lk_econ, releases, lk_imf, lk_isb):
         monkeypatch.setattr(mod, "SessionLocal", S)
+    monkeypatch.setattr(instruments, "fetch", lambda code, n, retry_after=0: _pd.DataFrame())   # never TradingView from a test
+    monkeypatch.setattr(instruments, "_scan", lambda tv: None)
+    monkeypatch.setattr(instruments, "_quote_cache", {})
+    monkeypatch.setattr(lk_econ, "fetch", lambda sym, n=400: [])                                # never TradingView from a test
+    monkeypatch.setattr(lk_isb, "fetch", lambda isin, n: _pd.DataFrame())                      # never TradingView from a test
+    monkeypatch.setattr(instruments, "daily_bars", lambda tv, n: _pd.DataFrame())
+    monkeypatch.setattr(lk_isb, "discover", lambda get=None: {"bonds": 0, "new": 0})          # no symbol search from a test
     monkeypatch.setattr(value_store, "BACKGROUND", False)               # no background statement downloads from a test
     from cse_advisor import setup_queue
     monkeypatch.setattr(setup_queue, "ENABLED", False)                  # no background stock set-up from a test

@@ -373,6 +373,60 @@ export interface KeyStats {
   sector: string | null; industry: string | null; isin: string | null
 }
 export interface QuoteCard { quote: AllStock; stats: KeyStats; lists: number[]; held: boolean; tracked: boolean }
+/* ---- Indices, currencies and commodities as securities (/sec/ASPI, USDLKR GP) */
+export type SecClass = 'Index' | 'Curncy' | 'Comdty'
+export interface SecInfo {
+  code: string; symbol: string; cls: SecClass; cls_label: string; name: string; unit: string; tv: string | null; line_only: boolean; monthly: boolean
+  touches: string; industries: string[]; close?: number; date?: string; change_pct?: number | null
+}
+export interface SecStats { last: number; date: string; w1: number | null; m1: number | null; m3: number | null; y1: number | null; ytd: number | null; hi52: number | null; lo52: number | null; first: string; bars: number }
+export interface SecDetail extends SecInfo {
+  quote: { close: number | null; date: string | null; change_pct: number | null; source: string; delay_min: number | null }
+  stats: SecStats | Record<string, never>
+  link: { verdict: string | null; text: string | null; period: string | null; date: string | null } | null
+  market: { date: string; turnover: number | null; trades: number | null; advancers: number | null; decliners: number | null; foreign_buy: number | null; foreign_sell: number | null; per: number | null } | null
+}
+export interface SecNews { code: string; words: string[]; items: { source: string; title: string; link: string; published: string | null; tone: number | null; kind: string | null }[] }
+
+/* ---- Sri Lanka economy beyond rates (Phase C): releases and surprises, indicators, liquidity, fuel / power / tax */
+export interface EconRelease {
+  id: string; kind: string; label: string; unit: string; title: string; date: string; at: string | null; actual: number
+  previous: number | null; forecast: number | null; expected: number | null; basis: 'consensus' | 'previous' | 'none'
+  surprise: number | null; z: number | null; size: 'big' | 'notable' | 'small' | null; n_history: number; source: string
+}
+export interface EconUpcoming { id: string; kind: string; label: string; date: string; at: string | null; previous: number | null; forecast: number | null; basis: string }
+export interface EconIndicator { symbol: string; code: string; label: string; unit: string; period: string; date: string; value: number; previous: number | null; spark: number[] }
+export type EconPts = [string, number][]
+export interface EconData {
+  releases: EconRelease[]; upcoming: EconUpcoming[]; indicators: EconIndicator[]; taxes: EconIndicator[]
+  liquidity: { excess: EconPts; call: EconPts; interbank: EconPts; srr: EconPts; slfr: EconPts; opr: EconPts; m0: EconIndicator | null; note: string }
+  valuation: { points: { date: string; pe: number; ey: number; tbill: number; spread: number }[]; last: { date: string; pe: number; ey: number; tbill: number; spread: number; text: string } | null; since: string | null; note: string }
+  admin: { fuel: { date: string; grade: string; label: string; change: number; title: string; source: string }[]; power: { date: string; change: number; title: string; source: string }[]
+    prices: Record<string, { label: string; price: number; date: string }>; next_fuel_review: string; note: string }
+  surprise_note: string
+  imf: ImfStatus
+  isb: IsbView
+  ratings: RatingRow[]
+}
+export interface EcoTile { id: string; label: string; value: number | null; text: string; date?: string | null; change?: number | null; change_text?: string | null
+  tone?: 'good' | 'bad' | null; to: string; note: string; spark: number[] }
+export interface EcoLink { key: string; label?: string; name?: string; n?: number; text: string; to?: string; together?: string; together_words?: string
+  ahead?: string; ahead_words?: string; clear?: number; tested?: number; chance?: number }
+export interface EcoPage { tiles: EcoTile[]; asof: string; ratings: RatingRow[]
+  links: { series: EcoLink[]; events: EcoLink[]; rates: EcoLink[]; factors: EcoLink[]; note: string; period?: string | null } }
+export interface ImfEvent { id: string; kind: 'imf_mission' | 'imf_sla' | 'imf_board' | 'imf_setback' | 'imf_sched'; label: string; date: string; title: string
+  amount: number | null; review: string | null; end: boolean; source: string }
+export interface ImfStatus {
+  programme: { name: string; approved: string; months: number; ends: string; size: string }
+  stage: string | null; last: Record<string, ImfEvent | null>; next: { date: string; basis: 'set' | 'announced' | 'estimate'; note: string } | null
+  timeline: ImfEvent[]; count: number
+}
+export interface IsbBond { isin: string; coupon: number; maturity: string; label: string; tv?: string; price: number | null; date?: string; day?: number | null
+  m1?: number | null; first?: number; first_date?: string; hi52?: number; lo52?: number; stale?: boolean; spark?: number[] }
+export interface IsbView { bonds: IsbBond[]; asof: string | null; shock_pts: number; note: string
+  index: { level: number; day_pts: number; n: number; m1_pct: number | null; points: { date: string; level: number }[] } | null }
+export interface EconStudyRow { kind: string; label: string; side: 'above' | 'below' | 'in line'; n: number; r0: number | null; r5: number | null; r20: number | null; n_r0: number; n_r5: number; n_r20: number }
+
 export interface GlobalQuote {
   close: number | null; change_pct: number | null; change?: number | null; open?: number | null; high?: number | null; low?: number | null
   volume?: number | null; avg_volume_30d?: number | null; market_cap?: number | null; currency?: string | null; sector?: string | null; industry?: string | null
@@ -636,6 +690,7 @@ export interface BriefData {
   world?: { rows: { code: string; name: string; value: number; date: string; chg: number | null }[]; moves: { symbol: string; name: string; pct: number; date: string }[] } | null
   cse?: { date: string; aspi: number; chg: number | null; advancers: number | null; decliners: number | null; turnover: number | null; foreign_net: number | null } | null
   rates?: { stance: string; lean: string | null; bills: string; cpi: number | null; auction: string | null; next_decision: string | null } | null
+  economy?: { text: string } | null
   mine?: { announcements: { symbol: string; title: string; category: string | null }[]; headlines: { symbols: string[]; title: string; outlet: string }[]
     alerts: { symbol: string | null; kind: string; text: string }[]; alerts_count: number } | null
   today?: { xd: { symbol: string; dps: number; xd: string; sessions: number }[]; paid: { symbol: string; dps: number }[]
@@ -1007,6 +1062,17 @@ export const api = {
   worldDelete: (s: string) => req(`/api/global/${encodeURIComponent(s)}`, { method: 'DELETE' }),
   worldRun: () => req<{ started: boolean }>('/api/global/run', { method: 'POST' }),
   worldAnalysis: (s: string, tf: string = '1D') => req<Analysis>(`/api/global/${encodeURIComponent(s)}/analysis?tf=${tf}`),
+  secList: () => req<{ rows: SecInfo[]; aliases: Record<string, string>; yellow: Record<string, SecClass> }>('/api/sec'),
+  sec: (code: string) => req<SecDetail>(`/api/sec/${encodeURIComponent(code)}`),
+  secCandles: (code: string, tf: string = '1D') => req<Candles>(`/api/sec/${encodeURIComponent(code)}/candles?tf=${tf}`),
+  secEvents: (code: string, tf = '1D') => req<StockEvents>(`/api/sec/${encodeURIComponent(code)}/events?tf=${tf}`),
+  secNews: (code: string) => req<SecNews>(`/api/sec/${encodeURIComponent(code)}/news`),
+  econ: () => req<EconData>('/api/econ'),
+  econStudy: () => req<{ rows: EconStudyRow[]; note: string }>('/api/econ/study'),
+  econRefresh: () => req<Record<string, unknown>>('/api/econ/refresh', { method: 'POST' }),
+  eco: () => req<EcoPage>('/api/eco'),
+  imfNext: (day: string | null, note?: string) => req<{ ok: boolean }>('/api/econ/imf/next', { method: 'POST', body: JSON.stringify({ day, note: note ?? null }) }),
+  imfHide: (id: string) => req<{ ok: boolean }>(`/api/econ/imf/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   worldCandles: (s: string, tf: string = '1D') => req<Candles>(`/api/global/${encodeURIComponent(s)}/candles?tf=${tf}`),
   worldQuote: (s: string) => req<GlobalQuoteCard>(`/api/global/${encodeURIComponent(s)}/quote`),
   worldNews: (s: string) => req<GlobalNews>(`/api/global/${encodeURIComponent(s)}/news`),
@@ -1028,7 +1094,7 @@ export const api = {
   ipoWatchDelete: (id: number) => req(`/api/global/ipos/watch/${id}`, { method: 'DELETE' }),
   ipoRun: () => req<Record<string, unknown>>('/api/global/ipos/run', { method: 'POST' }),
   compare: (ids: string[]) => req<{ series: Record<string, { label: string; points: { time: string; value: number }[]; error?: string }> }>(`/api/compare?symbols=${encodeURIComponent(ids.join(','))}`),
-  compareOptions: () => req<{ indices: { id: string; label: string }[]; cse: { id: string; label: string; name: string }[]; world: { id: string; label: string; name: string }[] }>('/api/compare/options'),
+  compareOptions: () => req<{ indices: { id: string; label: string }[]; instruments?: { id: string; label: string; name: string; cls: SecClass }[]; cse: { id: string; label: string; name: string }[]; world: { id: string; label: string; name: string }[] }>('/api/compare/options'),
   labCatalog: () => req<LabCatalog>('/api/lab/catalog'),
   labRun: (spec: LabSpec) => req<LabRun>('/api/lab/run', { method: 'POST', body: JSON.stringify(spec) }),
   labStatus: (id: string) => req<LabRun>(`/api/lab/run/${id}`),

@@ -1,6 +1,8 @@
 // FX: the rupee against the main currencies, and the commodities that move Sri Lankan companies, with what each touches.
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, type FxRow } from '../api'
+import { secHref } from '../secCommand'
 import { COMPARE_COLORS } from '../chart/PriceChart'
 import { ErrorBox, Section, Spinner } from '../components/ui'
 
@@ -23,7 +25,7 @@ function Table({ rows, fx }: { rows: FxRow[]; fx: boolean }) {
           <th className="text-right">1 year</th><th className="text-left">{fx ? '1 year' : 'Recent'}</th><th className="text-left">Touches</th></tr></thead>
         <tbody>{rows.map(r => (
           <tr key={r.code}>
-            <td className="text-left"><b className="text-fg">{r.name}</b></td>
+            <td className="text-left">{secHref(r.code) ? <Link to={secHref(r.code)!} className="font-bold text-fg hover:text-amber hover:underline" title="Open its chart (GP)">{r.name}</Link> : <b className="text-fg">{r.name}</b>}</td>
             <td className="whitespace-nowrap text-right">{r.value.toLocaleString(undefined, { maximumFractionDigits: r.value < 10 ? 4 : 2 })} <span className="text-[10px] text-muted">{r.unit}</span><div className="text-[10px] text-muted">{r.date}</div></td>
             <td className={`text-right ${c(r.d1)}`}>{pct(r.d1)}</td><td className={`text-right ${c(r.m1)}`}>{pct(r.m1)}</td><td className={`text-right ${c(r.y1)}`}>{pct(r.y1)}</td>
             <td className="text-left"><Spark pts={r.points} /></td>

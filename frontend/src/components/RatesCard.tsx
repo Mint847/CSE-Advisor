@@ -23,7 +23,7 @@ export default function RatesCard() {
   const s102 = d.yield_curve?.spreads.find(x => x.key === '10y_2y')
   return (
     <section className="card" aria-label="Sri Lanka rates">
-      <div className="panel-title"><h2 className="flex-1">Sri Lanka rates</h2><Link to="/rates" className="pr-2 text-[11px] text-amber hover:underline">RATE ›</Link></div>
+      <div className="panel-title"><h2 className="flex-1">Sri Lanka rates</h2><Link to="/eco" className="pr-2 text-[11px] text-amber hover:underline">ECO ›</Link><Link to="/rates" className="pr-2 text-[11px] text-amber hover:underline">RATE ›</Link></div>
       <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4 xl:grid-cols-8">
         {d.outlook && <div className="min-w-0"><div className="label">Stance</div><b className={`text-[15px] ${STANCE_TONE[d.outlook.stance.label]}`}>{d.outlook.stance.label}</b>
           <div className="text-[11px] text-muted">bills: {d.outlook.pricing.words}</div></div>}

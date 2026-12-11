@@ -174,6 +174,135 @@ about 30 minutes (20 Nov 2026: 07:54), usually well before TradingView's calenda
 
 The RATE page refreshes every minute (and as soon as you come back to it) and shows what is being watched.
 
+## The economy sections (added 11 Dec 2026)
+
+Four sections sit at the bottom of the RATE page.
+
+**Economic releases.** Every CBSL decision, Colombo and national inflation, GDP growth and the statutory reserve ratio
+from TradingView's Sri Lanka calendar (history from 2022). Each row shows:
+- **Actual**, **expected** and **previous**. "Expected" is TradingView's consensus where one exists (Colombo inflation and
+  the policy rate, since 2025). Otherwise it is the previous figure, shown as "vs prev.": a change, not a consensus miss.
+- **Surprise** = actual minus expected. **Size** compares it with that release's last 24 surprises of the same kind
+  (consensus or vs previous), using a robust spread so the 2022 crisis months don't swamp it. Big = 1.5 times the usual
+  surprise or more, notable = 1.0 or more. It needs at least 6 earlier surprises; with fewer, the size column shows "–".
+- **Coming up**: the next dates from the calendar.
+- **What the ASPI did after past surprises**: the ASPI 1, 5 and 20 sessions after releases above, below and in line
+  with expectations, with n. Record only: the samples are small (CPI above consensus: n = 4) and nothing uses it.
+
+**The economy.** TradingView's economic series (CBSL and the Department of Census and Statistics): GDP growth and GDP from
+agriculture, manufacturing and construction (as the change on the same quarter a year before), industrial and
+manufacturing production, business confidence, core and food inflation, unemployment, the current account, external
+debt, the budget balance and reserve money. Each tile shows the latest figure, its period, the one before and a
+24-point sparkline. They are read every 12 hours (about 2.5 minutes, one series at a time). A new figure is a release:
+it appears in the table and can alert. GDP from services is missing because TradingView's series for it doesn't load.
+
+**Liquidity and valuation.**
+- **Excess liquidity** (Rs bn) and the **call money rate**, read from EconomyNext articles when they state a level. The
+  points are irregular: some weeks have none. TradingView's interbank rate stops in February 2024, so it isn't used.
+  The reserve ratio, policy rate, lending facility rate and reserve money growth are shown beside them.
+- **Shares vs the 12-month bill**: the ASPI earnings yield (100 ÷ the market P/E cse.lk publishes) against the 12-month
+  T-bill. The P/E has only been recorded since 2 Nov 2026, so the line grows from there. A higher earnings yield than the
+  bill is not a buy signal: earnings can fall, and the bill is certain.
+
+**Fuel, power and tax.**
+- **Fuel**: CPC price revisions read from headlines ("Octane 92 petrol price reduced by Rs. 30"). The new pump price is
+  shown only when a headline states it. Revisions usually come at month end; the next expected date is an estimate.
+  Hedged headlines ("likely to", "may") and foreign fuel news are ignored.
+- **Electricity**: PUCSL tariff decisions, including "no change", from headlines.
+- **Tax**: the corporate, VAT and top personal income tax rates (TradingView, once a year).
+- A revision the news didn't carry is missing. Lower prices are green, higher ones red.
+
+**Alerts.** These go to the same "Sri Lanka rates" rule (inbox heading "Rates & macro"):
+- a big release surprise, a fuel revision or a tariff change reaches Telegram on the default setting;
+- a reserve-ratio change is treated like a decision;
+- smaller surprises and "no change" decisions go to the inbox, and to Telegram only on "Everything".
+
+Only releases first seen in the last 3 days alert, so the first fill and the 2022 backfill are silent.
+
+## The IMF programme and the dollar bonds (added 11 Dec 2026)
+
+**IMF programme.** The IMF has no news feed for a country, so the app reads the programme from headlines, the way it reads
+rating actions: the EconomyNext feed every 5 minutes, all stored news each evening, and once, EconomyNext's search for the
+history (back to 2016). Five kinds of event:
+- **Board approval**: the IMF board approves a review and releases money ("IMF approves $340mn for Sri Lanka"). The
+  amount is the one a headline states. "Programme of US$3bn, first tranche $333mn" counts as $333mn, the money paid now.
+- **Staff-level agreement**: the IMF team and the government agree a review; the board approval usually follows within
+  1-3 months.
+- **Mission**: an IMF team arrives for a review, or leaves.
+- **Setback**: a target missed, a benchmark breached, a review delayed.
+- **Board date**: a board meeting date announced ("IMF to review Sri Lanka program on December 15").
+
+Several outlets reporting the same event over a few days count as one. Ignored:
+- hedged headlines ("likely", "expects", "on track", "soon");
+- reaction stories ("stocks rise after IMF approval");
+- visits by the Managing Director;
+- other countries.
+
+The rules were checked on about 300 real IMF headlines from 2016 to 2026. An event the news didn't carry is missing; the
+admin can remove a wrongly read one (× in the timeline).
+
+**Next review.** In order: a date the admin sets, then an announced board date, then an estimate. The estimate is about
+six months after the last approval, but no later than the programme's end (20 Mar 2027, 48 months after approval), and is
+labelled "estimate". After the programme ends, none is shown.
+
+**Dollar bonds (ISBs).** These are the government's US-dollar bonds from the December 2024 restructuring: 2028, 2030,
+2033, 2035, 2036 and 2038, plus a 1.5% 2038 bond. Prices come from Bonds.com via TradingView, daily since January 2025, as
+US$ per 100 of face value. Only the RegS lines are shown; the 144A lines are the same bonds sold to US buyers. The list is
+refreshed each Sunday, so a new issue appears by itself.
+- **The table**: price, day and 1-month change in points, 52-week range, the first price and a 60-day sparkline.
+- **The ISB index**: the equal-weight average of the bonds' daily percentage changes, chained (start = 100 in late
+  December 2024).
+- **No yield is shown.** The coupons step up over time, several bonds repay in instalments, and some pay more if GDP
+  beats the IMF's path, so a yield from today's coupon would be badly wrong.
+- **Why it matters for shares**: falling ISB prices mean foreign investors are selling Sri Lanka risk. The sharpest
+  falls were in April 2025 (after the US tariffs) and March 2026. No link to CSE prices has been tested.
+
+**Chart pins.** IMF events (F) and rating actions (C) appear on the ASPI and rupee charts (`ASPI <GO>`, `USDLKR GP`),
+with what the chart did afterwards.
+
+**Alerts** (the same "Sri Lanka rates" rule):
+- **Like a rate decision (Telegram)**: a board approval or a staff-level agreement.
+- **On the default setting (Telegram)**: a setback.
+- **Inbox only**: missions and board dates.
+- **ISB fall (Telegram)**: the average falls 2 points or more in a day. It happened 6 times from January 2025 to
+  December 2026.
+- **ISB rise (inbox only)**: a rise of the same size.
+
+## ECO: the economy on one page (added 11 Dec 2026)
+
+`ECO <GO>` (also `ECST` or `LK`, the ECONOMY menu, or `G Z`) opens one page with what the sections above show, plus the
+measured links to the CSE. The rates card on MKT has an "ECO ›" link.
+
+**12 tiles.** Each shows the latest figure, its date, the change since the one before and a sparkline. Click one to open
+its chart or its section:
+- CBSL policy rate, inflation (Colombo CPI, with core underneath), GDP growth;
+- foreign reserves (US$ bn), US dollar / rupee, 12-month T-bill;
+- the dollar-bond (ISB) index, the credit rating, the IMF programme stage;
+- petrol 92 (the last revision), excess liquidity (when EconomyNext reports it), and the ASPI earnings yield against the
+  12-month T-bill.
+
+The change is green or red only where good and bad are clear: a weaker rupee, higher inflation or dearer fuel is red.
+
+**Below the tiles**, from the sections above: the release table (actual / expected / previous / surprise), the IMF
+timeline, the rating history, the dollar bonds and the economy series.
+
+**"What has moved the CSE".** Every link the app has measured, each with how many cases it rests on:
+- **World markets and the rupee against the ASPI** (2013-2026): whether each moved with the ASPI in the same period, and
+  whether it moved ahead of it. "Held in both halves" means the link showed up in 2013-19 and again in 2020-26. "Only in
+  one half of the years" means it did not hold, and "no link" means none was found.
+- **Shocks**: a US fall of 2% or more and what the next CSE session did, and the ASPI in weeks when Brent moved 8%.
+- **Rate decisions**: the ASPI 20 sessions after a CBSL hike or cut (median, and how often it was up).
+- **Sector drivers** (folded): tea, rubber, tourists, cars, remittances, exports, each against its own sector's shares.
+
+These are records of the past, not signals. None of them changes BUY, the score or any engine.
+
+**Morning brief.** The brief now has an "Economy:" line covering the previous day (on Monday, the weekend):
+- releases, with what was expected and how big the surprise was;
+- IMF events;
+- fuel and power price changes.
+
+The "Today:" list also names a rate decision, a CPI or GDP release, or an IMF board meeting when one is due.
+
 ## Alerts (inbox heading "Rates & macro")
 
 A rule was made for you; change it on the ALERTS page under "Sri Lanka rates". Everything goes to the inbox. The Telegram

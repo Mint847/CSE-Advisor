@@ -111,8 +111,10 @@ def today_dates(s: Any, uid: str, today: date, syms: set[str]) -> dict[str, Any]
             d = None
         if d and 0 <= d["days"] <= 2:
             results.append({"symbol": sym, "label": d.get("label"), "expected": d.get("expected")})
+    from .lk_imf import DONE_KINDS as IMF_DONE           # IMF news events are not upcoming releases
     rate_ev = [{"kind": e.kind, "date": str(e.date), "forecast": e.forecast}
-               for e in s.scalars(select(RateEvent).where(RateEvent.date >= today, RateEvent.date <= today + timedelta(days=1), RateEvent.actual.is_(None)))]
+               for e in s.scalars(select(RateEvent).where(RateEvent.date >= today, RateEvent.date <= today + timedelta(days=1), RateEvent.actual.is_(None),
+                                                                    RateEvent.kind.not_in(IMF_DONE)))]
     return {"xd": xd, "paid": paid, "results": results, "rates": rate_ev}
 
 
@@ -136,6 +138,13 @@ def opens(now: datetime) -> list[dict[str, Any]]:
     return out
 
 
+def economy(s: Any, today: date) -> dict[str, Any] | None:
+    """Yesterday's releases (with their surprise), IMF events and fuel / power changes, in one line (eco.brief_line)."""
+    from .eco import brief_line
+    line = brief_line(s, today)
+    return {"text": line} if line else None
+
+
 def build(uid: str, today: date | None = None, now: datetime | None = None) -> dict[str, Any]:
     from . import accounts
     today = today or date.today()
@@ -146,6 +155,7 @@ def build(uid: str, today: date | None = None, now: datetime | None = None) -> d
         _safe("world", lambda: world(s, today), out)
         _safe("cse", lambda: cse(s), out)
         _safe("rates", lambda: rates(s, today), out)
+        _safe("economy", lambda: economy(s, today), out)
         _safe("mine", lambda: mine(s, uid, today, syms), out)
         _safe("today", lambda: today_dates(s, uid, today, syms), out)
         _safe("yesterday", lambda: yesterday(s, today, syms), out)
@@ -176,6 +186,8 @@ def short_text(d: dict[str, Any]) -> str:
     r = d.get("rates")
     if r:
         lines.append(f"Rates: {r['stance']}" + (f" ({r['lean']})" if r.get("lean") else "") + f"; bills: {r['bills']}")
+    if (d.get("economy") or {}).get("text"):
+        lines.append(html.escape(d["economy"]["text"]))
     m = d.get("mine") or {}
     bits = []
     if m.get("announcements"):
@@ -190,7 +202,9 @@ def short_text(d: dict[str, Any]) -> str:
     if bits:
         lines.append("Your stocks: " + ", ".join(bits[:5]))
     for x in t.get("rates") or []:
-        lines.append(f"Today: {'CBSL rate decision' if x['kind'] == 'decision' else 'inflation figures'} ({x['date']})")
+        what = {"decision": "CBSL rate decision", "cpi": "inflation figures", "ncpi": "inflation figures", "gdp": "GDP figures",
+                "imf_sched": "IMF board meeting on Sri Lanka"}.get(x["kind"], "an economic release")
+        lines.append(f"Today: {what} ({x['date']})")
     return "\n".join(lines)
 
 

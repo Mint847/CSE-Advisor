@@ -297,6 +297,10 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             from . import drivers, fxcom
             out["fxcom"] = sum(fxcom.top_up().values())
             out["drivers"] = drivers.poll()
+        with steps.step("indices, fx & commodities"):      # the /sec charts: today's bars, then the alerts on them
+            from . import alerts as user_alerts, instruments
+            out["instruments"] = instruments.update_all()
+            out["instrument_alerts"] = len(user_alerts.evaluate_instruments())
         with steps.step("insider & crossing alerts"):
             from . import flows, insiders
             out["insider_alerts"] = insiders.alert_new()
@@ -310,6 +314,15 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
                 raise RuntimeError(cu["error"])
             out["yield_curve_days"] = (cu.get("curve") or {}).get("days")
             out["rating_actions"] = lk_ratings.scan_headlines(days=3)
+        with steps.step("IMF & dollar bonds"):                 # display + alerts: IMF headlines from all outlets, the ISB prices
+            from . import lk_imf, lk_isb
+            out["imf_events"] = lk_imf.scan_headlines(days=3)
+            if date.today().weekday() == 6:
+                out["isb_found"] = lk_isb.discover().get("bonds")
+            ib = lk_isb.update()
+            out["isb_updated"] = ib.get("updated")
+            if ib.get("failed") and not ib.get("updated"):
+                raise RuntimeError("no dollar bond prices: " + ", ".join(ib["failed"][:3]))
         with steps.step("rates sensitivity & signals"):
             from . import rates_alerts, rates_sensitivity
             out["rates_sensitivity"] = len((rates_sensitivity.run() or {}).get("rows") or [])

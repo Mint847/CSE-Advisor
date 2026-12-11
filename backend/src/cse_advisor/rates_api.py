@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import lk_rates as L
+from . import lk_imf, lk_rates as L
 from .auth import User, current_user, require_admin
 from .db import Headline, PriceDaily, RateEvent, SessionLocal
 
@@ -83,7 +83,7 @@ def rates(years: int = Query(2, ge=1, le=25), u: User = Depends(current_user)) -
                 curves["decision"] = L.curve(s, last_dec.date - timedelta(days=1))
         decisions = [_ev(e) for e in s.scalars(select(RateEvent).where(RateEvent.kind == "decision", RateEvent.actual.is_not(None))
                                                  .order_by(RateEvent.date.desc()).limit(30))]
-        upcoming = [_ev(e) for e in s.scalars(select(RateEvent).where(RateEvent.date >= today, RateEvent.actual.is_(None))
+        upcoming = [_ev(e) for e in s.scalars(select(RateEvent).where(RateEvent.date >= today, RateEvent.actual.is_(None), RateEvent.kind.not_in(lk_imf.DONE_KINDS))
                                                 .order_by(RateEvent.date).limit(12))]
         recent = [_ev(e) for e in s.scalars(select(RateEvent).where(RateEvent.kind.in_(("cpi", "ncpi", "gdp")), RateEvent.actual.is_not(None))
                                               .order_by(RateEvent.date.desc()).limit(8))]

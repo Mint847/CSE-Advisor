@@ -207,9 +207,10 @@ def calendar(scope: str = Query("mine", pattern="^(mine|all)$"), days: int = Que
     try:                                     # Sri Lanka rates: CBSL decisions and inflation releases
         from .db import RateEvent
         with SessionLocal() as s:
-            for e in s.scalars(select(RateEvent).where(RateEvent.kind.in_(("decision", "cpi", "ncpi")), RateEvent.date >= today,
+            for e in s.scalars(select(RateEvent).where(RateEvent.kind.in_(("decision", "cpi", "ncpi", "gdp", "imf_sched")), RateEvent.date >= today,
                                                        RateEvent.date <= today + timedelta(days=days), RateEvent.actual.is_(None))):
-                title = {"decision": "CBSL policy rate decision", "cpi": "CCPI inflation (Colombo)", "ncpi": "NCPI inflation (national)"}[e.kind]
+                title = {"decision": "CBSL policy rate decision", "cpi": "CCPI inflation (Colombo)", "ncpi": "NCPI inflation (national)",
+                         "gdp": "GDP growth (quarterly)", "imf_sched": "IMF board meeting on Sri Lanka"}[e.kind]
                 detail = (f"consensus {e.forecast:.2f}% · now {e.previous:.2f}%" if e.kind == "decision" and e.forecast is not None and e.previous is not None
                           else f"previous {e.previous}%" if e.previous is not None else "")
                 shown.append({"symbol": None, "date": str(e.date), "kind": "rates", "title": title, "detail": detail, "mine": True, "sessions": None})
@@ -298,6 +299,13 @@ def _compare_points(s, sym: str) -> tuple[str, list[dict[str, Any]]] | None:
     if sym == "^ASPI":
         rows = s.execute(select(MarketDaily.date, MarketDaily.aspi).where(MarketDaily.aspi.is_not(None)).order_by(MarketDaily.date)).all()
         return "ASPI", [{"time": str(d), "value": v} for d, v in rows]
+    if sym.startswith("^"):                               # any index, currency or commodity (instruments.py)
+        from . import instruments
+        code = instruments.code_of(sym)
+        if code:
+            pts = instruments.closes(s, code)
+            if pts or sym not in INDEX_SERIES:
+                return INDEX_SERIES.get(sym, code), [{"time": t, "value": v} for t, v in pts]
     if sym in INDEX_SERIES:
         rows = s.execute(select(MacroDaily.date, MacroDaily.close).where(MacroDaily.code == sym[1:].lower()).order_by(MacroDaily.date)).all()
         return INDEX_SERIES[sym], [{"time": str(d), "value": v} for d, v in rows]
@@ -344,6 +352,8 @@ def compare_options(u: User = Depends(current_user)) -> dict[str, Any]:
         names = {x.symbol: x.name for x in s.scalars(select(Security).where(Security.symbol.in_(mine or {""})))}
         have = set(s.scalars(select(MacroDaily.code).distinct()))
         world = s.scalars(select(GlobalStock).order_by(GlobalStock.group, GlobalStock.symbol)).all()
+        from . import instruments
         return {"indices": [{"id": k, "label": v} for k, v in INDEX_SERIES.items() if k == "^ASPI" or k[1:].lower() in have],
+                "instruments": [{"id": instruments.symbol_of(c), "label": c, "name": r["name"], "cls": r["cls"]} for c, r in instruments.REGISTRY.items()],
                 "cse": [{"id": x, "label": x.split(".")[0], "name": names.get(x, x)} for x in mine],
                 "world": [{"id": g.symbol, "label": g.symbol.split(":")[1], "name": g.name} for g in world]}

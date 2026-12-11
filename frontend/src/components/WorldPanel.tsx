@@ -1,7 +1,9 @@
 // MKT: world markets beside the CSE (oil, Nasdaq, S&P 500, USD/LKR, gold, Nifty) with the link each one has had to the
 // ASPI, world / economy headlines, and the state of every news source. Description only: no engine uses any of it.
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, fmt, type World } from '../api'
+import { secHref } from '../secCommand'
 import { Section, Sparkline } from './ui'
 
 const pct = (x: number | null | undefined) => x == null ? '–' : `${x >= 0 ? '+' : ''}${x.toFixed(2)}%`
@@ -35,7 +37,7 @@ export default function WorldPanel() {
                 <th className="hidden md:table-cell">60D</th><th>Link to the ASPI</th></tr></thead>
               <tbody>{w.series.map(s => (
                 <tr key={s.code}>
-                  <td className="whitespace-nowrap"><span className="text-amber">{s.name}</span> <span className="text-[11px] text-muted">{s.date}</span></td>
+                  <td className="whitespace-nowrap">{secHref(s.code) ? <Link to={secHref(s.code)!} className="text-amber hover:underline" title="Open its chart (GP)">{s.name}</Link> : <span className="text-amber">{s.name}</span>} <span className="text-[11px] text-muted">{s.date}</span></td>
                   <td className="text-right num">{fmt(s.last, s.last > 1000 ? 0 : 2)}</td>
                   <td className={`text-right num ${tone(s.chg1d)}`}>{pct(s.chg1d)}</td>
                   <td className={`text-right num ${tone(s.chg1w)}`}>{pct(s.chg1w)}</td>

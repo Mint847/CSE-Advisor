@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test src/auth/rules.test.ts src/chart/smcStyle.test.ts src/chart/treemap.test.ts src/chart/drawings.test.ts src/quant/labRules.test.ts src/export/csv.test.ts src/alerts/group.test.ts src/world/marketPhase.test.ts src/rates/rateRules.test.ts src/push.test.ts src/work/layout.test.ts src/portfolio/holdings.test.ts src/shortcuts.test.ts src/portfolio/stockSearch.test.ts src/chart/eventFilter.test.ts src/components/intrinsicView.test.ts src/sectors/sectorView.test.ts src/alerts/breakoutStyle.test.ts src/components/sectionOrder.test.ts src/alerts/inboxFilter.test.ts"
+    "test": "node --test src/auth/rules.test.ts src/chart/smcStyle.test.ts src/chart/treemap.test.ts src/chart/drawings.test.ts src/quant/labRules.test.ts src/export/csv.test.ts src/alerts/group.test.ts src/world/marketPhase.test.ts src/rates/rateRules.test.ts src/push.test.ts src/work/layout.test.ts src/portfolio/holdings.test.ts src/shortcuts.test.ts src/portfolio/stockSearch.test.ts src/chart/eventFilter.test.ts src/components/intrinsicView.test.ts src/sectors/sectorView.test.ts src/alerts/breakoutStyle.test.ts src/components/sectionOrder.test.ts src/alerts/inboxFilter.test.ts src/menu.test.ts src/cmdHistory.test.ts src/secCommand.test.ts src/econ/format.test.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

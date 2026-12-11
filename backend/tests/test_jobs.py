@@ -148,6 +148,8 @@ def _stub_run(monkeypatch, failing=()):
     monkeypatch.setattr(accounts, "telegram_owner", lambda s: "local")
     monkeypatch.setattr(ingest, "sync_report_figures", ok("figures", {"parsed": [], "review": [], "unreadable": [], "skipped": 0}))
     monkeypatch.setattr(ingest, "upsert_security", ok("info", None))                  # the nightly company-info refresh: no network
+    from cse_advisor import lk_isb
+    monkeypatch.setattr(lk_isb, "update", ok("isb", {"updated": 7, "failed": []}))           # no network
     from cse_advisor import earnings_data                                              # no network, no real database
     monkeypatch.setattr(earnings_data, "record_closes", ok("closes", 0))
     monkeypatch.setattr(earnings_data, "tv_top_up", ok("tv", {"skipped": "test"}))
@@ -173,7 +175,7 @@ def test_a_clean_run_records_every_step(Session, monkeypatch):
     assert ok and rec["analysed"] == 1
     steps = rec["steps"]
     for name in ("market extras", "headlines", "world series", "company info", "announcements", "analysis", "journal", "alerts & digest", "backup",
-                 "cash flows & intrinsic value"):                              # it failed on every real run 29 Nov - 4 Dec (a missing import)
+                 "cash flows & intrinsic value", "IMF & dollar bonds"):                              # it failed on every real run 29 Nov - 4 Dec (a missing import)
         assert steps[name]["ok"], (name, steps[name])
     assert steps["headlines"]["failed_feeds"] == ["Daily News"]               # information only: still ok
 

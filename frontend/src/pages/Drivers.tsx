@@ -2,7 +2,9 @@
 // exports, oil, milk powder), each beside its sector basket, with how the two have moved together. Records, not signals.
 import { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link } from 'react-router-dom'
 import { api, type Driver } from '../api'
+import { secHref } from '../secCommand'
 import { useSession } from '../auth/session'
 import { COMPARE_COLORS, COMPARE_MAIN } from '../chart/PriceChart'
 import { ErrorBox, Spinner } from '../components/ui'
@@ -33,7 +35,7 @@ function Card({ d }: { d: Driver }) {
   const link = d.next && d.same && (Math.abs(d.next.r ?? 0) > Math.abs(d.same.r ?? 0)) ? d.next : d.same
   return (
     <section className="card min-w-0">
-      <div className="panel-title"><h3 className="flex-1">{d.label} <span className="font-normal normal-case text-muted">→ {d.basket_label} ({d.basket_members} {d.basket_members === 1 ? 'company' : 'companies'})</span></h3></div>
+      <div className="panel-title"><h3 className="flex-1">{secHref(d.code) ? <Link to={secHref(d.code)!} className="hover:text-amber hover:underline" title="Open its chart (GP)">{d.label}</Link> : d.label} <span className="font-normal normal-case text-muted">→ {d.basket_label} ({d.basket_members} {d.basket_members === 1 ? 'company' : 'companies'})</span></h3></div>
       <div className="p-3">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px]">
           <span><span className="label mr-1">Latest</span><b className="num text-fg">{fmtVal(d.value!, d.unit)}</b> <span className="text-muted">{d.date}</span></span>

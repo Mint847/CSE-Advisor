@@ -56,6 +56,7 @@ export default function BriefPage() {
               {d.cse.foreign_net != null && <span className="text-muted"> · foreign net <span className={tone(d.cse.foreign_net)}>{(d.cse.foreign_net / 1e6).toFixed(0)} mn</span></span>}</p>}
             {d.rates && <p className="mt-1 text-[12px]">Rates: <b>{d.rates.stance}</b>{d.rates.lean ? ` (${d.rates.lean})` : ''}; T-bills: {d.rates.bills}{d.rates.cpi != null ? `; CCPI ${d.rates.cpi.toFixed(1)}%` : ''}{d.rates.next_decision ? `; next decision ${d.rates.next_decision}` : ''}.
               {d.rates.auction && <span className="block text-muted">{d.rates.auction}</span>}</p>}
+            {d.economy?.text && <p className="mt-1 text-[12px]">{d.economy.text} <Link to="/eco" className="text-amber hover:underline">ECO</Link></p>}
             {!!d.opens?.length && <p className="mt-2 text-[12px] text-muted">{d.opens.map(o => `${o.label} ${o.status === 'open' ? 'open' : `opens ${colombo(o.open_at)}`}`).join(' · ')}</p>}
           </Section>
         </div>

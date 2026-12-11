@@ -95,10 +95,11 @@ export function setTicker(l: Layout, link: 'A' | 'B', symbol: string): Layout {
   return { ...l, tickers: { ...l.tickers, [link]: normTicker(symbol) } }
 }
 
-/** 'jkh' -> 'JKH.N0000'; 'comb.x' -> 'COMB.X0000'; a full symbol is kept. */
+/** 'jkh' -> 'JKH.N0000'; 'comb.x' -> 'COMB.X0000'; a full symbol is kept; '^aspi' (an index, currency or commodity) -> '^ASPI'. */
 export function normTicker(s: string): string {
   const t = s.trim().toUpperCase()
   if (/^[A-Z0-9&]+\.[A-Z]\d{4}$/.test(t)) return t
+  if (/^\^[A-Z0-9]+$/.test(t)) return t
   const m = t.match(/^([A-Z0-9&]+)(?:\.([A-Z]))?$/)
   return m ? `${m[1]}.${m[2] ?? 'N'}0000` : t
 }

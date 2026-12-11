@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api'
 import { afterSignIn } from './auth/rules'
@@ -7,6 +7,7 @@ import { DataBanner, HealthStrip, useHealth } from './components/DataHealth'
 import { Bell } from './components/Inbox'
 import Tape from './components/Tape'
 import CommandLine, { FUNCTIONS } from './components/CommandLine'
+import MenuBar from './components/MenuBar'
 import Account from './pages/Account'
 import Alerts from './pages/Alerts'
 import Calendar from './pages/Calendar'
@@ -17,9 +18,9 @@ import Market from './pages/Market'
 import News from './pages/News'
 import Notes from './pages/Notes'
 import Positions from './pages/Positions'
-import Eqs from './pages/Eqs'
 import Results from './pages/Results'
 import Rates from './pages/Rates'
+import Eco from './pages/Eco'
 import Dividends from './pages/Dividends'
 import Insiders from './pages/Insiders'
 import Flows from './pages/Flows'
@@ -31,43 +32,18 @@ import AskPage from './pages/Ask'
 import Work from './pages/Work'
 import QuantLab from './pages/QuantLab'
 import Quote from './pages/Quote'
-import Screener from './pages/Screener'
+import ScreenerHub from './pages/ScreenerHub'
+import Security from './pages/Security'
 import Settings from './pages/Settings'
 import { AFTER_KEY } from './pages/SignIn'
 import StockDetail from './pages/StockDetail'
 import Home from './pages/Home'
-import { GO, GO_LETTER_OF, SEQUENCE_MS, step, type SeqState } from './shortcuts'
-import { useHScroll } from './useHScroll'
+import { GO, SEQUENCE_MS, step, type SeqState } from './shortcuts'
+import { ALL_ITEMS, FKEY_TO, GROUPS } from './menu'
 
-/** Function keys; entries with no key are menu-only (the command line reaches them too). */
-const FKEYS: { key: string; label: string; to?: string; help?: boolean }[] = [
-  { key: 'F1', label: 'HELP', help: true },
-  { key: 'F2', label: 'WL', to: '/' },
-  { key: 'F3', label: 'PORT', to: '/positions' },
-  { key: 'F4', label: 'MKT', to: '/market' },
-  { key: 'F5', label: 'SCR', to: '/screener' },
-  { key: 'F6', label: 'JRN', to: '/journal' },
-  { key: 'F7', label: 'WORK', to: '/work' },
-  { key: 'F8', label: 'SET', to: '/settings' },
-  { key: 'F9', label: 'ALRT', to: '/alerts' },
-  { key: 'F10', label: 'NOTE', to: '/notes' },
-  { key: '', label: 'GLB', to: '/global' },
-  { key: '', label: 'HMAP', to: '/heatmap' },
-  { key: '', label: 'NEWS', to: '/news' },
-  { key: '', label: 'CAL', to: '/calendar' },
-  { key: '', label: 'QLAB', to: '/lab' },
-  { key: '', label: 'EQS', to: '/eqs' },
-  { key: '', label: 'RES', to: '/results' },
-  { key: '', label: 'RATE', to: '/rates' },
-  { key: '', label: 'DVD', to: '/dividends' },
-  { key: '', label: 'INSD', to: '/insiders' },
-  { key: '', label: 'FLOW', to: '/flows' },
-  { key: '', label: 'BRIEF', to: '/brief' },
-  { key: '', label: 'ASK', to: '/ask' },
-  { key: '', label: 'DRV', to: '/drivers' },
-  { key: '', label: 'FX', to: '/fx' },
-  { key: '', label: 'PARK', to: '/park' },
-]
+/** F-keys in number order, for the help panel (F1 is the help itself). */
+const FKEY_ROWS = [{ key: 'F1', label: 'HELP' }, ...ALL_ITEMS.filter(i => i.key).map(i => ({ key: i.key!, label: `${i.code} · ${i.label}` }))]
+  .sort((x, y) => Number(x.key.slice(1)) - Number(y.key.slice(1)))
 
 function useClock() {
   const [now, setNow] = useState(() => new Date())
@@ -87,6 +63,12 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
             <table className="bb-table [&_td]:whitespace-normal"><tbody>
               {FUNCTIONS.filter(f => !f.global).map(f => <tr key={f.code}><td className="text-amber">{f.code}</td><td className="whitespace-normal">{f.text}</td></tr>)}
             </tbody></table>
+            <div className="label mb-1 mt-3">Indices, currencies, commodities</div>
+            <p className="text-muted">
+              Load them like a stock: <b className="text-yellow">ASPI &lt;GO&gt;</b>, <b className="text-yellow">USDLKR GP</b>, <b className="text-yellow">BRENT DES</b>, <b className="text-yellow">GOLD CN</b>.
+              Codes: ASPI, SL20, SPX, NDX, NIFTY · USDLKR, EURLKR, GBPLKR, JPYLKR, CNYLKR, AUDLKR, AEDLKR, INRLKR · BRENT, GOLD, CPO, RUBBER, SUGAR, WHEAT, WMP, TEA, RSS3, COCONUT.
+              A tracked CSE ticker with the same letters wins; add the yellow key to be sure: <b className="text-yellow">USDLKR CURNCY GP</b> (INDEX, CURNCY, COMDTY).
+            </p>
           </div>
           <div>
             <div className="label mb-1">Global functions</div>
@@ -98,8 +80,10 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
               <tr><td className="text-amber">/ · CTRL+K</td><td>focus the command line (Cmd+K on a Mac or iPad keyboard)</td></tr>
               <tr><td className="text-amber">?</td><td>this help</td></tr>
               <tr><td className="text-amber">G, then a letter</td><td>go to a page without the mouse (the list is below); press the two keys one after the other</td></tr>
-              {FKEYS.filter(k => k.key).map(k => <tr key={k.key}><td className="text-amber">{k.key}</td><td>{k.label}</td></tr>)}
-              <tr><td className="text-amber">GLB HMAP NEWS CAL</td><td>world stocks, heatmap, news feed, calendar (menu or command line)</td></tr>
+              {FKEY_ROWS.map(k => <tr key={k.key}><td className="text-amber">{k.key}</td><td>{k.label}</td></tr>)}
+              <tr><td className="text-amber">MENU GROUPS</td><td>{GROUPS.map(g => g.label).join(' · ')}: every other function, in the drop-downs on the bar (☰ MENU on a phone)</td></tr>
+              <tr><td className="text-amber">↑ ↓</td><td>in an empty command line: earlier commands (kept on this device); the list shows the latest</td></tr>
+              <tr><td className="text-amber">◀ · BACK</td><td>the previous screen (the browser's Alt+← too)</td></tr>
               <tr><td className="text-amber">WORK (F7)</td><td>Workspace: several panels on one screen, linked to the same stock; saved layouts</td></tr>
               <tr><td className="text-amber">BRIEF</td><td>The morning brief (08:30 on weekdays): overnight, your stocks, today's dates</td></tr>
               <tr><td className="text-amber">ASK</td><td>Ask a question in plain English about your stocks and the market (Claude; type ASK followed by the question)</td></tr>
@@ -151,9 +135,6 @@ export default function App() {
   const [help, setHelp] = useState(false)
   const [goHint, setGoHint] = useState(false)
   const loc = useLocation()
-  const navStrip = useRef<HTMLDivElement | null>(null)
-  const wheelRef = useHScroll<HTMLDivElement>()                // the wheel and a mouse drag slide the menu bar sideways
-  const setStrip = useCallback((el: HTMLDivElement | null) => { navStrip.current = el; wheelRef(el) }, [wheelRef])
   const [status, setStatus] = useState<{ open: boolean; eod: string | null; telegram: boolean } | null>(null)
   const clock = useClock()
   const health = useHealth()
@@ -186,13 +167,8 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdRef.current?.focus(); cmdRef.current?.select(); return }
       if (e.ctrlKey || e.metaKey || e.altKey) { seq = step(seq, e.key, Date.now(), false).state; disarm(); return }
       if (e.repeat) return
-      const fk = FKEYS.find(k => k.key === e.key)
-      if (fk) {
-        e.preventDefault()
-        if (fk.help) setHelp(h => !h)
-        else if (fk.to) nav(fk.to)
-        return
-      }
+      if (e.key === 'F1') { e.preventDefault(); setHelp(h => !h); return }
+      if (FKEY_TO[e.key]) { e.preventDefault(); nav(FKEY_TO[e.key]); return }
       if (e.key === 'Escape') { disarm(); seq = { armedAt: null }; if (help) setHelp(false); return }
       if (typing) return
       if (e.key === '/') { e.preventDefault(); cmdRef.current?.focus(); return }
@@ -209,17 +185,8 @@ export default function App() {
     return () => { window.removeEventListener('keydown', onKey, true); window.clearTimeout(hintTimer) }
   }, [nav, help])
 
-  // keep the open page's button in view when the bar is scrolled sideways (a page opened by a shortcut, say)
-  useEffect(() => {
-    const strip = navStrip.current, on = strip?.querySelector<HTMLElement>('a[aria-current="page"]')
-    if (!strip || !on) return
-    const l = on.offsetLeft - strip.offsetLeft, r = l + on.offsetWidth
-    if (l < strip.scrollLeft + 8) strip.scrollTo({ left: Math.max(0, l - 24), behavior: 'smooth' })
-    else if (r > strip.scrollLeft + strip.clientWidth - 8) strip.scrollTo({ left: r - strip.clientWidth + 24, behavior: 'smooth' })
-  }, [loc.pathname])
-
-  const link = ({ isActive }: { isActive: boolean }) =>
-    `flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ${isActive ? 'bg-amber text-black' : 'text-fg hover:bg-panel-3'}`
+  // react-router numbers each history entry; 0 = the first page opened in this tab, so there is nothing to go back to
+  const canBack = loc.key !== 'default' && ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0
 
   return (
     <div className="flex min-h-screen flex-col bg-bg">
@@ -229,7 +196,11 @@ export default function App() {
             <img src="/favicon.svg" alt="" className="h-5 w-5" />
             <span className="text-[13px] font-semibold tracking-wider text-amber">CSE ADVISOR</span>
           </NavLink>
-          <div className="order-last w-full sm:order-none sm:w-auto sm:flex-1"><CommandLine onHelp={() => setHelp(true)} inputRef={cmdRef} /></div>
+          <div className="order-last flex w-full min-w-0 items-stretch gap-1 sm:order-none sm:w-auto sm:flex-1">
+            <button className="shrink-0 border border-line px-2 text-[11px] text-amber hover:border-amber disabled:text-muted disabled:hover:border-line" disabled={!canBack}
+                    onClick={() => nav(-1)} title="Back to the previous screen (BACK <GO>, or Alt+←)" aria-label="Back">◀</button>
+            <CommandLine onHelp={() => setHelp(true)} inputRef={cmdRef} />
+          </div>
           <div className="ml-auto flex shrink-0 items-center gap-3 text-[11px] num sm:ml-0">
             <span className={status?.open ? 'text-bull' : 'text-muted'}>{status?.open ? '● LIVE' : '○ CLOSED'}</span>
             <span className="text-fg">{clock} <span className="text-muted">COLOMBO</span></span>
@@ -237,20 +208,7 @@ export default function App() {
             <AccountMenu />
           </div>
         </div>
-        <nav className="border-t border-line bg-panel" aria-label="Functions">
-          <div ref={setStrip} className="scroll-thin mx-auto flex max-w-[1700px] cursor-grab items-center gap-1 overflow-x-auto px-3 py-1" title="Scroll with the mouse wheel, or drag sideways">
-            {FKEYS.map(k => k.help ? (
-              <button key={k.key} className="flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-fg hover:bg-panel-3" onClick={() => setHelp(true)} title="F1 · or press ?">
-                <span className="bg-menu px-1 text-white">{k.key}</span>{k.label}
-              </button>
-            ) : (
-              <NavLink key={k.label} to={k.to!} end={k.to === '/'} className={link} title={`${k.key ? `${k.key} · ` : ''}G then ${(GO_LETTER_OF(k.to!) ?? '').toUpperCase()}`}>
-                {k.key && <span className="bg-menu px-1 text-white">{k.key}</span>}{({ WL: 'WATCHLIST', PORT: 'POSITIONS', MKT: 'MARKET', SCR: 'CANDIDATES', JRN: 'JOURNAL', ALRT: 'ALERTS', NOTE: 'NOTES', GLB: 'WORLD', HMAP: 'HEATMAP', NEWS: 'NEWS', CAL: 'CALENDAR', QLAB: 'QUANT LAB', EQS: 'SCREENER', RES: 'RESULTS', RATE: 'RATES', SET: 'SETTINGS', WORK: 'WORKSPACE', DVD: 'DIVIDENDS', INSD: 'INSIDERS', FLOW: 'FLOWS', DRV: 'DRIVERS', FX: 'FX', PARK: 'PARK', BRIEF: 'BRIEF', ASK: 'ASK AI' } as Record<string, string>)[k.label] ?? k.label}
-              </NavLink>
-            ))}
-            <span className="ml-auto hidden shrink-0 pl-3 text-[11px] text-muted md:inline">type <b className="text-yellow">/</b> for the command line · <b className="text-yellow">HELP &lt;GO&gt;</b></span>
-          </div>
-        </nav>
+        <MenuBar onHelp={() => setHelp(true)} />
         <Tape />
       </header>
       <VerifyBanner />
@@ -261,19 +219,21 @@ export default function App() {
           <Route path="/stock/:symbol" element={<StockDetail />} />
           <Route path="/positions" element={<Positions />} />
           <Route path="/market" element={<Market />} />
-          <Route path="/screener" element={<Screener />} />
+          <Route path="/screener" element={<ScreenerHub />} />
           <Route path="/journal" element={<Journal />} />
           <Route path="/alerts" element={<Alerts />} />
           <Route path="/heatmap" element={<Heatmap />} />
           <Route path="/global" element={<Global />} />
           <Route path="/global/:symbol" element={<StockDetail world />} />
+          <Route path="/sec/:code" element={<Security />} />
           <Route path="/news" element={<News />} />
           <Route path="/calendar" element={<Calendar />} />
           <Route path="/quote/:symbol" element={<Quote />} />
           <Route path="/lab" element={<QuantLab />} />
-          <Route path="/eqs" element={<Eqs />} />
+          <Route path="/eqs" element={<Navigate to="/screener?tab=custom" replace />} />
           <Route path="/results" element={<Results />} />
           <Route path="/rates" element={<Rates />} />
+          <Route path="/eco" element={<Eco />} />
           <Route path="/dividends" element={<Dividends />} />
           <Route path="/insiders" element={<Insiders />} />
           <Route path="/flows" element={<Flows />} />

@@ -31,7 +31,7 @@ INTRADAY = {"1m", "5m", "15m", "1h", "4h"}
 MIN_N = 8                                # a stock's own habit for an event kind needs this many complete events
 LETTER = {"results": "E", "dividend": "D", "xd": "X", "payment": "P", "insider": "I", "announcement": "A", "news": "N",
           "results_due": "E", "agm": "G", "decision": "R", "inflation": "%", "auction": "T", "shock": "W", "fx": "$",
-          "driver": "M", "policy": "L"}
+          "driver": "M", "policy": "L", "imf": "F", "rating": "C"}
 MATERIAL = {"mna": 4, "disposal": 3, "investment": 3, "rating": 3, "rights_issue": 4, "bonus_issue": 3, "share_split": 3,
             "buyback": 3, "dilution": 4, "management_exit": 3, "red_flag": 5, "suspension": 5, "litigation": 4, "non_compliance": 4}
 NAME = {"results": "results", "news": "headlines about it", "xd": "ex-dividend days", "dividend": "dividend declarations",

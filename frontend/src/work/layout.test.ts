@@ -12,6 +12,7 @@ test('tickers are normalised', () => {
   assert.equal(normTicker('jkh'), 'JKH.N0000')
   assert.equal(normTicker('comb.x'), 'COMB.X0000')
   assert.equal(normTicker('SAMP.N0000'), 'SAMP.N0000')
+  assert.equal(normTicker('^usdlkr'), '^USDLKR')          // an index, currency or commodity (chart widget)
 })
 
 test('a linked panel follows its group; a pick moves the group', () => {

@@ -7,7 +7,7 @@ import { DRAW_COLORS, KIND_ICON, KIND_LABEL, MAX_SETS, type DrawKind, type DrawS
 import type { PlanEngine } from '../prefs'
 
 interface Option { id: string; label: string; name?: string }
-interface Options { indices: Option[]; cse: Option[]; world: Option[] }
+interface Options { indices: Option[]; instruments?: (Option & { cls: string })[]; cse: Option[]; world: Option[] }
 
 /** A small panel that opens below its button and closes on Escape or a click elsewhere. */
 function Pop({ label, open, setOpen, children, wide = false }: { label: ReactNode; open: boolean; setOpen: (o: boolean) => void; children: ReactNode; wide?: boolean }) {
@@ -49,7 +49,11 @@ export function CompareMenu({ value, onChange, enabled }: { value: string[]; onC
     <Pop open={open} setOpen={setOpen} wide label={<><span className="key">7)</span>Compare{value.length ? ` (${value.length})` : ''}</>}>
       <p className="mb-1.5 text-[11px] text-muted">Up to {MAX_COMPARE} lines as % change from the first bar in view. {enabled ? '' : <b className="text-warn">Daily chart only: switch to 1D to see them.</b>}</p>
       <input className="input mb-1.5 w-full !py-0.5" value={q} onChange={e => setQ(e.target.value)} placeholder="Filter" aria-label="Filter what to compare" />
-      {!opts ? <p className="text-muted">Loading…</p> : <>{group('Indices', opts.indices)}{group('My CSE stocks', opts.cse)}{group('World stocks', opts.world)}</>}
+      {!opts ? <p className="text-muted">Loading…</p> : <>
+        {opts.instruments?.length
+          ? <>{group('Indices', opts.instruments.filter(o => o.cls === 'Index'))}{group('Currencies', opts.instruments.filter(o => o.cls === 'Curncy'))}{group('Commodities', opts.instruments.filter(o => o.cls === 'Comdty'))}</>
+          : group('Indices', opts.indices)}
+        {group('My CSE stocks', opts.cse)}{group('World stocks', opts.world)}</>}
       {value.length > 0 && <button className="btn mt-1 w-full !py-0.5" onClick={() => onChange([])}>Clear the comparison</button>}
     </Pop>
   )

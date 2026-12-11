@@ -82,6 +82,7 @@ const Dot = ({ read }: { read: boolean }) =>
 
 /** Where an alert's stock chip goes: a world stock (EXCHANGE:TICKER) to its GLB page, an IPO to the GLB IPO list. */
 function stockLink(e: InboxEvent): { to: string; label: string } | null {
+  if (e.symbol?.startsWith('^')) return { to: `/sec/${e.symbol.slice(1)}`, label: e.symbol.slice(1) }   // an index, currency or commodity
   if (e.symbol && e.symbol.includes(':')) {
     const tab = e.kind === 'world_results' ? '?tab=earn' : e.kind === 'world_move' ? '?tab=news' : ''
     return { to: `/global/${encodeURIComponent(e.symbol)}${tab}`, label: e.symbol.split(':')[1] }

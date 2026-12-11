@@ -63,8 +63,18 @@ def add_alert(body: AlertIn, u: User = Depends(current_user)) -> dict[str, Any]:
     elif body.kind not in alerts.SCOPED and sym in (alerts.MARKET, alerts.MY_LISTS.upper()):
         raise HTTPException(400, "Only the results, dividend, insider, crossing and breakout alerts can cover the whole market or your lists")
     sym = alerts.MY_LISTS if sym == alerts.MY_LISTS.upper() else sym
+    if sym.startswith("^"):                                         # an index, currency or commodity (instruments.py)
+        from . import instruments
+        code = instruments.code_of(sym)
+        if code is None:
+            raise HTTPException(400, "Unknown index, currency or commodity")
+        if body.kind not in instruments.ALERT_KINDS:
+            raise HTTPException(400, "On an index, currency or commodity: price level, day move and drawing alerts only (checked on the daily close)")
+        sym = instruments.symbol_of(code)
     with SessionLocal.begin() as s:
-        if body.kind not in alerts.WORLD and sym not in (alerts.MARKET, alerts.MY_LISTS) and not s.get(Security, sym):
+        if sym.startswith("^"):
+            pass
+        elif body.kind not in alerts.WORLD and sym not in (alerts.MARKET, alerts.MY_LISTS) and not s.get(Security, sym):
             from .db import ListedMeta
             if body.kind not in alerts.SCOPED or not s.get(ListedMeta, sym):
                 raise HTTPException(400, "Unknown stock")

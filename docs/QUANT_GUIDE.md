@@ -224,7 +224,7 @@ The **CANDIDATES** and **All stocks** pages have four extra sortable columns com
 
 ## 6. EQS: your own screener
 
-Open it with `EQS <GO>`. A **screen** is a list of conditions a stock must meet; EQS checks every listed stock and shows who passes. Build conditions from three groups of facts:
+Open it with `EQS <GO>` (or `G` then `X`). Since December 2026 it is the **Custom screen** tab of the one Screener page (`SCR`, F5), next to the Candidates ranking; the menu has it under **Equity**. A **screen** is a list of conditions a stock must meet; EQS checks every listed stock and shows who passes. Build conditions from three groups of facts:
 
 - **Today's market and size**: price, change today, turnover, volume, market cap, sector, industry, name.
 - **Trend and strength** (liquid stocks): returns over 1, 3 and 6 months, return versus the ASPI, strength rank (where its 6-month return ranks among the liquid stocks), distance from the 52-week high, how stretched it is above its 20-day average, uptrend yes/no, above its 50-day average, and whether it meets the app's candidate rule.

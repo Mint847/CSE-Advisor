@@ -13,9 +13,11 @@ const POINT_NAMES: Record<string, [string, string, string]> = {
   fibext: ['Start', 'End', 'Pullback'], channel: ['Point 1', 'Point 2', 'Width'], pitchfork: ['Pivot', 'High', 'Low'],
 }
 
-export default function DrawingSettings({ d, symbol, rules, onChange, onClose, onAlertsChanged, canAlert }: {
+export default function DrawingSettings({ d, symbol, rules, onChange, onClose, onAlertsChanged, canAlert, closeOnly = false }: {
   d: Drawing; symbol: string; rules: AlertRule[]; canAlert: boolean
   onChange: (patch: Partial<Drawing>) => void; onClose: () => void; onAlertsChanged: () => void
+  /** Indices, currencies and commodities are checked once a day, after the evening top-up. */
+  closeOnly?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, true, onClose)
@@ -149,10 +151,14 @@ export default function DrawingSettings({ d, symbol, rules, onChange, onClose, o
               <select className="input w-full !py-0.5" value={cond} onChange={e => setCond(e.target.value)} aria-label="When to alert">
                 {conds.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label className="flex items-center gap-1"><input type="radio" name="alert-on" checked={on === 'close'} onChange={() => setOn('close')} />on the daily close</label>
-                <label className="flex items-center gap-1"><input type="radio" name="alert-on" checked={on === 'live'} onChange={() => setOn('live')} />as soon as the price does</label>
-              </div>
+              {closeOnly ? (
+                <p className="text-[11px] text-muted">Checked on the daily close, after the evening update.</p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <label className="flex items-center gap-1"><input type="radio" name="alert-on" checked={on === 'close'} onChange={() => setOn('close')} />on the daily close</label>
+                  <label className="flex items-center gap-1"><input type="radio" name="alert-on" checked={on === 'live'} onChange={() => setOn('live')} />as soon as the price does</label>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <label className="flex items-center gap-1"><input type="checkbox" checked={once} onChange={e => setOnce(e.target.checked)} />once, then switch off</label>
                 <button className="btn btn-primary !py-0" disabled={busy || !cond} onClick={addAlert}>Add alert</button>

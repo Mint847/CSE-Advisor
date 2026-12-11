@@ -177,6 +177,14 @@ def releases(events: list[dict[str, Any]]) -> dict[str, Any]:
                 items.append(decision_item(s, e))
             elif e["kind"] in ("cpi", "ncpi"):
                 items.append(inflation_item(s, e))
+            elif e["kind"] in ("gdp", "crr"):                         # GDP growth and the reserve ratio: with their surprise
+                from . import releases
+                row = next((r for r in releases.scored(releases._released(s, [e["kind"]])) if r["id"] == e["id"]), None)
+                if row:
+                    it = releases.item(row)
+                    it["key"] = f"rates:{e['kind']}:{e['date']}"
+                    it["tg_level"] = "decision" if e["kind"] == "crr" else it["tg_level"]
+                    items.append(it)
     return send(items)
 
 

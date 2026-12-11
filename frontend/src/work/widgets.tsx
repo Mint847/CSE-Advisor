@@ -31,7 +31,8 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): { d: T | null; err: 
 
 function ChartW({ symbol }: { symbol: string }) {
   const el = useRef<HTMLDivElement>(null)
-  const { d, err } = useLoad(() => api.candles(symbol, '1D'), [symbol])
+  const ins = symbol.startsWith('^')                    // an index, currency or commodity (^ASPI, ^USDLKR)
+  const { d, err } = useLoad(() => ins ? api.secCandles(symbol.slice(1), '1D') : api.candles(symbol, '1D'), [symbol])
   useEffect(() => {
     if (!el.current || !d?.bars.length) return
     const c = createChart(el.current, {
@@ -50,7 +51,7 @@ function ChartW({ symbol }: { symbol: string }) {
   if (!d) return <Msg>Loading…</Msg>
   return (
     <div className="flex h-full min-h-[140px] flex-col">
-      <div className="flex items-baseline gap-2 px-2 text-[11px]"><Link to={`/stock/${symbol}`} className="font-semibold text-amber hover:underline">{ticker(symbol)}</Link>
+      <div className="flex items-baseline gap-2 px-2 text-[11px]"><Link to={ins ? `/sec/${symbol.slice(1)}` : `/stock/${symbol}`} className="font-semibold text-amber hover:underline">{ins ? symbol.slice(1) : ticker(symbol)}</Link>
         <span className="num text-fg">{fmt(d.bars.at(-1)?.close)}</span><span className="text-muted">daily, last year</span></div>
       <div ref={el} className="min-h-0 flex-1" role="img" aria-label={`${ticker(symbol)} daily candles`} />
     </div>

@@ -13,7 +13,7 @@ export const GO: Go[] = [
   { letter: 'w', to: '/', label: 'Watchlist' },
   { letter: 'p', to: '/positions', label: 'Positions' },
   { letter: 'm', to: '/market', label: 'Market' },
-  { letter: 'c', to: '/screener', label: 'Candidates' },
+  { letter: 'c', to: '/screener', label: 'Screener: candidates' },
   { letter: 'j', to: '/journal', label: 'Journal' },
   { letter: 'o', to: '/work', label: 'Workspace' },
   { letter: 's', to: '/settings', label: 'Settings' },
@@ -24,7 +24,7 @@ export const GO: Go[] = [
   { letter: 'n', to: '/news', label: 'News' },
   { letter: 'l', to: '/calendar', label: 'Calendar' },
   { letter: 'q', to: '/lab', label: 'Quant Lab' },
-  { letter: 'x', to: '/eqs', label: 'Screener' },
+  { letter: 'x', to: '/screener?tab=custom', label: 'Screener: custom' },
   { letter: 'e', to: '/results', label: 'Results' },
   { letter: 'r', to: '/rates', label: 'Rates' },
   { letter: 'd', to: '/dividends', label: 'Dividends' },
@@ -35,6 +35,7 @@ export const GO: Go[] = [
   { letter: 'v', to: '/drivers', label: 'Drivers' },
   { letter: 'u', to: '/fx', label: 'FX & commodities' },
   { letter: 'y', to: '/park', label: 'Where to park money' },
+  { letter: 'z', to: '/eco', label: 'Economy (ECO)' },
 ]
 const BY_LETTER = new Map(GO.map(g => [g.letter, g]))
 export const GO_LETTER_OF = (to: string): string | null => GO.find(g => g.to === to)?.letter ?? null

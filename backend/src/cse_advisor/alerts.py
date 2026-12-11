@@ -43,7 +43,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "world_news": {"label": "World stock major news (CEO change, takeover, probe...)", "when": "world", "fields": {"telegram": "yes|no"}},
     "ipo": {"label": "IPO news (filed, priced, first trade)", "when": "world", "fields": {"telegram": "yes|no"}},
     # Sri Lanka rates (lk_rates.py): symbol "*"; `telegram` = big (decisions + big moves) | all | decisions | none
-    "rates": {"label": "Sri Lanka rates (policy rate, T-bills, bonds, inflation)", "when": "world", "fields": {"telegram": "big|all|decisions|none"}},
+    "rates": {"label": "Sri Lanka rates and economy (policy rate, T-bills, bonds, inflation, GDP and other releases, fuel and power prices, IMF reviews, dollar bonds)", "when": "world", "fields": {"telegram": "big|all|decisions|none"}},
     # the event layer (impact_alerts.py): a law / budget measure / world shock routed to your stocks; symbol "*"
     "impact": {"label": "A law, budget measure or world shock that hits your stocks", "when": "world", "fields": {"telegram": "big|all|none"}},
     # dividends.py, each morning: symbol "@lists" (your lists and portfolio), "*" (every company) or one stock
@@ -82,10 +82,13 @@ WORLD_KINDS = ("world_results", "world_move", "world_news", "ipo")
 HIGH_KINDS = ("stop", "target", "position", "signal_change", "verdict_change", "price_above", "price_below", "drawing")
 
 
+WORLD_INSTRUMENTS = ("^NDX", "^SPX", "^NIFTY")      # instruments.py: world indices; the rest are about Sri Lanka
+
+
 def market_of(kind: str | None, symbol: str | None, data: dict[str, Any] | None = None) -> str:
     """'world' for a world (GLB) stock or IPO (symbols look like NASDAQ:NVDA), 'lk' for everything else: CSE stocks
     and Sri Lankan rates and news."""
-    if (kind or "") in WORLD_KINDS or (symbol and ":" in symbol) or (data or {}).get("market") == "glb":
+    if (kind or "") in WORLD_KINDS or (symbol and ":" in symbol) or (data or {}).get("market") == "glb" or symbol in WORLD_INSTRUMENTS:
         return "world"
     return "lk"
 
@@ -226,8 +229,8 @@ def describe(kind: str, params: dict[str, Any]) -> str:
         return "a law, budget measure or world shock hits your stocks" + {"big": ": Telegram for big ones", "all": ": everything to Telegram",
                                                                           "none": " (inbox only)"}.get(p.get("telegram", "big"), "")
     if kind == "rates":
-        return "Sri Lanka rates change (policy rate, T-bill auctions, bond yields, inflation)" + {
-            "big": ": Telegram for decisions, inflation and big moves", "all": ": everything to Telegram",
+        return "Sri Lanka rates and economy (policy rate, T-bill auctions, bond yields, inflation, GDP and other releases, fuel and power prices, IMF reviews, dollar bonds)" + {
+            "big": ": Telegram for decisions, inflation, big moves and big surprises", "all": ": everything to Telegram",
             "decisions": ": Telegram for decisions and inflation only", "none": " (inbox only)"}.get(p.get("telegram", "big"), "")
     if kind in WORLD:
         what = {"world_results": "a world stock reports results (and the day before)", "world_move": "a world stock moves 5% or more on the day (then each further 5%)",
@@ -270,7 +273,8 @@ def has_live_rules() -> bool:
     if time.monotonic() - _live_cache["at"] > 20:
         with SessionLocal() as s:
             _live_cache["n"] = s.scalar(select(func.count()).select_from(UserAlert).where(UserAlert.active.is_(True),
-                                                                                         UserAlert.kind.in_(LIVE | {"drawing"}))) or 0
+                                                                                         UserAlert.kind.in_(LIVE | {"drawing"}),
+                                                                                         ~UserAlert.symbol.startswith("^"))) or 0   # instruments: evening only
         _live_cache["at"] = time.monotonic()
     return bool(_live_cache["n"])
 
@@ -317,7 +321,8 @@ def deliver(events: list[dict[str, Any]]) -> None:
             sym = ev["symbol"] or ""
             world = market_of(ev.get("kind"), sym, ev.get("data")) == "world"
             tag = f"{world_tag(sym)}\n" if world else ""      # a world stock's price rule says so first
-            telegram_bot.send_text(tag + f"🔔 <b>{html.escape(sym.split(':')[-1] if world else sym)}</b> {html.escape(ev['text'])}".replace("  ", " ").strip())
+            name = sym.split(':')[-1] if world else sym.lstrip("^")          # ^USDLKR (an instrument) reads as USDLKR
+            telegram_bot.send_text(tag + f"🔔 <b>{html.escape(name)}</b> {html.escape(ev['text'])}".replace("  ", " ").strip())
 
 
 def engine_event(uid: str, symbol: str, kind: str, text: str, day: str) -> bool:
@@ -428,10 +433,16 @@ def _daily(s, symbol: str, today: date | None = None) -> tuple[list[str], list[f
         hit = _bars_cache.get(symbol)
         if hit and hit[0] == today:
             return hit[1], hit[2]
-    from .engine import load_adjusted
-    adj, _ = load_adjusted(s, symbol)
-    times = [str(ix.date()) for ix in adj.index] if adj is not None and len(adj) else []
-    closes = [float(v) for v in adj["close"]] if times else []
+    if symbol.startswith("^"):                            # an index, currency or commodity (instruments.py)
+        from . import instruments
+        code = instruments.code_of(symbol)
+        pairs = instruments.closes(s, code) if code else []
+        times, closes = [t for t, _ in pairs], [c for _, c in pairs]
+    else:
+        from .engine import load_adjusted
+        adj, _ = load_adjusted(s, symbol)
+        times = [str(ix.date()) for ix in adj.index] if adj is not None and len(adj) else []
+        closes = [float(v) for v in adj["close"]] if times else []
     if today is not None:
         _bars_cache[symbol] = (today, times, closes)
     return times, closes
@@ -483,6 +494,49 @@ def _drawing_close(s, rule: UserAlert) -> str | None:
     n = len(times)
     text = check(d, rule.params.get("cond", "cross"), closes[n - 2], closes[n - 1], levels(d, times, n - 2), levels(d, times, n - 1))
     return f"closed: {text}" if text else None
+
+
+# ------------------------------------------------------------------ indices, currencies, commodities (instruments.py)
+def _instrument_text(s, rule: UserAlert, times: list[str], closes: list[float]) -> str | None:
+    """A rule on an instrument, checked on its daily closes after the evening top-up (no live prices for these)."""
+    if len(closes) < 2:
+        return None
+    p = rule.params or {}
+    prev, last = closes[-2], closes[-1]
+    if rule.kind == "price_above" and last >= p["level"] > prev:
+        return f"closed at {last:,.2f}, above your {p['level']:,.2f}"
+    if rule.kind == "price_below" and last <= p["level"] < prev:
+        return f"closed at {last:,.2f}, below your {p['level']:,.2f}"
+    chg = (last / prev - 1) * 100 if prev else None
+    if rule.kind == "day_up" and chg is not None and chg >= p["pct"]:
+        return f"closed up {chg:+.1f}% on the day at {last:,.2f}"
+    if rule.kind == "day_down" and chg is not None and chg <= -p["pct"]:
+        return f"closed down {chg:+.1f}% on the day at {last:,.2f}"
+    if rule.kind == "drawing":
+        return _drawing_close(s, rule)
+    return None
+
+
+def evaluate_instruments() -> list[dict[str, Any]]:
+    """Every active rule on an index, currency or commodity (symbols ^ASPI, ^USDLKR...), once per new daily close."""
+    from . import instruments
+    fired: list[dict[str, Any]] = []
+    with SessionLocal.begin() as s:
+        rules = s.scalars(select(UserAlert).where(UserAlert.active.is_(True), UserAlert.symbol.startswith("^"),
+                                                  UserAlert.kind.in_(instruments.ALERT_KINDS))).all()
+        for r in rules:
+            try:
+                times, closes = _daily(s, r.symbol)
+                text = _instrument_text(s, r, times, closes) if times else None
+            except Exception as exc:  # noqa: BLE001
+                log.warning("instrument alert %s: %s", r.id, exc)
+                continue
+            if text:
+                ev = _fire(s, r, text, f"a{r.id}:{times[-1]}")
+                if ev:
+                    fired.append(ev)
+    deliver(fired)
+    return fired
 
 
 # ------------------------------------------------------------------ evening rules (after the analysis)

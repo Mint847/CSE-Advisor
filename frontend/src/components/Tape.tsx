@@ -53,7 +53,7 @@ export default function Tape() {
     </span>
   )
   const items = [
-    ...(aspi ? [item('aspi', 'ASPI', aspi.v.toLocaleString(undefined, { maximumFractionDigits: 2 }), aspi.pct, '/market')] : []),
+    ...(aspi ? [item('aspi', 'ASPI', aspi.v.toLocaleString(undefined, { maximumFractionDigits: 2 }), aspi.pct, '/sec/ASPI')] : []),
     ...wl.map(w => {
       const q = quotes[w.symbol]
       return item(w.symbol, ticker(w.symbol), fmt(q?.close ?? w.price), q?.change_pct ?? w.change_pct, `/stock/${w.symbol}`)

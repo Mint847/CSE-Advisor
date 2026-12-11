@@ -653,6 +653,17 @@ def poll_feed(force: bool = False, xml: str | None = None) -> dict[str, Any]:
             lk_ratings.scan_items(items)
         except Exception as exc:  # noqa: BLE001
             log.warning("ratings scan: %s", exc)
+        try:                                                     # IMF programme events in the same feed
+            from . import lk_imf
+            lk_imf.scan_items(items)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("imf scan: %s", exc)
+        try:                                                     # excess liquidity / call money, when an article states them
+            from . import lk_econ
+            with SessionLocal.begin() as s:
+                lk_econ.store_liquidity(s, items)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("liquidity scan: %s", exc)
         return {"bonds": len(new["bonds"]), "bills": len(new["bills"]), "releases": len(rel), "flashes": len(flashes), **sent,
                 **({"first_word": first} if first else {}), **({"flash_alerts": fl} if fl else {}), **({"signals": sig} if sig else {})}
     except Exception as exc:
