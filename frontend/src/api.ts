@@ -305,6 +305,8 @@ export interface Intrinsic {
   implied?: { what: string; pct: number | null; text: string }
   references?: { graham_number: number | null; graham_revised: number | null; note: string }
   grade?: 'A' | 'B' | 'C'; grade_why?: string; notes: string[]
+  /** What bear / bull change against the base: growth years 1-5, cost of equity and terminal growth, in percentage points. */
+  scenario?: { g1_pp: number; ke_pp: number; tg_pp: number }
 }
 export interface IntrinsicOverrides { erp?: number; g1?: number; tg?: number; beta?: number }
 export interface ValueStudyStats { years: number; n: number; from?: number; to?: number; groups?: { group: string; mean: number }[]; spread?: number; t?: number | null

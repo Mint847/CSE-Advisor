@@ -365,6 +365,7 @@ def value(x: dict[str, Any], overrides: dict[str, float] | None = None) -> dict[
         _refs(out, x, g1)
         return _round(out)
     out.update(available=True, base=iv, bear=min(bear or iv, iv), bull=max(bull or iv, iv))
+    out["scenario"] = {"g1_pp": sc["g1_pp"], "ke_pp": sc["ke_pp"], "tg_pp": sc["tg_pp"]}   # what bear / bull change (for the card's explainer)
     main = max(wts, key=wts.get)
     out["main_model"] = main
     out["why_model"] = _why(p, main, x)

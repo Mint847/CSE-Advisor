@@ -2,7 +2,8 @@
 // safety, what the price assumes, a cost-of-equity x growth grid and what-if inputs (never saved). Display only.
 import { useEffect, useState } from 'react'
 import { api, fmt, type Intrinsic, type IntrinsicOverrides, type ValueStudyStats } from '../api'
-import { cellShade, mosWords, rangeBar, rs } from './intrinsicView'
+import { ModelRanges, PriceGauge, type ModelRow } from './IntrinsicCharts'
+import { cellShade, mosWords, rs, ZONES } from './intrinsicView'
 import { Ccy, ErrorBox, Section, Spinner, Stat } from './ui'
 
 const GRADE_TEXT: Record<string, string> = { A: 'good inputs', B: 'fair inputs', C: 'rough: thin inputs' }
@@ -14,6 +15,8 @@ export default function IntrinsicCard({ symbol }: { symbol: string }) {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [showMore, setShowMore] = useState(false)
+  const [showTable, setShowTable] = useState(false)
+  const [explain, setExplain] = useState(false)
   const [tested, setTested] = useState<ValueStudyStats | null>(null)
 
   useEffect(() => { api.valueStudy().then(x => setTested(x.result?.tests?.mos?.all ?? null)).catch(() => {}) }, [])
@@ -47,14 +50,23 @@ export default function IntrinsicCard({ symbol }: { symbol: string }) {
       </Section>
     )
   }
-  const bar = rangeBar(v.price, v.bear!, v.base!, v.bull!)
   const mw = mosWords(v.mos_pct)
   const models = Object.entries(v.models).filter(([, m]) => m.value != null)
   const dcfUsed = !!v.models.dcf?.used                       // the growth, free cash flow and WACC inputs only matter to the DCF
+  const sc = v.scenario
+  // the range chart: blended models by weight, then the blend, then the cross-checks
+  const rows: ModelRow[] = [
+    ...models.filter(([, m]) => m.used).sort(([, a], [, b]) => b.weight - a.weight)
+      .map(([k, m]): ModelRow => ({ key: k, label: m.label, weight: m.weight, bear: m.bear, base: m.value, bull: m.bull, kind: 'used' })),
+    { key: 'blend', label: 'Blend', weight: null, bear: v.bear ?? null, base: v.base ?? null, bull: v.bull ?? null, kind: 'blend' },
+    ...models.filter(([, m]) => !m.used).map(([k, m]): ModelRow => ({ key: k, label: m.label, weight: null, bear: m.bear, base: m.value, bull: m.bull, kind: 'check' })),
+  ]
 
   return (
     <Section className="lg:col-span-2"
-      title={<>Intrinsic value<Ccy c="LKR" what="Values per share" /></>}
+      title={<>Intrinsic value<Ccy c="LKR" what="Values per share" />
+        <button className={`ml-2 px-1 text-xs normal-case ${explain ? 'text-fg' : 'text-muted hover:text-fg'}`} onClick={() => setExplain(x => !x)}
+          aria-expanded={explain} aria-label="What bear, base and bull mean, and how to read the price" title="What bear, base and bull mean">ⓘ</button></>}
       right={<span className="text-xs text-muted" title={v.grade_why}>{v.grade ? `Grade ${v.grade} · ${GRADE_TEXT[v.grade]}` : ''}{busy ? ' · updating…' : ''}</span>}>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Intrinsic value (base)" value={fmt(v.base, 4)} sub={what ? 'what-if inputs' : 'per share'} />
@@ -63,22 +75,37 @@ export default function IntrinsicCard({ symbol }: { symbol: string }) {
         <Stat label="Margin of safety" value={v.mos_pct != null ? `${v.mos_pct >= 0 ? '+' : ''}${fmt(v.mos_pct, 2)}%` : '–'} tone={mw.tone} sub={mw.text} />
       </div>
 
-      <div className="mt-3" role="img" aria-label={`Bear ${fmt(v.bear, 4)}, base ${fmt(v.base, 4)}, bull ${fmt(v.bull, 4)}, price ${fmt(v.price, 4)}`}>
-        <div className="relative h-3 bg-panel-2">
-          <div className="absolute inset-y-0 bg-accent/25" style={{ left: `${bar.bear}%`, width: `${Math.max(0.5, bar.bull - bar.bear)}%` }} />
-          <div className="absolute inset-y-[-3px] w-0.5 bg-accent" style={{ left: `${bar.base}%` }} />
-          {bar.price != null && <div className="absolute top-1/2 h-4 w-1.5 -translate-x-1/2 -translate-y-1/2 bg-fg" style={{ left: `${bar.price}%` }} />}
+      {explain && (
+        <div className="mt-3 border-l-2 border-accent bg-panel-2 p-3 text-sm" data-testid="intrinsic-explainer">
+          <b className="text-amber">Reading bear / base / bull</b>
+          <ul className="mt-1 space-y-1">
+            <li><b>Base</b>: what one share is worth on today's inputs (growth from the company's own history, today's cost of money).</li>
+            <li><b>Bear</b> and <b>bull</b>: the same models with worse and better inputs:{' '}
+              {sc ? <>growth in years 1-5 {fmt(sc.g1_pp, 1)} points a year slower / faster, the cost of equity {fmt(sc.ke_pp, 1)} points higher / lower,
+                and long-run growth {fmt(sc.tg_pp, 1)} point{sc.tg_pp === 1 ? '' : 's'} lower / higher.</> : 'slower / faster growth, dearer / cheaper money.'}{' '}
+              A reasonable range, not a forecast, a probability, a floor or a ceiling.</li>
+            <li><b>Blend</b>: the weighted mix of the models with a %. Grey rows are cross-checks: shown, not mixed in.</li>
+            <li><b>Where the price sits</b>:
+              <ul className="ml-4 mt-0.5 list-none space-y-0.5">
+                {ZONES.map(z => <li key={z.key}><span className="mr-1 inline-block h-2 w-2 align-middle" style={{ background: z.fill }} />{z.name}: {z.words}.</li>)}
+              </ul>
+            </li>
+            <li className="text-muted">The app's back-test found no reliable edge in this value: use it to understand the company, not to time trades.</li>
+          </ul>
         </div>
-        <div className="mt-1 flex justify-between text-[11px] text-muted num">
-          <span>bear {fmt(v.bear, 4)}</span><span>base {fmt(v.base, 4)}</span><span>bull {fmt(v.bull, 4)}</span>
-        </div>
-        <div className="text-[11px] text-muted">The shaded band runs bear to bull; the line is the base value; the dark mark is the price.</div>
-      </div>
+      )}
+
+      <PriceGauge price={v.price} bear={v.bear!} base={v.base!} bull={v.bull!} verdict={v.verdict} />
 
       {v.why_model && <p className="mt-3 text-sm"><b>Why this model:</b> {v.why_model}.</p>}
       {v.implied && <p className="mt-1 text-sm"><b>What the price assumes:</b> {v.implied.text}{inp && v.main_model === 'dcf' && v.implied.pct != null ? ` (the model uses ${fmt(inp.g1_pct, 2)}%)` : ''}.</p>}
 
-      <div className="mt-3 overflow-x-auto">
+      <ModelRanges rows={rows} price={v.price} />
+
+      <button className="mt-2 text-xs text-accent underline" onClick={() => setShowTable(x => !x)} aria-expanded={showTable}>
+        {showTable ? 'Hide' : 'Show'} the numbers
+      </button>
+      {showTable && <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[420px] text-sm">
           <thead><tr className="text-left text-xs text-muted"><th className="py-1 font-normal">Model</th><th className="pl-3 font-normal text-right">Bear</th><th className="pl-3 font-normal text-right">Base</th><th className="pl-3 font-normal text-right">Bull</th><th className="pl-3 font-normal text-right">Weight</th></tr></thead>
           <tbody>
@@ -92,7 +119,7 @@ export default function IntrinsicCard({ symbol }: { symbol: string }) {
             <tr className="border-t border-line font-semibold"><td className="py-1">Blend</td><td className="whitespace-nowrap pl-3 text-right num">{fmt(v.bear, 4)}</td><td className="whitespace-nowrap pl-3 text-right num">{fmt(v.base, 4)}</td><td className="whitespace-nowrap pl-3 text-right num">{fmt(v.bull, 4)}</td><td /></tr>
           </tbody>
         </table>
-      </div>
+      </div>}
 
       {inp && (
         <div className="mt-3 bg-panel-2 p-3">

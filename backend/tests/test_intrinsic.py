@@ -90,6 +90,7 @@ def test_ordinary_company_blends_dcf_epv_and_dividends():
     assert set(v["weights"]) == {"dcf", "epv", "ddm"}
     assert sum(v["weights"].values()) == pytest.approx(1.0)
     assert v["bear"] <= v["base"] <= v["bull"]
+    assert v["scenario"] == {"g1_pp": 3.0, "ke_pp": 1.5, "tg_pp": 1.0}               # what bear / bull change, for the card's explainer
     assert v["inputs"]["ke_pct"] == pytest.approx(10 + (0.67 + 0.33) * 6.0)        # Rf 10% + Blume beta 1.0 x ERP 6%
     assert v["mos_pct"] == pytest.approx((v["base"] / 50 - 1) * 100, abs=1e-4)
     assert "price assumes" in v["implied"]["text"]
