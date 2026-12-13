@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from cse_advisor import eqs
 from cse_advisor.analysis import fiscal as F
-from cse_advisor.db import Base, EarningsQuarter, FinancialReport, ListedMeta
+from cse_advisor.db import AnnualFigure, Base, EarningsQuarter, FinancialReport, ListedMeta
 
 # DIST net profit (bn), March year-end, FY24/25 Q1 .. FY26/27 Q2
 DIST = [(date(2024, 6, 30), 3.742), (date(2024, 9, 30), 3.724), (date(2024, 12, 31), 4.800), (date(2025, 3, 31), 2.392),
@@ -136,3 +136,55 @@ def test_bulk_and_the_screener_fields(S):
     out = eqs.run(rows, preset["spec"])
     assert [r["symbol"] for r in out["rows"]] == ["UP.N0000"] and out["rows"][0]["values"]["fy_ytd_change"] == pytest.approx(25)
     assert eqs.FIELDS["fy_needs_rest"]["get"](rows[0]) == pytest.approx(d["needs_vs_ly_rest"] * 100)
+
+
+# ---------------------------------------------------------------- the audited annual figure
+def test_the_annual_report_total_replaces_the_sum_of_quarters():
+    """DIST FY25/26: the four interim quarters add to 16.75 bn, the audited annual report says 17.07 bn (13 Dec 2026)."""
+    annual = {2026: AnnualFigure(symbol="DIST.N0000", fy_end=date(2026, 3, 31), net_income=17.066466e9, revenue=55.6e9, eps=3.71)}
+    g = F.grid(dist_rows(), 3, "net_income", annual)
+    ly, ly2 = g["years"][1], g["years"][2]
+    assert ly["total"] == pytest.approx(17.066466e9) and ly["total_source"] == "annual" and ly["q_sum"] == pytest.approx(16.751e9)
+    assert ly["annual_gap"] == pytest.approx(16.751 / 17.066466 - 1)
+    assert ly2["total_source"] == "quarters" and ly2["annual"] is None                    # no annual figure: the quarters' sum
+    assert ly["change"] == pytest.approx(17.066466 / 14.658 - 1)
+    p = F.progress(g)
+    assert p["ly_total"] == pytest.approx(17.066466e9) and p["ly_total_source"] == "annual"
+    assert p["needs"] == pytest.approx(17.066466e9 - 7.799e9)
+    assert p["ly_rest"] == pytest.approx(17.066466e9 - 8.526e9)                           # the two halves add up to the audited total
+    assert p["text"][1] == "To beat FY25/26's 17.07 bn, H2 needs 9.27 bn, 9% more than FY25/26's H2 (8.54 bn)."
+    assert p["text"][2] == ("FY25/26's 17.07 bn is the audited figure from its annual report; its four quarterly reports add up to "
+                            "16.75 bn (1.8% less).")
+    assert F.scale_warning(g, annual) is None
+    # a year with a missing quarter still gets its total from the annual report
+    rows = [r for r in dist_rows() if r.period_end != date(2025, 12, 31)]
+    g2 = F.grid(rows, 3, "net_income", annual)
+    assert not g2["years"][1]["complete"] and g2["years"][1]["total"] == pytest.approx(17.066466e9) and g2["years"][1]["q_sum"] is None
+    p2 = F.progress(g2)
+    assert p2["ly_rest"] == pytest.approx(17.066466e9 - 8.526e9) and p2["needs"] == pytest.approx(17.066466e9 - 7.799e9)
+    # within 1%: no note
+    near = {2026: AnnualFigure(symbol="DIST.N0000", fy_end=date(2026, 3, 31), net_income=16.8e9, revenue=55.6e9)}
+    assert len(F.progress(F.grid(dist_rows(), 3, "net_income", near))["text"]) == 2
+
+
+def test_quarterly_figures_far_off_the_annual_report_are_flagged(S):
+    """MSL: TradingView's quarters about 1,000x smaller than the annual report. A near break-even year is not flagged."""
+    rows = [q("MSL.N0000", p, v / 1000, rev=v * 1e9 * 3.8) for p, v in DIST]
+    annual = {2026: AnnualFigure(symbol="MSL.N0000", fy_end=date(2026, 3, 31), net_income=16.9e9, revenue=60e9)}
+    g = F.grid(rows, 3, "net_income", annual)
+    w = F.scale_warning(g, annual)
+    assert w and "about 1,009x less" in w and "screener leaves this company out" in w
+    assert not any("audited figure" in t for t in F.progress(g)["text"])                 # the warning says it instead
+    flat = {2026: AnnualFigure(symbol="X", fy_end=date(2026, 3, 31), net_income=0.01e9, revenue=60e9)}  # 0.02% of revenue
+    assert F.scale_warning(F.grid(dist_rows(), 3, "net_income", flat), flat) is None
+    with S.begin() as s:
+        for r in rows + dist_rows():
+            s.add(r)
+        s.add(AnnualFigure(symbol="MSL.N0000", fy_end=date(2026, 3, 31), net_income=16.9e9, revenue=60e9, eps=3.6))
+        s.add(AnnualFigure(symbol="DIST.N0000", fy_end=date(2026, 3, 31), net_income=17.066466e9, revenue=55.6e9, eps=3.71))
+        v = F.view(s, "MSL.N0000")
+        assert v["metrics"]["net_income"]["warning"] and v["metrics"]["eps"]["warning"]
+        F._cache.update(at=0.0, data=None)
+        b = F.bulk(s, max_age=0)
+    assert "MSL.N0000" not in b and b["DIST.N0000"]["needs_vs_ly_rest"] == pytest.approx((17.066466 - 7.799) / (17.066466 - 8.526))
+    F._cache.update(at=0.0, data=None)

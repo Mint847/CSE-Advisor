@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Fiscal, type FiscalMetric, type FiscalMetricView } from '../api'
-import { cellBg, compareBars, METRIC_NAME, money, ordinal, pct, recordPeriod, statusWords, streakText, type Tone } from './fiscalView'
+import { cellBg, compareBars, METRIC_NAME, money, ordinal, pct, quartersNote, recordPeriod, statusWords, streakText, type Tone } from './fiscalView'
 import { Ccy, Section, Stat } from './ui'
 
 /** The fiscal view for a stock (null while loading or when the request fails: the sections then stay hidden). */
@@ -39,6 +39,12 @@ function useMetric(d: Fiscal): [FiscalMetric, (m: FiscalMetric) => void, FiscalM
 
 const toneCls = (t: Tone) => t === 'bull' ? 'text-bull' : t === 'bear' ? 'text-bear' : t === 'warn' ? 'text-amber' : 'text-fg'
 const signTone = (g: number | null | undefined): Tone => g == null ? undefined : g > 0 ? 'bull' : g < 0 ? 'bear' : undefined
+/** TradingView's quarterly figures far off the annual report (e.g. MSL): said at the top of the year and grid sections. */
+function Warning({ text }: { text?: string | null }) {
+  if (!text) return null
+  return <div className="mb-2 border border-amber px-2 py-1 text-xs text-amber" role="note" data-testid="fy-warning">⚠ {text}</div>
+}
+
 const restName = (done: number[]) => {
   const rest = [1, 2, 3, 4].filter(q => !done.includes(q))
   if (rest.length === 2 && rest[0] === 3) return 'H2'
@@ -56,6 +62,7 @@ export function YearSoFarSection({ d, currency }: { d: Fiscal; currency: string 
   return (
     <Section title={<>Year so far vs last year<Ccy c={currency} /></>} right={<MetricSwitch v={m} set={setM} have={d.metrics} />}>
       <MetricSwitch v={m} set={setM} have={d.metrics} phone />
+      <Warning text={mv?.warning} />
       {!p ? <div className="text-sm text-muted">No fiscal year to compare yet.</div> : <>
         <div className={`mb-2 text-sm font-semibold ${toneCls(st.tone)}`} data-testid="fy-status">{st.text}</div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -63,7 +70,9 @@ export function YearSoFarSection({ d, currency }: { d: Fiscal; currency: string 
           <Stat label={`Same quarters ${p.last_fy ?? 'last year'}`} value={money(p.ly_same, m)}
                 sub={p.change != null ? <span className={toneCls(signTone(p.change))}>{pct(p.change)} this year</span> : 'not comparable'} />
           <Stat label={`${p.last_fy ?? 'Last year'} full year`} value={money(p.ly_total, m)}
-                sub={p.of_last != null ? `${(p.of_last * 100).toFixed(0)}% of it reached` : p.ly_total != null && p.ly_total <= 0 ? 'a loss year' : '–'} />
+                sub={<>{p.of_last != null ? `${(p.of_last * 100).toFixed(0)}% of it reached` : p.ly_total != null && p.ly_total <= 0 ? 'a loss year' : '–'}
+                  {p.ly_total_source && <span title={p.ly_total_source === 'annual' ? 'The audited figure from the annual report' : 'No annual-report figure yet: the four quarters added up'}>
+                    {' · '}{p.ly_total_source === 'annual' ? 'annual report' : '4 quarters added'}</span>}</>} />
           {p.status === 'complete' ? (
             <Stat label="Full year change" value={pct(p.change)} tone={signTone(p.change)} />
           ) : p.status === 'beaten' ? (
@@ -86,10 +95,10 @@ export function YearSoFarSection({ d, currency }: { d: Fiscal; currency: string 
                   ))}
                   {bars.mark != null && <div className="absolute -top-1 -bottom-1 w-0.5 bg-amber" style={{ left: `calc(${bars.mark}% - 1px)` }} />}
                 </div>
-                <div className="w-20 shrink-0 text-right text-[11px] num">{money(segs.reduce((a, s) => a + s.value, 0), m)}</div>
+                <div className="w-20 shrink-0 text-right text-[11px] num">{money(segs === bars.last && bars.lastTotal != null ? bars.lastTotal : segs.reduce((a, s) => a + s.value, 0), m)}</div>
               </div>
             ))}
-            <div className="ml-[4.5rem] text-[11px] text-muted"><span className="mr-1 inline-block h-2.5 w-0.5 bg-amber align-middle" />{p.last_fy}'s total</div>
+            <div className="ml-[4.5rem] text-[11px] text-muted"><span className="mr-1 inline-block h-2.5 w-0.5 bg-amber align-middle" />{p.last_fy}'s total{p.ly_total_source === 'annual' ? ', from the annual report' : ''}</div>
           </div>
         )}
         <ul className="mt-2 space-y-1 text-sm">
@@ -121,6 +130,7 @@ export function FiscalGridSection({ d, currency }: { d: Fiscal; currency: string
   return (
     <Section title={<>Quarters by fiscal year<Ccy c={currency} /></>} right={<MetricSwitch v={m} set={setM} have={d.metrics} />}>
       <MetricSwitch v={m} set={setM} have={d.metrics} phone />
+      <Warning text={mv.warning} />
       <div className="overflow-x-auto">
         <table className="bb-table w-full" aria-label="Quarters by fiscal year">
           <thead>
@@ -134,6 +144,7 @@ export function FiscalGridSection({ d, currency }: { d: Fiscal; currency: string
             {g.years.map(y => {
               const sofar = y.quarters.reduce((a, c) => a + (c?.value ?? 0), 0)
               const n = y.quarters.filter(Boolean).length
+              const qn = quartersNote(y, m)
               return (
                 <tr key={y.fy}>
                   <td className="whitespace-nowrap text-left num">{y.fy}</td>
@@ -146,10 +157,14 @@ export function FiscalGridSection({ d, currency }: { d: Fiscal; currency: string
                       </> : <span className="text-muted">–</span>}
                     </td>
                   ))}
-                  <td className="text-right num" style={{ background: cellBg(y.change) }}>
+                  <td className="text-right num" style={{ background: cellBg(y.change) }}
+                      title={y.total == null ? undefined : y.total_source === 'annual'
+                        ? `${y.fy}: ${money(y.total, m)} from the audited annual report${y.q_sum != null ? `; the four quarterly reports add up to ${money(y.q_sum, m)}` : ''}`
+                        : `${y.fy}: the four quarters added up (no annual-report figure)`}>
                     {y.total != null ? <>
                       <div className="whitespace-nowrap font-semibold">{money(y.total, m)}</div>
                       <div className="text-[10px] text-muted">{pct(y.change, 0)}</div>
+                      {qn && <div className="whitespace-nowrap text-[10px] text-amber">{qn}</div>}
                     </> : n > 0 ? <>
                       <div className="whitespace-nowrap text-muted">{money(sofar, m)}</div>
                       <div className="text-[10px] text-muted">{n} of 4 so far</div>
@@ -164,7 +179,8 @@ export function FiscalGridSection({ d, currency }: { d: Fiscal; currency: string
       <div className="mt-2 text-[11px] text-muted">
         Shade: change on the same quarter a year before (<span className="text-bull">green up</span>, <span className="text-bear">red down</span>, under 5% unshaded; the % is under each figure).
         {rec && <> <span className="outline outline-1 outline-amber px-1">Outlined</span> = the highest quarter shown.</>}
-        {' '}≈ = worked out from EPS × shares. Full year only when all four quarters are known.
+        {' '}≈ = worked out from EPS × shares. Full year = the audited figure from the annual report where there is one, else the four quarters added up;
+        {' '}<span className="text-amber">qtrs</span> = what the quarterly reports add up to, when that is 1% or more away from the annual report.
         {g.all_years > g.years.length && <> Showing the latest {g.years.length} of {g.all_years} years.</>}
       </div>
     </Section>

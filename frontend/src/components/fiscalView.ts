@@ -52,10 +52,11 @@ export function statusWords(p: FiscalProgress | null | undefined): { text: strin
 }
 
 export interface Segment { q: number; label: string; value: number; left: number; width: number }
-export interface CompareBars { cur: Segment[]; last: Segment[]; mark: number | null; scale: number }
+export interface CompareBars { cur: Segment[]; last: Segment[]; mark: number | null; scale: number; lastTotal: number | null }
 
 /** The year so far against last year, as two stacked bars on one scale: this year's quarters, last year's four quarters,
- *  and a mark at last year's total. Only drawn when every quarter is positive (a loss can't be stacked). */
+ *  and a mark at last year's total (the audited annual figure when there is one, so the mark can sit past the end of the
+ *  stacked quarters). Only drawn when every quarter is positive (a loss can't be stacked). */
 export function compareBars(g: FiscalGrid, p: FiscalProgress | null | undefined): CompareBars | null {
   if (!p || !p.last_fy || g.years.length < 2) return null
   const cur = g.years[0], prev = g.years[1]
@@ -64,12 +65,19 @@ export function compareBars(g: FiscalGrid, p: FiscalProgress | null | undefined)
   const lastCells = prev.quarters.map((c, i) => c ? { q: i + 1, value: c.value } : null).filter(Boolean) as { q: number; value: number }[]
   if (!curCells.length || !lastCells.length || [...curCells, ...lastCells].some(c => !(c.value > 0))) return null
   const curSum = curCells.reduce((a, c) => a + c.value, 0), lastSum = lastCells.reduce((a, c) => a + c.value, 0)
-  const scale = Math.max(curSum, lastSum)
+  const scale = Math.max(curSum, lastSum, prev.total ?? 0)
   const lay = (cells: { q: number; value: number }[]) => {
     let at = 0
     return cells.map(c => { const s = { q: c.q, label: `Q${c.q}`, value: c.value, left: (at / scale) * 100, width: (c.value / scale) * 100 }; at += c.value; return s })
   }
-  return { cur: lay(curCells), last: lay(lastCells), mark: prev.total != null ? (prev.total / scale) * 100 : null, scale }
+  return { cur: lay(curCells), last: lay(lastCells), mark: prev.total != null && prev.total > 0 ? (prev.total / scale) * 100 : null, scale, lastTotal: prev.total }
+}
+
+/** The small line under a full-year total taken from the annual report when the quarters add up to something 1% or more
+ *  different, e.g. "qtrs 16.75 bn (−1.8%)"; null when the total is the quarters' own sum or they agree. */
+export function quartersNote(y: { total_source: string | null; q_sum: number | null; annual_gap: number | null }, metric: FiscalMetric): string | null {
+  if (y.total_source !== 'annual' || y.q_sum == null || y.annual_gap == null || Math.abs(y.annual_gap) < 0.01) return null
+  return `qtrs ${money(y.q_sum, metric)} (${pct(y.annual_gap)})`
 }
 
 /** The record in the grid's shown years: the cell to outline (its period), or null with fewer than 5 quarters. */

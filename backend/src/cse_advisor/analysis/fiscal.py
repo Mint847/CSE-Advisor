@@ -1,6 +1,8 @@
 """The fiscal-year view of a company's quarters (Fundamentals tab, 13 Dec 2026): each fiscal year's Q1-Q4 against the
 year before, the year so far against the same quarters last year and last year's total, records and streaks, and the net
 margin per quarter. Built from `earnings_quarters` (TradingView's history plus each statement read as it is posted).
+A finished year's total is the audited annual figure (`annual_figures`, from the annual report) where there is one: the
+interim quarters often don't add up to it (year-end audit changes are never put back into Q4), so the sum is kept beside it.
 
 Display only: nothing here feeds a score, BUY/HOLD or an engine. The pace figures are arithmetic, not forecasts.
 """
@@ -14,12 +16,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import EarningsQuarter, ListedMeta
+from ..db import AnnualFigure, EarningsQuarter, ListedMeta
 from .earnings import MONTHS, fy_end_month, growth, quarter_label
 
 METRICS = ("net_income", "revenue", "eps")
 METRIC_LABEL = {"net_income": "net profit", "revenue": "revenue", "eps": "EPS"}
 MAX_YEARS = 8
+GAP_NOTE = 0.01            # quarters vs the annual report: the difference is shown from 1%
+SCALE_OFF = 100            # the quarters 100x or more off the annual report: TradingView's quarterly figures look wrong
 _cache: dict[str, Any] = {"at": 0.0, "data": None}
 _lock = threading.Lock()
 
@@ -76,8 +80,46 @@ def _value(q: EarningsQuarter, metric: str) -> float | None:
     return getattr(q, metric)
 
 
-def grid(rows: list[EarningsQuarter], fy_month: int, metric: str) -> dict[str, Any]:
-    """Every fiscal year's Q1-Q4 (value, change on the same quarter a year before) and full-year total, newest first."""
+def _annual_map(figs: list[Any], fy_month: int) -> dict[int, Any]:
+    """The audited yearly figures by the year the fiscal year ends in (a year end within a month of the usual one)."""
+    out: dict[int, Any] = {}
+    for a in figs:
+        m = a.fy_end.month
+        if min(abs(m - fy_month), 12 - abs(m - fy_month)) > 1:
+            continue
+        out[a.fy_end.year + (1 if fy_month == 1 and m == 12 else 0) - (1 if fy_month == 12 and m == 1 else 0)] = a
+    return out
+
+
+def annual_of(s: Session, symbol: str, fy_month: int) -> dict[int, AnnualFigure]:
+    return _annual_map(list(s.scalars(select(AnnualFigure).where(AnnualFigure.symbol == symbol))), fy_month)
+
+
+def scale_warning(g: dict[str, Any], annual: dict[int, Any] | None) -> str | None:
+    """TradingView's quarterly figures 100x or more off the annual report in the latest year with both (MSL: about 1,000x
+    too small). Near break-even years (profit under 0.5% of revenue) are skipped: a tiny annual figure isn't a scale error."""
+    for yr in g["years"]:
+        if yr["annual"] is None or not yr["complete"]:
+            continue
+        av, qs = abs(yr["annual"]), sum(abs(c["value"]) for c in yr["quarters"])
+        if av == 0 or qs == 0:
+            return None
+        rev = getattr((annual or {}).get(yr["y_end"]), "revenue", None)
+        if g["metric"] != "revenue" and rev and av < 0.005 * abs(rev):
+            return None
+        r = qs / av
+        if 1 / SCALE_OFF < r < SCALE_OFF:
+            return None
+        x = r if r > 1 else 1 / r
+        return (f"TradingView's quarterly {g['label']} for {yr['fy']} adds up to {money(yr['q_sum'], g['metric'])}, but the annual report says "
+                f"{money(yr['annual'], g['metric'])} (about {x:,.0f}x {'more' if r > 1 else 'less'}): the quarterly figures look wrong, so "
+                f"treat this section with care. The screener leaves this company out.")
+    return None
+
+
+def grid(rows: list[EarningsQuarter], fy_month: int, metric: str, annual: dict[int, Any] | None = None) -> dict[str, Any]:
+    """Every fiscal year's Q1-Q4 (value, change on the same quarter a year before) and full-year total, newest first.
+    The total is the annual report's figure when `annual` has the year, else the four quarters added up."""
     years: dict[int, dict[str, Any]] = {}
     for q in sorted(rows, key=lambda r: r.period_end):
         v = _value(q, metric)
@@ -94,7 +136,12 @@ def grid(rows: list[EarningsQuarter], fy_month: int, metric: str) -> dict[str, A
             if c is not None and prev and prev["quarters"][i] is not None:
                 c["change"] = growth(c["value"], prev["quarters"][i]["value"])
         yr["complete"] = all(c is not None for c in yr["quarters"])
-        yr["total"] = sum(c["value"] for c in yr["quarters"]) if yr["complete"] else None
+        q_sum = sum(c["value"] for c in yr["quarters"]) if yr["complete"] else None
+        a = (annual or {}).get(y)
+        av = getattr(a, metric, None) if a is not None else None
+        yr.update(q_sum=q_sum, annual=av, total=av if av is not None else q_sum,
+                  total_source="annual" if av is not None else "quarters" if q_sum is not None else None,
+                  annual_gap=(q_sum - av) / abs(av) if q_sum is not None and av else None)
     for y, yr in years.items():
         prev = years.get(y - 1)
         yr["change"] = growth(yr["total"], prev["total"]) if prev and yr["total"] is not None and prev["total"] is not None else None
@@ -117,7 +164,8 @@ def progress(g: dict[str, Any]) -> dict[str, Any] | None:
     out: dict[str, Any] = {"fy": cur["fy"], "quarters_done": n, "done": [i + 1 for i in done], "span": span_name(done), "ytd": ytd,
                            "gaps": done != list(range(n)), "last_fy": prev["fy"] if prev else None, "ly_same": None, "change": None,
                            "ly_total": None, "of_last": None, "needs": None, "ly_rest": None, "needs_vs_ly_rest": None,
-                           "pace_seasonal": None, "pace_simple": ytd * 4 / n if 0 < n < 4 else None, "status": None, "text": []}
+                           "pace_seasonal": None, "pace_simple": ytd * 4 / n if 0 < n < 4 else None, "status": None, "text": [],
+                           "ly_total_source": None, "ly_q_sum": None, "ly_gap": None}
     if prev is None:
         out["text"].append(f"{cur['fy']} so far ({out['span']}): {money(ytd, metric)}. No earlier year to compare with.")
         return out
@@ -127,26 +175,31 @@ def progress(g: dict[str, Any]) -> dict[str, Any] | None:
     out.update(ly_same=ly_same, ly_total=ly_total, change=growth(ytd, ly_same))
     word = METRIC_LABEL[metric]
     if n == 4:                                                 # the year is complete: the final comparison
+        out["ytd"] = cur["total"] if cur["total"] is not None else ytd
+        out["change"] = growth(out["ytd"], ly_total)
         out["status"] = "complete"
         if ly_total is not None:
-            out["text"].append(f"{cur['fy']} complete: {word} {money(ytd, metric)} against {money(ly_total, metric)} in {prev['fy']} ({pct(out['change'])}).")
+            out["text"].append(f"{cur['fy']} complete: {word} {money(out['ytd'], metric)} against {money(ly_total, metric)} in {prev['fy']} ({pct(out['change'])}).")
         return out
     if ly_same is not None:
         ahead = ytd >= ly_same
         out["status"] = "ahead" if ahead else "behind"
         out["text"].append(f"{'Ahead of' if ahead else 'Behind'} last year's pace: {out['span']} {word} {money(ytd, metric)} against "
                            f"{money(ly_same, metric)} in the same quarters of {prev['fy']} ({pct(out['change'])}).")
+    out.update(ly_total_source=prev["total_source"], ly_q_sum=prev["q_sum"], ly_gap=prev["annual_gap"])
     if ly_total is not None:
         out["needs"] = ly_total - ytd
-        rest = [prev["quarters"][i]["value"] for i in range(4) if i not in done]
-        out["ly_rest"] = sum(rest)
+        rest = [prev["quarters"][i] for i in range(4) if i not in done]
+        # last year's rest of the year: its total less the same quarters, so the two halves add up to the audited total
+        out["ly_rest"] = ly_total - ly_same if ly_same is not None else \
+            sum(c["value"] for c in rest) if all(c is not None for c in rest) else None
         if ly_total > 0:
             out["of_last"] = ytd / ly_total
         if out["needs"] <= 0:
             out["status"] = "beaten"
             out["text"].append(f"Already above all of {prev['fy']} ({money(ly_total, metric)}) with {4 - n} quarter{'s' if 4 - n > 1 else ''} to go.")
         else:
-            if out["ly_rest"] > 0:
+            if out["ly_rest"] is not None and out["ly_rest"] > 0:
                 out["needs_vs_ly_rest"] = out["needs"] / out["ly_rest"]
             r = out["needs_vs_ly_rest"]
             how = "" if r is None else (f", {abs(r - 1) * 100:.0f}% {'more' if r >= 1 else 'less'} than {prev['fy']}'s {rest_name(done)}"
@@ -156,13 +209,18 @@ def progress(g: dict[str, Any]) -> dict[str, Any] | None:
             out["pace_seasonal"] = ytd / (ly_same / ly_total)  # last year's split of the year between these quarters and the rest
         if ly_total <= 0:
             out["text"].append(f"{prev['fy']} was a loss, so percentages against it say little.")
+        gap = prev["annual_gap"]
+        spread = sum(abs(c["value"]) for c in prev["quarters"]) / abs(ly_total) if prev["complete"] and ly_total else None
+        if prev["total_source"] == "annual" and gap is not None and abs(gap) >= GAP_NOTE and spread and 1 / SCALE_OFF < spread < SCALE_OFF:
+            out["text"].append(f"{prev['fy']}'s {money(ly_total, metric)} is the audited figure from its annual report; its four quarterly "
+                               f"reports add up to {money(prev['q_sum'], metric)} ({abs(gap) * 100:.1f}% {'less' if gap < 0 else 'more'}).")
     return out
 
 
 # ---------------------------------------------------------------- records and streaks
-def records(g: dict[str, Any], all_rows: list[EarningsQuarter], fy_month: int) -> dict[str, Any] | None:
+def records(g: dict[str, Any], all_rows: list[EarningsQuarter], fy_month: int, annual: dict[int, Any] | None = None) -> dict[str, Any] | None:
     metric = g["metric"]
-    full = grid(all_rows, fy_month, metric) if g["all_years"] > len(g["years"]) else g
+    full = grid(all_rows, fy_month, metric, annual) if g["all_years"] > len(g["years"]) else g
     cells = [c for yr in reversed(full["years"]) for c in yr["quarters"] if c is not None]
     cells.sort(key=lambda c: c["period"])
     if len(cells) < 2:
@@ -229,9 +287,12 @@ def view(s: Session, symbol: str) -> dict[str, Any]:
     if len(rows) < 2:
         out["reason"] = "fewer than two quarters are known"
         return out
+    annual = annual_of(s, symbol, fy_m)
     for m in METRICS:
-        g = grid(rows, fy_m, m)
-        out["metrics"][m] = {"grid": g, "progress": progress(g), "records": records(g, rows, fy_m)}
+        g = grid(rows, fy_m, m, annual)
+        out["metrics"][m] = {"grid": g, "progress": progress(g), "records": records(g, rows, fy_m, annual), "warning": scale_warning(g, annual)}
+    if out["metrics"]["eps"]["warning"] is None and out["metrics"]["net_income"]["warning"]:
+        out["metrics"]["eps"]["warning"] = out["metrics"]["net_income"]["warning"].replace("net profit", "net profit (and so EPS)")
     out["margins"] = margins(rows, fy_m, _lender(s, symbol))
     out["data_notes"] = [f"{quarter_label(q.period_end, fy_m)['label']}: {(q.detail or {}).get('ni_note') or 'net profit worked out from EPS x shares'}"
                          for q in rows[-12:] if (q.detail or {}).get("ni_basis") == "eps_x_shares"]
@@ -248,12 +309,19 @@ def bulk(s: Session, max_age: float = 900) -> dict[str, dict[str, Any]]:
     by: dict[str, list[EarningsQuarter]] = {}
     for q in s.scalars(select(EarningsQuarter).where(EarningsQuarter.net_income.is_not(None)).order_by(EarningsQuarter.period_end)):
         by.setdefault(q.symbol, []).append(q)
+    figs: dict[str, list[AnnualFigure]] = {}
+    for a in s.scalars(select(AnnualFigure).where(AnnualFigure.net_income.is_not(None))):
+        figs.setdefault(a.symbol, []).append(a)
     out: dict[str, dict[str, Any]] = {}
     for sym, rows in by.items():
         if len(rows) < 5:
             continue
         fy_m, _ = fy_end_month(s, sym)
-        p = progress(grid(rows, fy_m, "net_income"))
+        annual = _annual_map(figs.get(sym, []), fy_m)
+        g = grid(rows, fy_m, "net_income", annual)
+        if scale_warning(g, annual):                          # quarterly figures that look wrong: left out of the screener
+            continue
+        p = progress(g)
         if p is None or p["quarters_done"] == 4 or p["ly_same"] is None:
             continue
         out[sym] = {"fy": p["fy"], "quarters": p["quarters_done"], "ytd_change": p["change"], "of_last": p["of_last"],

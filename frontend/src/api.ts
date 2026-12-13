@@ -311,11 +311,14 @@ export interface Intrinsic {
 /** Fiscal-year view of a company's quarters (Fundamentals: year so far, quarters by year, records, margins). Changes are fractions. */
 export type FiscalMetric = 'net_income' | 'revenue' | 'eps'
 export interface FiscalCell { period: string; label: string; value: number; change: number | null; source: string; derived: boolean; unconfirmed: boolean }
-export interface FiscalYear { fy: string; y_end: number; quarters: (FiscalCell | null)[]; complete: boolean; total: number | null; change: number | null }
+/** `total` is the audited annual-report figure when there is one (`total_source` 'annual'), else the four quarters' sum (`q_sum`). */
+export interface FiscalYear { fy: string; y_end: number; quarters: (FiscalCell | null)[]; complete: boolean; total: number | null; change: number | null
+  q_sum: number | null; annual: number | null; total_source: 'annual' | 'quarters' | null; annual_gap: number | null }
 export interface FiscalGrid { metric: FiscalMetric; label: string; q_months: string[]; years: FiscalYear[]; all_years: number }
 export interface FiscalProgress { fy: string; quarters_done: number; done: number[]; span: string; ytd: number; gaps: boolean; last_fy: string | null
   ly_same: number | null; change: number | null; ly_total: number | null; of_last: number | null; needs: number | null; ly_rest: number | null
-  needs_vs_ly_rest: number | null; pace_seasonal: number | null; pace_simple: number | null; status: 'ahead' | 'behind' | 'beaten' | 'complete' | null; text: string[] }
+  needs_vs_ly_rest: number | null; pace_seasonal: number | null; pace_simple: number | null; status: 'ahead' | 'behind' | 'beaten' | 'complete' | null; text: string[]
+  ly_total_source: 'annual' | 'quarters' | null; ly_q_sum: number | null; ly_gap: number | null }
 export interface FiscalRecords { metric: FiscalMetric; since: string; quarters: number
   record_quarter: { label: string; value: number; is_latest: boolean }; latest: { label: string; value: number; rank: number; of: number }
   best_same_quarter: { label: string; value: number; is_latest: boolean; fq: number; of: number }
@@ -324,7 +327,7 @@ export interface FiscalRecords { metric: FiscalMetric; since: string; quarters: 
 export interface FiscalMarginPoint { period: string; label: string; margin: number; derived: boolean }
 export interface FiscalMargins { points: FiscalMarginPoint[]; average: number; latest: number; latest_label: string; vs_average_pp: number; year_ago: number | null
   best: { label: string; margin: number }; worst: { label: string; margin: number }; note: string | null }
-export interface FiscalMetricView { grid: FiscalGrid; progress: FiscalProgress | null; records: FiscalRecords | null }
+export interface FiscalMetricView { grid: FiscalGrid; progress: FiscalProgress | null; records: FiscalRecords | null; warning?: string | null }
 export interface Fiscal { symbol: string; fy_end_month: number; fy_assumed: boolean; quarters: number; q_months: string[]
   metrics: Partial<Record<FiscalMetric, FiscalMetricView>>; margins: FiscalMargins | null; data_notes: string[]; reason?: string }
 export interface IntrinsicOverrides { erp?: number; g1?: number; tg?: number; beta?: number }
