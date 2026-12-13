@@ -52,6 +52,14 @@ def _iv(k: str) -> Callable[[dict[str, Any]], Any]:
     return lambda r: (r.get("iv") or {}).get(k)
 
 
+def _fy(k: str, scale: float = 1.0) -> Callable[[dict[str, Any]], Any]:
+    def g(r: dict[str, Any]) -> Any:
+        v = (r.get("fy") or {}).get(k)
+        return None if v is None else v * scale
+    return g
+
+
+FY = "Fiscal year so far (net profit)"
 STAGE_WORDS = {"mature": "Mature", "growth": "Growth", "introduction": "Early stage", "shake_out": "Shake-out", "decline": "Decline"}
 EARN = "Earnings (latest quarter)"
 VALUE = "Value and cash flow (display, untested)"
@@ -99,6 +107,16 @@ FIELDS: dict[str, dict[str, Any]] = {
                 "help": "STRONG BEAT, TURNAROUND, BEAT, IN LINE, MISS or LOSS (the EPS card's grade; only confirmed figures are graded)."},
     "e_valuation": {"label": "Valuation vs sector", "kind": "text", "unit": "", "group": EARN, "get": _e("valuation"),
                     "help": "CHEAP, FAIR or RICH: forward P/E against the sector's median P/E."},
+    "fy_ytd_change": {"label": "Year so far vs same quarters last year", "kind": "num", "unit": "%", "group": FY, "get": _fy("ytd_change", 100),
+                      "help": "Net profit for this fiscal year's quarters so far against the same quarters of last year."},
+    "fy_ytd_of_last": {"label": "Year so far as % of last year's total", "kind": "num", "unit": "%", "group": FY, "get": _fy("of_last", 100),
+                       "help": "This fiscal year's net profit so far as a share of last year's full-year net profit (100 or more: already beaten)."},
+    "fy_needs_rest": {"label": "Rest of year needs (% of last year's same quarters)", "kind": "num", "unit": "%", "group": FY,
+                      "get": _fy("needs_vs_ly_rest", 100),
+                      "help": "What the remaining quarters must earn to beat last year, against what those quarters earned last year. "
+                              "Under 100: it beats last year even if the rest of the year is weaker."},
+    "fy_quarters": {"label": "Quarters reported this fiscal year", "kind": "num", "unit": "of 4", "group": FY, "get": _fy("quarters"),
+                    "help": "How many of this fiscal year's quarters are in (1-3; a finished year moves on to the next)."},
     "iv_mos": {"label": "Intrinsic value margin of safety", "kind": "num", "unit": "%", "group": VALUE, "get": _iv_mos,
                "help": "How far the price is below (+) or above (−) the intrinsic value on the Fundamentals tab (last night's value, today's price). Not tested as a signal."},
     "fcf_yield": {"label": "Free cash flow yield", "kind": "num", "unit": "%", "group": VALUE, "get": _iv("fcf_yield"),
@@ -122,6 +140,9 @@ PRESETS: list[dict[str, Any]] = [
      "spec": {"filters": [{"field": "change_pct", "op": ">=", "value": 5}, {"field": "turnover", "op": ">=", "value": 5_000_000}], "sort": {"field": "change_pct", "dir": "desc"}}},
     {"id": "earn_strong", "name": "Strong results, cheap", "blurb": "Latest quarter graded STRONG BEAT and the forward P/E is CHEAP for its sector (the EPS card's signal).",
      "spec": {"filters": [{"field": "e_grade", "op": "is", "value": "STRONG BEAT"}, {"field": "e_valuation", "op": "is", "value": "CHEAP"}], "sort": {"field": "eps_yoy", "dir": "desc"}}},
+    {"id": "fy_ahead", "name": "Ahead of last year", "blurb": "At least two quarters of this fiscal year in, and net profit so far up 10% or more on the same quarters last year.",
+     "spec": {"filters": [{"field": "fy_quarters", "op": ">=", "value": 2}, {"field": "fy_ytd_change", "op": ">=", "value": 10}],
+              "sort": {"field": "fy_ytd_change", "dir": "desc"}}},
     {"id": "low_beta", "name": "Defensive: low beta", "blurb": "Moves less than the market (beta under 0.7) with a worst fall milder than -25%.",
      "spec": {"filters": [{"field": "beta", "op": "<", "value": 0.7}, {"field": "mdd", "op": ">", "value": -25}], "sort": {"field": "beta", "dir": "asc"}}},
 ]
@@ -135,6 +156,8 @@ def availability(field: str) -> str:
         return "no quarterly EPS is known for them (or the figures are not confirmed / they made a loss)"
     if g.startswith("One-year"):
         return "this figure exists only for the liquid stocks and the stocks you track"
+    if g.startswith("Fiscal"):
+        return "fewer than five quarters are known, last year's same quarters are missing, or the fiscal year just ended"
     if g.startswith("Value"):
         return "no intrinsic value or cash flows are known for them yet (filled in each night)"
     return "the CSE gave no value for them"

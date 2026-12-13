@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { api, fmt, fmtBig, type CashFlowReading, type FundRow, type Fundamentals } from '../api'
 import CashFlowCard from './CashFlowCard'
 import EarningsCard from './EarningsCard'
+import { FiscalGridSection, MarginSection, RecordsSection, useFiscal, YearSoFarSection } from './FiscalSections'
 import IntrinsicCard from './IntrinsicCard'
 import { RateChip } from './RatesSections'
 import InsiderCard from './InsiderCard'
@@ -30,6 +31,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   const [rate, setRate] = useState<Parameters<typeof RateChip>[0]['row']>(null)
   const [cf, setCf] = useState<CashFlowReading | null>(null)
   const [cfErr, setCfErr] = useState<string | null>(null)
+  const fiscal = useFiscal(symbol)
   const load = () => api.fundamentals(symbol).then(setF).catch(e => setErr(String(e.message ?? e)))
   const loadCf = () => api.cashflow(symbol).then(x => { setCf(x); setCfErr(null) }).catch(e => setCfErr(String(e.message ?? e)))
   useEffect(() => { setF(null); load() }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -67,6 +69,7 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
   }
 
   // every section can be moved, folded and jumped to; the order applies to every stock (SectionLayout, 4 Dec 2026)
+  const fq = fiscal && fiscal.quarters >= 5 ? fiscal : null
   const sections: SectionDef[] = [
     { id: 'earnings', title: 'Earnings & fair value', wide: true, node: (
       <EarningsCard symbol={symbol} />
@@ -178,6 +181,11 @@ export default function FundamentalsTab({ symbol, onSaved }: { symbol: string; o
           </div>
         </Section>
     ) },
+    // fiscal-year sections (13 Dec 2026): always listed so a saved order keeps their place; shown from 5 known quarters
+    { id: 'ytd', title: 'Year so far vs last year', wide: true, show: !!fq, node: fq && <YearSoFarSection d={fq} currency={f.currency ?? 'LKR'} /> },
+    { id: 'fygrid', title: 'Quarters by fiscal year', wide: true, show: !!fq, node: fq && <FiscalGridSection d={fq} currency={f.currency ?? 'LKR'} /> },
+    { id: 'records', title: 'Records & streaks', show: !!fq?.metrics.net_income?.records, node: fq && <RecordsSection d={fq} currency={f.currency ?? 'LKR'} /> },
+    { id: 'margins', title: 'Net margin trend', wide: true, show: !!fq?.margins, node: fq && <MarginSection d={fq} /> },
     { id: 'figures', title: 'Figures', wide: true, node: (
       <Section title="Figures" className="lg:col-span-2" right={<span className="flex gap-1">
         <button className="btn !py-1 text-xs" disabled={!!reading} title="Download and read the newest quarterly statements again"

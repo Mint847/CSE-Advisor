@@ -493,6 +493,17 @@ def _earnings_bulk() -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _fiscal_bulk() -> dict[str, dict[str, Any]]:
+    """Every company's net profit for the fiscal year so far against last year (screener fields); empty if anything goes wrong."""
+    try:
+        from .analysis import fiscal
+        with SessionLocal() as s:
+            return fiscal.bulk(s)
+    except Exception as exc:  # noqa: BLE001 - tables load without it
+        log.warning("fiscal columns: %s", exc)
+        return {}
+
+
 def _stock_rows(u: User) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Every listed security with its latest price and where it sits for this account; each row also carries `scr` (its row in the
     latest candidate ranking, if it is liquid enough to be in it) and `quant` (its one-year risk figures, when known)."""
@@ -517,11 +528,12 @@ def _stock_rows(u: User) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     quant = {k: r["quant"] for k, r in cand.items() if r.get("quant")}        # the liquid ones, from the last candidate run
     quant.update(stored)
     earn = _earnings_bulk()
+    fy = _fiscal_bulk()
     from . import value_store
     with SessionLocal() as s:                                                 # last night's intrinsic values and cash flow readings
         ivs = {k: {"base": v.base, "grade": v.grade, "stage": v.stage, "fcf_yield": v.fcf_yield, "model": v.model, "price": v.price}
                for k, v in value_store.latest_map(s).items()}
-    rows = [{**r, "quant": quant.get(r["symbol"]), "earn": earn.get(r["symbol"]), "iv": ivs.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
+    rows = [{**r, "quant": quant.get(r["symbol"]), "earn": earn.get(r["symbol"]), "fy": fy.get(r["symbol"]), "iv": ivs.get(r["symbol"]), "sector": kinds.get(r["symbol"], {}).get("sector"), "industry": kinds.get(r["symbol"], {}).get("industry"),
              "cse_sector": cse_sec.get(r["symbol"], sectors.OTHER),
              "lists": lists.get(r["symbol"], []), "held": r["symbol"] in held, "mine": bool(lists.get(r["symbol"])) or r["symbol"] in held, "scr": cand.get(r["symbol"]),
              "candidate": ({"qualifies": cand[r["symbol"]]["qualifies"], "hits": cand[r["symbol"]]["hits"], "rs_rank": cand[r["symbol"]]["rs_rank"]}

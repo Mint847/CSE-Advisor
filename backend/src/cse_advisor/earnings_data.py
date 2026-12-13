@@ -132,9 +132,17 @@ def refresh_tv(s: Session, rows: list[dict[str, Any]] | None = None) -> dict[str
                         q.status, q.check = "verified", f"matches the statement (printed {printed:g}); exact figure from TradingView ✓"
                     elif q.status != "verified":
                         q.status, q.check = "verified", "matches TradingView ✓"
+                # TradingView's quarter profit replaces a statement's that was missing, worked out from EPS x shares, or
+                # doesn't fit the EPS (a 6- / 9-month total or Rs '000 figure); its revenue fills a dropped one
+                if ni is not None and (q.net_income is None or d.get("ni_basis") == "eps_x_shares"
+                                       or ni_fits(q.net_income, q.eps, c.shares) is False):
+                    if q.net_income is not None and abs(q.net_income - ni) > 1e-6 * max(1.0, abs(ni)):
+                        d["ni_from_tv"] = {"was": q.net_income, "now": ni}
+                    q.net_income = ni
+                    d.pop("ni_basis", None)
+                if rev is not None and q.revenue is None:
+                    q.revenue = rev
                 q.detail = d
-                q.net_income = q.net_income if q.net_income is not None else ni
-                q.revenue = q.revenue if q.revenue is not None else rev
                 q.updated_at = now
                 out["changed"] += 1
             elif (q.eps, q.net_income, q.revenue) != (float(eps), ni, rev):
@@ -286,6 +294,96 @@ def quarters(s: Session, symbol: str) -> list[EarningsQuarter]:
     return list(s.scalars(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol).order_by(EarningsQuarter.period_end)))
 
 
+# ---------------------------------------------------------------- does a statement's profit fit its EPS?
+# A statement's income page often shows only the year-to-date ("for the period ended 30 September" = six months for a
+# March year-end), or prints figures in Rs '000. The EPS reader anchors on known history, so the quarter's EPS is right,
+# but the profit and revenue taken from the page were sometimes the 6- or 9-month totals, or 1,000x too small (DIST's
+# Jul-Sep 2026 quarter stored 7.80 bn, the half-year profit; the quarter was about 3.84 bn). So each statement's profit
+# is checked against EPS x shares, and replaced by it when it doesn't fit (13 Dec 2026).
+NI_TOLERANCE = 0.35                          # within 35% of EPS x shares fits (share issues, minorities, rounding)
+CAUSES = ((2.0, "the 6-month total"), (3.0, "the 9-month total"), (4.0, "the 12-month total"), (0.001, "a figure in Rs '000"),
+          (0.000001, "a figure in Rs mn"))
+REPAIR_KEY = "quarter_figures_repaired"
+
+
+def implied_shares(s: Session, symbol: str) -> float | None:
+    """Shares behind the EPS: the median of profit / EPS over TradingView's latest quarters, else the share count."""
+    rows = s.scalars(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol, EarningsQuarter.source == "tv",
+                                                   EarningsQuarter.eps.is_not(None), EarningsQuarter.net_income.is_not(None))
+                     .order_by(EarningsQuarter.period_end.desc()).limit(12))
+    ratios = sorted([q.net_income / q.eps for q in rows if abs(q.eps) >= 0.01 and q.net_income / q.eps > 0][:6])   # the latest 6
+    if len(ratios) >= 2:
+        return ratios[len(ratios) // 2]
+    c = s.get(EarningsCompany, symbol)
+    return c.shares if c is not None and c.shares else None
+
+
+def recent_revenue(s: Session, symbol: str, before: date) -> float | None:
+    """The median revenue of the 4 quarters before `before` (a yardstick for a misread revenue line)."""
+    revs = sorted(q.revenue for q in s.scalars(select(EarningsQuarter).where(
+        EarningsQuarter.symbol == symbol, EarningsQuarter.period_end < before, EarningsQuarter.revenue.is_not(None))
+        .order_by(EarningsQuarter.period_end.desc()).limit(4)) if q.revenue and q.revenue > 0)
+    return revs[len(revs) // 2] if revs else None
+
+
+def _amount(x: float) -> str:
+    return f"{x / 1e6:,.1f} mn" if abs(x) >= 1e6 else f"{x:,.0f}"
+
+
+def ni_fits(ni: float | None, eps: float | None, shares: float | None) -> bool | None:
+    """True / False when a profit can be checked against EPS x shares; None when it can't (no EPS, near break-even)."""
+    if ni is None or eps is None or not shares or abs(eps) < 0.01:
+        return None
+    return abs(ni / (eps * shares) - 1) <= NI_TOLERANCE
+
+
+def fit_figures(ni: float | None, rev: float | None, eps: float | None, shares: float | None,
+                recent_rev: float | None) -> dict[str, Any]:
+    """A statement's quarter profit and revenue, checked. Returns the figures to store, the cause of a misfit and a note."""
+    out: dict[str, Any] = {"net_income": ni, "revenue": rev, "cause": None, "note": None, "statement_ni": ni, "statement_revenue": rev}
+    ok = ni_fits(ni, eps, shares)
+    if ok is False:
+        implied = eps * shares                               # type: ignore[operator]
+        r = ni / implied                                     # type: ignore[operator]
+        cause = next((c for k, c in CAUSES if r > 0 and abs(r / k - 1) <= 0.2), "a figure that doesn't match the EPS")
+        out.update(net_income=implied, cause=cause,
+                   note=f"net profit from EPS x shares ({_amount(implied)}); the statement's {_amount(ni)} looked like {cause}")
+        cumulative = cause in ("the 6-month total", "the 9-month total", "the 12-month total")
+        if rev is not None and recent_rev and ((cumulative and rev >= 1.6 * recent_rev) or rev <= 0.01 * recent_rev):
+            out["revenue"] = None                            # the same column: left for TradingView to fill
+            out["note"] += "; its revenue was dropped for the same reason"
+    elif rev is not None and recent_rev and rev <= 0.01 * recent_rev:
+        out.update(revenue=None, note="revenue dropped: it looked like a figure in Rs '000")
+    return out
+
+
+def repair_quarter_figures(force: bool = False) -> dict[str, Any]:
+    """Once: check every statement-read quarter's profit against its EPS and fix the ones that don't fit."""
+    with SessionLocal.begin() as s:
+        if not force and s.get(Preference, REPAIR_KEY) is not None:
+            return {"skipped": True}
+        fixed: list[dict[str, Any]] = []
+        shares: dict[str, float | None] = {}
+        for q in s.scalars(select(EarningsQuarter).where(EarningsQuarter.source == "pdf", EarningsQuarter.eps.is_not(None))):
+            if q.symbol not in shares:
+                shares[q.symbol] = implied_shares(s, q.symbol)
+            fit = fit_figures(q.net_income, q.revenue, q.eps, shares[q.symbol], recent_revenue(s, q.symbol, q.period_end))
+            if fit["note"] is None:
+                continue
+            fixed.append({"symbol": q.symbol, "period": str(q.period_end), "was": q.net_income, "now": fit["net_income"], "cause": fit["cause"]})
+            d = dict(q.detail or {})
+            d.update(statement_ni=q.net_income, statement_revenue=q.revenue, ni_basis="eps_x_shares" if fit["cause"] else d.get("ni_basis"), ni_note=fit["note"])
+            q.net_income, q.revenue, q.detail = fit["net_income"], fit["revenue"], d
+            q.check = (f"{q.check}; {fit['note']}" if q.check else fit["note"])[:300]
+            q.updated_at = datetime.utcnow()
+        pref = s.get(Preference, REPAIR_KEY) or Preference(key=REPAIR_KEY, value=None)
+        pref.value = {"at": datetime.utcnow().isoformat(), "fixed": len(fixed)}
+        s.add(pref)
+    if fixed:
+        log.info("quarter figures repaired: %d %s", len(fixed), [(f["symbol"], f["period"], f["cause"]) for f in fixed])
+    return {"fixed": fixed}
+
+
 def report_period(rep: FinancialReport) -> date | None:
     d = period_from_title(rep.title or "")[0]
     if d is None and rep.period_date:
@@ -321,6 +419,10 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
     quarter_col = bool(figs.get("column") and "Group" in figs["column"] and "quarter" in figs["column"])
     ni = figs["fields"].get("net_profit") if quarter_col else None
     rev = figs["fields"].get("revenue") if quarter_col else None
+    fit: dict[str, Any] = {"note": None}
+    if res["eps"] is not None and (ni is not None or rev is not None):    # a 6- / 9-month total or Rs '000 figure is caught here
+        fit = fit_figures(ni, rev, res["eps"], implied_shares(s, rep.symbol), recent_revenue(s, rep.symbol, period))
+        ni, rev = fit["net_income"], fit["revenue"]
     q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == rep.symbol, EarningsQuarter.period_end == period))
     detail = {"basis": res.get("basis"), "evidence": res.get("evidence"), "agree": res.get("agree"), "note": res.get("note"),
               "url": base["url"], "title": rep.title, "candidates": res.get("candidates")}
@@ -332,6 +434,9 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
             q.revenue = rev if rev is not None else q.revenue
             q.check = (res.get("note") or ("read from the statement, confirmed by " + (f"{res['agree']} columns" if res["agree"] > 1 else "the prior-year column"))
                        if res["status"] == "verified" else res.get("note") or "no column matched known history: check against the PDF")[:300]
+            if fit["note"]:
+                q.check = f"{q.check}; {fit['note']}"[:300]
+                detail.update(statement_ni=fit.get("statement_ni"), ni_basis="eps_x_shares" if fit.get("cause") else None, ni_note=fit["note"])
             q.detail, q.updated_at = detail, datetime.utcnow()
             s.add(q)
         elif q.source == "tv" and q.eps is not None and _differs(q.eps, res["eps"]):
@@ -547,6 +652,10 @@ def catch_up(prices: bool = True) -> dict[str, Any]:
     except Exception as exc:
         log.warning("TradingView earnings history failed: %s", exc)
         out["tv_error"] = str(exc)[:200]
+    try:                                       # once: statement profits that don't fit their EPS (6- / 9-month totals, Rs '000)
+        out["figures_repair"] = len(repair_quarter_figures().get("fixed", []))
+    except Exception as exc:
+        log.warning("quarter figure repair failed: %s", exc)
     out["read"] = read_new()
     out["lists"] = list_reports()
     out["read"] += read_new()                  # recent statements the per-company lists added

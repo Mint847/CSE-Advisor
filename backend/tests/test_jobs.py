@@ -150,6 +150,15 @@ def _stub_run(monkeypatch, failing=()):
     monkeypatch.setattr(ingest, "upsert_security", ok("info", None))                  # the nightly company-info refresh: no network
     from cse_advisor import lk_isb
     monkeypatch.setattr(lk_isb, "update", ok("isb", {"updated": 7, "failed": []}))           # no network
+    monkeypatch.setattr(lk_isb, "discover", ok("isb_discover", {"bonds": 0}))
+    from cse_advisor import dividends, drivers, fxcom, instruments, lk_curve                # no network (TradingView, cse.lk): a slow site hung the test
+    monkeypatch.setattr(dividends, "poll_recent", ok("corp_events", 0))
+    monkeypatch.setattr(dividends, "backfill", ok("corp_backfill", {}))
+    monkeypatch.setattr(fxcom, "top_up", ok("fxcom", {}))
+    monkeypatch.setattr(drivers, "poll", ok("drivers", {}))
+    monkeypatch.setattr(instruments, "update_all", ok("instruments", {}))
+    monkeypatch.setattr(lk_curve, "update", ok("curve", {"curve": {"days": 1}}))
+    monkeypatch.setattr(lk_curve, "discover", ok("curve_discover", {"bonds": 0}))
     from cse_advisor import earnings_data                                              # no network, no real database
     monkeypatch.setattr(earnings_data, "record_closes", ok("closes", 0))
     monkeypatch.setattr(earnings_data, "tv_top_up", ok("tv", {"skipped": "test"}))

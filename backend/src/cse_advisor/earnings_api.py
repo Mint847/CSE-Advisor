@@ -20,6 +20,15 @@ def _live_price(symbol: str) -> float | None:
     return today_price(symbol)
 
 
+@router.get("/api/stocks/{symbol}/fiscal")
+def stock_fiscal(symbol: str, _: User = Depends(current_user)) -> dict[str, Any]:
+    """The fiscal-year view on the Fundamentals tab: Q1-Q4 by fiscal year, the year so far, records, margins."""
+    from .analysis import fiscal
+    from .engine import _jsonable
+    with SessionLocal() as s:
+        return _jsonable(fiscal.view(s, symbol.upper()))
+
+
 @router.get("/api/stocks/{symbol}/earnings")
 def stock_earnings(symbol: str, pe: list[float] = Query(default=[]), _: User = Depends(current_user)) -> dict[str, Any]:
     from .analysis import earnings

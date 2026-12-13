@@ -16,6 +16,7 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     from cse_advisor import instruments, instruments_api
     from cse_advisor import admin_prices, econ_api, lk_econ, releases
     from cse_advisor import lk_imf, lk_isb
+    from cse_advisor import earnings_api, earnings_data
     from cse_advisor.db import Base
     import pandas as _pd
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -23,7 +24,7 @@ def _world_modules_use_a_test_database(monkeypatch, tmp_path):
     S = sessionmaker(bind=eng, expire_on_commit=False)
     for mod in (world_earnings, world_alerts, ipo_watch, lk_rates, rates_alerts, rates_study, world_live, rates_sensitivity, dividends, insiders, flows, drivers, fxcom,
                 llm, notify, brief, ask, factor_links, impact_alerts, policy, cashflow_data, value_store, lk_curve, lk_ratings,
-                instruments, instruments_api, admin_prices, econ_api, lk_econ, releases, lk_imf, lk_isb):
+                instruments, instruments_api, admin_prices, econ_api, lk_econ, releases, lk_imf, lk_isb, earnings_api, earnings_data):
         monkeypatch.setattr(mod, "SessionLocal", S)
     monkeypatch.setattr(instruments, "fetch", lambda code, n, retry_after=0: _pd.DataFrame())   # never TradingView from a test
     monkeypatch.setattr(instruments, "_scan", lambda tv: None)

@@ -308,6 +308,25 @@ export interface Intrinsic {
   /** What bear / bull change against the base: growth years 1-5, cost of equity and terminal growth, in percentage points. */
   scenario?: { g1_pp: number; ke_pp: number; tg_pp: number }
 }
+/** Fiscal-year view of a company's quarters (Fundamentals: year so far, quarters by year, records, margins). Changes are fractions. */
+export type FiscalMetric = 'net_income' | 'revenue' | 'eps'
+export interface FiscalCell { period: string; label: string; value: number; change: number | null; source: string; derived: boolean; unconfirmed: boolean }
+export interface FiscalYear { fy: string; y_end: number; quarters: (FiscalCell | null)[]; complete: boolean; total: number | null; change: number | null }
+export interface FiscalGrid { metric: FiscalMetric; label: string; q_months: string[]; years: FiscalYear[]; all_years: number }
+export interface FiscalProgress { fy: string; quarters_done: number; done: number[]; span: string; ytd: number; gaps: boolean; last_fy: string | null
+  ly_same: number | null; change: number | null; ly_total: number | null; of_last: number | null; needs: number | null; ly_rest: number | null
+  needs_vs_ly_rest: number | null; pace_seasonal: number | null; pace_simple: number | null; status: 'ahead' | 'behind' | 'beaten' | 'complete' | null; text: string[] }
+export interface FiscalRecords { metric: FiscalMetric; since: string; quarters: number
+  record_quarter: { label: string; value: number; is_latest: boolean }; latest: { label: string; value: number; rank: number; of: number }
+  best_same_quarter: { label: string; value: number; is_latest: boolean; fq: number; of: number }
+  record_year: { fy: string; value: number; is_latest: boolean } | null
+  streak_up: number; streak_down: number; grew_last8: number; last8_of: number }
+export interface FiscalMarginPoint { period: string; label: string; margin: number; derived: boolean }
+export interface FiscalMargins { points: FiscalMarginPoint[]; average: number; latest: number; latest_label: string; vs_average_pp: number; year_ago: number | null
+  best: { label: string; margin: number }; worst: { label: string; margin: number }; note: string | null }
+export interface FiscalMetricView { grid: FiscalGrid; progress: FiscalProgress | null; records: FiscalRecords | null }
+export interface Fiscal { symbol: string; fy_end_month: number; fy_assumed: boolean; quarters: number; q_months: string[]
+  metrics: Partial<Record<FiscalMetric, FiscalMetricView>>; margins: FiscalMargins | null; data_notes: string[]; reason?: string }
 export interface IntrinsicOverrides { erp?: number; g1?: number; tg?: number; beta?: number }
 export interface ValueStudyStats { years: number; n: number; from?: number; to?: number; groups?: { group: string; mean: number }[]; spread?: number; t?: number | null
   hit_years?: number; early?: number | null; held_out?: number; held_out_years?: number[]; by_year?: Record<string, number>; held?: boolean }
@@ -1010,6 +1029,7 @@ export const api = {
     const q = Object.entries(o).filter(([, v]) => v != null && Number.isFinite(v)).map(([k, v]) => `${k}=${v}`).join('&')
     return req<Intrinsic>(`/api/stocks/${s}/intrinsic${q ? '?' + q : ''}`)
   },
+  fiscal: (s: string) => req<Fiscal>(`/api/stocks/${s}/fiscal`),
   readCashflows: (s: string) => req<{ read: number; verified: number; more: boolean }>(`/api/stocks/${s}/cashflow/read`, { method: 'POST' }),
   routedStudy: () => req<{ result: RoutedStudy | null; running: boolean; error: string | null }>('/api/lab/routed'),
   valueStudy: () => req<{ result: ValueStudy | null; running: boolean; error: string | null }>('/api/lab/value'),
