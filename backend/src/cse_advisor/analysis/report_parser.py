@@ -18,7 +18,7 @@ from typing import Any
 
 MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
                                       "september", "october", "november", "december"], 1)}
-NUM = re.compile(r"(?<![\w.])\(?\d[\d,]*(?:\.\d+)?\)?(?![\w])|(?<!\S)-(?!\S)(?=\s*(?:[-(\d>]|$))|>100")
+NUM = re.compile(r"(?<![\w.])\(?\d[\d,]*(?:\.\d+)?\)?(?![\w])|(?<!\S)-(?!\S)(?=\s*(?:[-\d>]|\((?=[\d.])|$))|>100")
 YEARISH = re.compile(r"\b20\d\d\b|\b\d{2}[./-]\d{2}[./-]20\d\d\b|\b\d{1,2}-[A-Za-z]{3}-\d{2}\b")
 UNIT = re.compile(r"(?:Rs|LKR)\.?\s*'?\s*000|Rs\s000|'000s?", re.I)
 PCT = re.compile(r"(?<!\S)(%|Change|Variance)(?!\S)", re.I)
@@ -26,6 +26,64 @@ Q_WORDS = re.compile(r"quarter\s+ended|three\s+months|3\s+months", re.I)
 C_WORDS = re.compile(r"(six|nine|twelve)\s+months|half[\s-]+year|year\s+ended|cumulative", re.I)
 ENTITY = re.compile(r"\b(Group|Consolidated|Company|Bank)\b")
 ANNOTATION = re.compile(r"\((?:restated|reclassified|re-stated|note)[^)]*\)", re.I)
+
+
+# ---------------------------------------------------------------- which periods a statement covers (14 Dec 2026)
+# An interim statement may print the quarter alone (3 months), the quarter and the year to date (3 and 6 months), or the
+# year to date only ("For the period ended 30th September": six months for a March year-end, DIST Sep 2026). The words
+# are looked for around the income statement (the EPS line), not in the notes, where "year ended" means the annual report.
+SPAN_WORDS = ((3, re.compile(r"three\s+months|\b0?3\s+months|\bquarter\s+ended|\bquarter\b", re.I)),
+              (6, re.compile(r"six\s+months|\b0?6\s+months|half[\s-]*year", re.I)),
+              (9, re.compile(r"nine\s+months|\b0?9\s+months", re.I)),
+              (12, re.compile(r"twelve\s+months|\b12\s+months|year\s+ended|for\s+the\s+year\b", re.I)))
+PERIOD_ENDED = re.compile(r"(for\s+the\s+)?period\s+ended|period\s+from", re.I)
+EPS_LINE = re.compile(r"(earnings?|loss)\s*(/\s*\(?(loss|earnings?)\)?)?\s*per\s*(ordinary\s*)?share|\bEPS\b", re.I)
+
+
+def ytd_months(period: date, fy_month: int) -> int:
+    """Months from the start of the fiscal year to `period` (3, 6, 9 or 12)."""
+    return ((period.month - fy_month - 1) % 12) // 3 * 3 + 3
+
+
+def statement_spans(text: str, period: date | None, fy_month: int) -> dict[str, Any]:
+    """Which periods the statement's income page prints: {"spans": [3, 6], "ytd_months": 6, "quarter": True, "ytd": True,
+    "kind": "quarter_and_ytd" | "quarter_only" | "ytd_only" | "unknown", "words": human-readable}."""
+    lines = [ln.strip() for ln in text.splitlines()]
+    eps_at = [i for i, ln in enumerate(lines) if EPS_LINE.search(ln) and not re.search(r"net\s+assets?|dividends?\s+per", ln, re.I)]
+    ym = ytd_months(period, fy_month) if period else None
+    spans: set[int] = set()
+    period_ended = False
+    for i in eps_at[:4]:                                   # the income statement(s): headers above, or (in some PDFs) below
+        for ln in lines[max(0, i - 90): i + 60]:
+            if len(ln) > 160:                               # a sentence in the notes, not a column header
+                continue
+            hit = False
+            for months, rx in SPAN_WORDS:
+                if rx.search(ln):
+                    spans.add(months)
+                    hit = True
+            # "For the Period ended 30th September" on its own page (DIST: six months on page 1, the quarter on page 2)
+            period_ended |= bool(PERIOD_ENDED.search(ln)) and not hit
+    if ym is not None and ym != 12:
+        spans.discard(12)                                  # "year ended 31 March" beside a mid-year column is the comparative
+    if ym is not None and period_ended:
+        spans.add(ym)                                      # "for the period ended 30 September": the year to date
+    has_q = 3 in spans
+    has_ytd = ym is not None and (ym in spans)
+    if ym == 3:
+        kind = "quarter_only" if spans or period_ended else "unknown"
+        has_q = has_ytd = kind != "unknown"
+    elif has_q and has_ytd:
+        kind = "quarter_and_ytd"
+    elif has_q:
+        kind = "quarter_only"
+    elif has_ytd:
+        kind = "ytd_only"
+    else:
+        kind = "unknown"
+    words = {"quarter_and_ytd": f"3-month and {ym}-month columns", "quarter_only": "3-month (quarter) columns",
+             "ytd_only": f"{ym}-month (year-to-date) columns only", "unknown": "period columns not identified"}[kind]
+    return {"spans": sorted(spans), "ytd_months": ym, "quarter": has_q, "ytd": has_ytd, "kind": kind, "words": words}
 
 
 def period_from_title(title: str) -> tuple[date | None, str]:
@@ -125,12 +183,28 @@ class Table:
         # period and entity order, from the best header / footer line of the same page
         self.periods: list[str] = []
         self.entities: list[str] = []
+
+        def seq_of(x: str) -> list[str]:
+            q = [(m.start(), "Q") for m in Q_WORDS.finditer(x)]
+            c = [(m.start(), "C") for m in C_WORDS.finditer(x)]
+            if not q and not c and PERIOD_ENDED.search(x):            # "For the Period ended 30th September": year to date
+                c = [(PERIOD_ENDED.search(x).start(), "C")]
+            return [p for _, p in sorted(q + c)]
+        # the nearest period header above the row wins (DIST prints the half year on page 1 and the quarter on page 2, and a
+        # page's text can run into the next one); only when there is none above, the best line of the surrounding page
+        for j in range(at, max(-1, at - 45), -1):
+            if lines[j].startswith("=== PAGE"):
+                break
+            s = seq_of(lines[j])
+            if s and len(lines[j]) <= 160:
+                self.periods = s
+                break
         for x in page:
             if x.startswith("=== PAGE"):
                 continue
-            seq = sorted([(m.start(), "Q") for m in Q_WORDS.finditer(x)] + [(m.start(), "C") for m in C_WORDS.finditer(x)])
-            if len(seq) > len(self.periods):
-                self.periods = [p for _, p in seq]
+            s = seq_of(x)
+            if not self.periods and len(s) > 0 and len(x) <= 160:
+                self.periods = s
             ents = [("G" if m.group(1) in ("Group", "Consolidated") else "S") for m in ENTITY.finditer(x)]
             if len(ents) >= 2 and len(set(ents)) == 2 and len(x.split()) <= 6 and len(ents) > len(self.entities):
                 self.entities = ents
@@ -201,7 +275,11 @@ def _value(lines: list[str], i: int, kind: str, tables: dict[int, Table]) -> tup
     return c * sc, (pv * sc if pv is not None else None), desc
 
 
-def extract_figures(text: str, title: str = "") -> dict[str, Any]:
+def extract_figures(text: str, title: str = "", ytd_months: int | None = None) -> dict[str, Any]:
+    """The statement's key figures. `ytd_months` (from `statement_spans`): when the year to date is longer than a quarter,
+    a 3-month column found later replaces a year-to-date figure found first (DIST: six months on page 1, the quarter on
+    page 2). Without it, the first figure found is kept (as before)."""
+    prefer_q = ytd_months is not None and ytd_months > 3
     lines = [ln.rstrip() for ln in text.splitlines()]
     period_end, ptype = period_from_title(title)
     fields: dict[str, float] = {}
@@ -212,11 +290,15 @@ def extract_figures(text: str, title: str = "") -> dict[str, Any]:
     found_pl = None
 
     def take(name: str, i: int, kind: str) -> bool:
-        if name in fields:
+        if name in fields and (not prefer_q or "quarter" in desc_used.get(name, "")):
             return True
         got = _value(lines, i, kind, tables)
         if not got:
             return False
+        if name in fields and "quarter" not in got[2]:
+            return True                                   # keep the first; only a quarter column replaces a year-to-date one
+        if name in fields and "Group" not in got[2] and "Group" in desc_used.get(name, ""):
+            return True                                   # the company's own quarter doesn't replace the group's figure
         fields[name], pv, desc_used[name] = got
         if pv is not None:
             prior[name] = pv
@@ -231,12 +313,12 @@ def extract_figures(text: str, title: str = "") -> dict[str, Any]:
                 if take(name, i, kind) and found_pl is None:
                     found_pl = i
         # profit attributable: the line after an "attributable to" heading, or a one-line form
-        if ATTRIB.match(ln) and split_line(ln)[1] and "net_profit" not in fields:
+        if ATTRIB.match(ln) and split_line(ln)[1] and ("net_profit" not in fields or prefer_q and "quarter" not in desc_used.get("net_profit", "")):
             one_line = "attributable" in low
             heading = next((stripped[j].lower() for j in range(i - 1, max(-1, i - 4), -1) if "attributable" in stripped[j].lower()), None)
             if one_line or (heading is not None and "comprehensive" not in heading):
                 take("net_profit", i, "money")
-        if EPS_HDR.search(ln) and "eps" not in fields:
+        if EPS_HDR.search(ln) and ("eps" not in fields or prefer_q and "quarter" not in desc_used.get("eps", "")):
             for j in range(i, min(len(stripped), i + 4)):
                 # "Earnings per share (Rs) (Restated -2025) 0.22 (3.51)": the year in a note is not a figure (DOCK, Jun 2026)
                 cleaned = ANNOTATION.sub(" ", lines[j])
@@ -278,8 +360,10 @@ def extract_figures(text: str, title: str = "") -> dict[str, Any]:
                                                ("total_equity", "equity_attrib" if "equity_attrib" in fields else "total_equity"),
                                                ("total_liabilities", "total_liabilities"), ("nav_per_share", "nav_per_share")) if evidence.get(src)}
     column = desc_used.get("net_profit") or desc_used.get("profit_period") or desc_used.get("eps")
+    columns = {"net_profit": desc_used.get("net_profit") or desc_used.get("profit_period"),
+               "revenue": desc_used.get("revenue_bank" if bank else "revenue"), "eps": desc_used.get("eps")}
     return {"period_end": period_end, "period_type": ptype, "bank": bank, "fields": out_fields,
-            "prior": {k: v for k, v in prior_fields.items() if v is not None}, "evidence": ev, "column": column,
+            "prior": {k: v for k, v in prior_fields.items() if v is not None}, "evidence": ev, "column": column, "columns": columns,
             "text_chars": len(text)}
 
 

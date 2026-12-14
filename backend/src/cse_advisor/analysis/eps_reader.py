@@ -22,6 +22,9 @@ from typing import Any
 EPS_LABEL = re.compile(r"(earn\w*|profit|loss|deficit)[\s/(),]*(\(?(loss|earnings?|profit|deficit)\)?[\s/()]*)?\s*per\s+(ordinary\s+)?share|\bEPS\b", re.I)
 NOT_EPS = re.compile(r"net\s+assets?|dividends?\s+per|\bNAV\b|market\s+price|price\s+per\s+share|book\s+value|diluted\s*-\s*-", re.I)
 NOTE = re.compile(r"\(?\bnotes?[\s.-]*\d+(\.\d+)*\)?", re.I)
+# a lone dash followed by words is part of the label ("Basic Earnings Per Share - Rs. 0.28", "- From continuing operations"),
+# not a nil figure: LWL's statements read as 0 because of it (14 Dec 2026)
+LABEL_DASH = re.compile(r"(?<!\S)-(?=\s*\(?[A-Za-z])")
 TOKEN = re.compile(r"(?<![\w.])\(?-?\d[\d,]*(?:\.\d+)?\)?%?(?![\w])|(?<!\S)-(?!\S)")
 
 
@@ -49,7 +52,7 @@ def _num(tok: str) -> float | None:
 
 
 def _tokens(line: str) -> list[float]:
-    line = NOTE.sub(" ", line)
+    line = LABEL_DASH.sub(" ", NOTE.sub(" ", line))
     out = []
     for m in TOKEN.finditer(line):
         t = m.group(0)
@@ -70,16 +73,23 @@ def eps_rows(text: str) -> list[tuple[str, list[float]]]:
             continue
         nums = _tokens(ln)
         ev = ln
-        j = i + 1
-        while len(nums) < 2 and j < min(len(lines), i + 4):
+        j, seen = i + 1, 0
+        vertical = not nums                     # figures printed one per line under the label (LWL, Mar 2026)
+        # blank lines don't count; a vertical block is read to its end (up to 12 figures), else up to 2 figures
+        while j < min(len(lines), i + 40) and seen < (14 if vertical else 3):
             nxt = lines[j]
+            j += 1
+            if not nxt:
+                continue
+            seen += 1
             if NOT_EPS.search(nxt) or nxt.startswith("==="):
                 break
             more = _tokens(nxt)
             if more:
                 nums += more
                 ev += " | " + nxt
-            j += 1
+            if len(nums) >= (12 if vertical else 2) or (vertical and len(nums) >= 2 and not more and re.search(r"[A-Za-z]{3,}", nxt)):
+                break
         if len(nums) >= 2:
             rows.append((ev[:240], nums))
         # a "Basic ... / Diluted ..." pair under one heading: the next line may be its own row
@@ -97,11 +107,14 @@ def _close(x: float, ref: float) -> bool:
     return abs(x - ref) <= max(0.006 * abs(ref), 0.0101)
 
 
-def read_quarter_eps(text: str, period: date, history: dict[date, float]) -> dict[str, Any]:
+def read_quarter_eps(text: str, period: date, history: dict[date, float], ytd_only: bool = False) -> dict[str, Any]:
     """EPS for the quarter ending `period`. `history`: known quarterly EPS by quarter-end (the period itself excluded).
+    `ytd_only`: the statement prints only year-to-date columns (e.g. six months, no three-month column), so a figure is
+    never taken as the quarter's own: only a year-to-date figure less the year's earlier quarters counts.
 
     Returns {status: verified | unverified | no_eps | unreadable, eps, basis, prior (same quarter last year), evidence,
-    agree (how many independent columns gave the same number), candidates}."""
+    agree (how many independent columns gave the same number), candidates, ytd_eps / ytd_months when the statement's
+    year-to-date EPS was recognised}."""
     if len(text) < 2000:
         return {"status": "unreadable", "eps": None, "basis": None, "prior": history.get(q_back(period, 4)), "evidence": None, "agree": 0}
     rows = eps_rows(text)
@@ -109,6 +122,7 @@ def read_quarter_eps(text: str, period: date, history: dict[date, float]) -> dic
         return {"status": "no_eps", "eps": None, "basis": None, "prior": history.get(q_back(period, 4)), "evidence": None, "agree": 0}
     prior = history.get(q_back(period, 4))
     found: list[dict[str, Any]] = []
+    ytds: list[dict[str, Any]] = []            # year-to-date EPS recognised by last year's matching total (this year's earlier quarters may be unknown)
     order = 0
     for ev, nums in rows:
         for gap in (1, 2):
@@ -120,12 +134,27 @@ def read_quarter_eps(text: str, period: date, history: dict[date, float]) -> dic
                 for k in (2, 3, 4):
                     last = [history.get(q_back(period, 4 + j)) for j in range(k)]
                     now = [history.get(q_back(period, j)) for j in range(1, k)]
-                    if None in last or None in now:
+                    if None in last:
+                        continue
+                    if None in now:
+                        if abs(sum(last)) >= 0.05 and _close(pv, sum(last)):
+                            ytds.append({"cumulative": round(cur, 4), "months": 3 * k, "order": order})
                         continue
                     if abs(sum(last)) >= 0.05 and _close(pv, sum(last)):
                         found.append({"eps": round(cur - sum(now), 4), "kind": "derived", "basis": f"{3 * k}-month figure less earlier quarters",
                                       "gap": gap, "order": order, "evidence": ev, "cumulative": round(cur, 4)})
+    if ytd_only:
+        found = [f for f in found if f["kind"] == "derived"]
     if not found:
+        if ytd_only:
+            return {"status": "no_eps", "eps": None, "basis": None, "prior": prior, "evidence": rows[0][0], "agree": 0,
+                    "note": "the statement gives only year-to-date figures and the year's earlier quarters are not known yet"}
+        adj = _adjusted(rows, history, period, prior)
+        if adj:
+            return {"status": "verified", "eps": adj["eps"], "basis": "3-month column (earlier EPS since adjusted for a share issue)",
+                    "prior": prior, "evidence": adj["evidence"], "agree": 2, "candidates": [adj["eps"]],
+                    "note": f"the statement's earlier EPS figures are {adj['factor']:.3f}x the known ones (adjusted since for a rights / bonus issue)",
+                    "ytd_eps": adj["ytd"], "ytd_months": adj["ytd_months"]}
         return _fallback(rows, history, period, prior)
     # The statement's own 3-month column is the authority; a cumulative figure minus earlier quarters leans on history
     # that may since have been restated, so it only confirms (or stands in when no 3-month column matched).
@@ -157,6 +186,12 @@ def read_quarter_eps(text: str, period: date, history: dict[date, float]) -> dic
            "evidence": pick["evidence"], "agree": agree, "candidates": [min(g, key=lambda x: x["order"])["eps"] for g in groups[:4]]}
     if "cumulative" in pick:
         out["cumulative"] = pick["cumulative"]
+    if derived:                                  # the statement's year-to-date EPS (it can correct an earlier quarter)
+        d0 = min(derived, key=lambda x: x["order"])
+        out["ytd_eps"], out["ytd_months"] = d0["cumulative"], int(d0["basis"].split("-")[0])
+    elif ytds:
+        y0 = min(ytds, key=lambda x: x["order"])
+        out["ytd_eps"], out["ytd_months"] = y0["cumulative"], y0["months"]
     if notes:
         out["note"] = "; ".join(notes)
     return out
@@ -172,6 +207,30 @@ def _cluster(fs: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
         g = next((g for g in groups if _same(g[0]["eps"], f["eps"])), None)
         (g.append(f) if g is not None else groups.append([f]))
     return groups
+
+
+def _adjusted(rows: list[tuple[str, list[float]]], history: dict[date, float], period: date, prior: float | None) -> dict[str, Any] | None:
+    """Known history restated for a share issue since: TradingView adjusts past EPS for rights / bonus issues, the statement
+    prints the figures as first reported (LWL Sep 2026: prior-year quarter 1.04 vs 1.0277 known, six months 1.15 vs 1.1349).
+    Accepted only when two columns of one row, the prior-year quarter and the prior-year year to date, differ from the
+    known figures by the same factor (within 0.4%), between 0.8 and 1.25."""
+    if prior is None or abs(prior) < 0.05:
+        return None
+    for ev, nums in rows:
+        for gap in (1, 2):
+            for i in range(len(nums) - gap):
+                cur, pv = nums[i], nums[i + gap]
+                f = pv / prior
+                if not 0.8 <= f <= 1.25 or abs(f - 1) < 0.002:
+                    continue
+                for k in (2, 3, 4):
+                    last = [history.get(q_back(period, 4 + j)) for j in range(k)]
+                    if None in last or abs(sum(last)) < 0.05:
+                        continue
+                    for a in range(len(nums) - gap):
+                        if a != i and abs(nums[a + gap] / sum(last) - f) <= 0.004 * f:
+                            return {"eps": round(cur, 4), "factor": f, "ytd": round(nums[a], 4), "ytd_months": 3 * k, "evidence": ev}
+    return None
 
 
 def _fallback(rows: list[tuple[str, list[float]]], history: dict[date, float], period: date, prior: float | None) -> dict[str, Any]:

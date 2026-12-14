@@ -73,9 +73,10 @@ def test_implied_shares_from_tradingview_quarters_else_the_share_count(S):
 
 # ---------------------------------------------------------------- where it is applied
 def test_a_new_statement_with_the_six_month_profit_stores_the_quarter(S, monkeypatch):
-    monkeypatch.setattr(E, "read_quarter_eps", lambda text, period, hist: {"eps": 0.8338, "status": "verified", "agree": 2, "note": None})
-    monkeypatch.setattr(E, "extract_figures", lambda text, title: {"fields": {"net_profit": 7.799758e9, "revenue": 15.26e9},
-                                                                   "column": "Group quarter 2026"})
+    monkeypatch.setattr(E, "read_quarter_eps", lambda text, period, hist, **kw: {"eps": 0.8338, "status": "verified", "agree": 2, "note": None})
+    # the old misread: the six-month column taken as the quarter's (the column check now catches it first; this is the backstop)
+    monkeypatch.setattr(E, "extract_figures", lambda text, title, *a: {"fields": {"net_profit": 7.799758e9, "revenue": 15.26e9},
+                                                                       "column": "Group · quarter", "columns": {"net_profit": "Group · quarter", "revenue": "Group · quarter"}})
     monkeypatch.setattr(E.cashflow_data, "read_report", lambda s, rep, text: None)
     with S.begin() as s:
         dist_history(s)

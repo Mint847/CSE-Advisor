@@ -93,8 +93,8 @@ def scored(events: list[RateEvent]) -> list[dict[str, Any]]:
     return out
 
 
-def recent(s: Session, days: int = 120) -> list[dict[str, Any]]:
-    since = (date.today() - timedelta(days=days)).isoformat()
+def recent(s: Session, days: int = 120, today: date | None = None) -> list[dict[str, Any]]:
+    since = ((today or date.today()) - timedelta(days=days)).isoformat()
     return [r for r in reversed(scored(_released(s))) if r["date"] >= since]
 
 

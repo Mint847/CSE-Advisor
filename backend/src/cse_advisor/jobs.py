@@ -175,6 +175,7 @@ def run_eod(notify: bool = True, only: list[str] | None = None, late: str | None
             with SessionLocal.begin() as s:
                 out["closes"] = earnings_data.record_closes(s)
             out["earnings"] = {"tv": earnings_data.tv_top_up(), "read": earnings_data.read_new()}
+            out["earnings"]["gaps"] = earnings_data.fill_gaps()   # quarters TradingView hasn't got: their statements
             with SessionLocal.begin() as s:
                 out["earnings"]["release_dates"] = earnings_data.link_release_dates(s)
             if notify:                                     # the watcher normally got there first: this only catches what it missed

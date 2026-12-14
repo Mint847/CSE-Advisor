@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from . import cashflow_data
 from .analysis.eps_reader import q_back, read_quarter_eps
-from .analysis.report_parser import extract_figures, period_from_title
+from .analysis.report_parser import extract_figures, period_from_title, statement_spans
 from .cse_client import client, ms_to_local
 from .db import (EarningsCompany, EarningsQuarter, FinancialReport, ListedMeta, MarketClose, Preference, SessionLocal,
                  Security)
@@ -338,14 +338,24 @@ def ni_fits(ni: float | None, eps: float | None, shares: float | None) -> bool |
 
 
 def fit_figures(ni: float | None, rev: float | None, eps: float | None, shares: float | None,
-                recent_rev: float | None) -> dict[str, Any]:
-    """A statement's quarter profit and revenue, checked. Returns the figures to store, the cause of a misfit and a note."""
+                recent_rev: float | None, eps_checked: bool = True) -> dict[str, Any]:
+    """A statement's quarter profit and revenue, checked. Returns the figures to store, the cause of a misfit and a note.
+    `eps_checked` False: the EPS could not be matched to known history, so when the profit fits no known slip (a 6- / 9-month
+    total, Rs '000) the profit wins and the EPS is worked out from it (`eps` in the result; LWL Jun 2026 printed 1.82 against
+    a profit of 288.1 mn on 273 m shares, 1.06: the figure the next statement's six months confirm)."""
     out: dict[str, Any] = {"net_income": ni, "revenue": rev, "cause": None, "note": None, "statement_ni": ni, "statement_revenue": rev}
     ok = ni_fits(ni, eps, shares)
     if ok is False:
         implied = eps * shares                               # type: ignore[operator]
         r = ni / implied                                     # type: ignore[operator]
-        cause = next((c for k, c in CAUSES if r > 0 and abs(r / k - 1) <= 0.2), "a figure that doesn't match the EPS")
+        cause = next((c for k, c in CAUSES if r > 0 and abs(r / k - 1) <= 0.2), None)
+        if cause is None and not eps_checked:
+            e = round(ni / shares, 4)                        # type: ignore[operator]
+            out.update(eps=e, cause="eps_from_profit",
+                       note=f"EPS worked out from the profit ({_amount(ni)} / {shares / 1e6:,.0f} m shares = {e:.2f}); "     # type: ignore[operator]
+                            f"the printed EPS {eps:g} doesn't fit it")
+            return out
+        cause = cause or "a figure that doesn't match the EPS"
         out.update(net_income=implied, cause=cause,
                    note=f"net profit from EPS x shares ({_amount(implied)}); the statement's {_amount(ni)} looked like {cause}")
         cumulative = cause in ("the 6-month total", "the 9-month total", "the 12-month total")
@@ -397,9 +407,99 @@ def report_url(rep: FinancialReport) -> str:
     return "https://cdn.cse.lk/" + (rep.path or "").lstrip("/")
 
 
+NAV_CENTS_NOTE = "printed {p:g}: read as cents, Rs {v:g} (it is about 100x the {ref})"
+
+
+def nav_scaled(nav: float, refs: list[tuple[str, float | None]]) -> tuple[float, str | None]:
+    """A net-assets-per-share figure printed in cents (LWL Sep 2026: "Net Asset Value Per Share (Rs.) 2882" = Rs 28.82, which
+    gave a P/BV of 0.0135). `refs`: (name, value) yardsticks in order of trust: equity / shares from the same statement,
+    the previous quarter's NAV, the share price. The first one present decides."""
+    for name, ref in refs:
+        if not ref or ref <= 0 or nav <= 0:
+            continue
+        r = nav / ref
+        if name == "the share price":
+            if r >= 50 and 0.03 <= (nav / 100) / ref <= 30:
+                return nav / 100, NAV_CENTS_NOTE.format(p=nav, v=nav / 100, ref=name)
+            return nav, None
+        if 50 <= r <= 200:
+            return nav / 100, NAV_CENTS_NOTE.format(p=nav, v=nav / 100, ref=name)
+        return nav, None
+    return nav, None
+
+
+def last_close(s: Session, symbol: str) -> float | None:
+    return s.scalar(select(MarketClose.close).where(MarketClose.symbol == symbol).order_by(MarketClose.date.desc()).limit(1))
+
+
+def _earlier_quarters(s: Session, symbol: str, period: date, ytd_months: int | None) -> list[EarningsQuarter | None]:
+    """The fiscal year's quarters before `period` (none for a first quarter)."""
+    n = max(0, (ytd_months or 3) // 3 - 1)
+    return [s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == symbol, EarningsQuarter.period_end == q_back(period, j)))
+            for j in range(1, n + 1)]
+
+
+def quarter_figures(s: Session, symbol: str, period: date, figs: dict[str, Any], spans: dict[str, Any]) -> tuple[dict[str, float | None], list[str]]:
+    """The quarter's own profit and revenue from the statement. A 3-month column is the quarter. A year-to-date column (six,
+    nine or twelve months) is the quarter only for a first quarter; later in the year it is the year to date less the
+    year's earlier quarters, when those are known (else nothing: TradingView or EPS x shares fill it). Only the Group
+    column (or a one-company statement's own) is used."""
+    cols, ym = figs.get("columns") or {}, spans.get("ytd_months")
+    out: dict[str, float | None] = {"net_income": None, "revenue": None}
+    notes: list[str] = []
+    earlier: list[EarningsQuarter | None] | None = None
+    for field, key in (("net_profit", "net_income"), ("revenue", "revenue")):
+        v, desc = figs["fields"].get(field), cols.get(field) or ""
+        if v is None or "Group" not in desc:
+            continue
+        if "quarter" in desc or ym == 3 or (spans["kind"] == "quarter_only" and "cumulative" not in desc):
+            out[key] = v
+            continue
+        if spans["kind"] in ("ytd_only", "quarter_and_ytd") or "cumulative" in desc:
+            earlier = _earlier_quarters(s, symbol, period, ym) if earlier is None else earlier
+            vals = [getattr(q, key) if q is not None else None for q in earlier]
+            if earlier and None not in vals:
+                d = v - sum(vals)                                          # type: ignore[arg-type]
+                if key == "revenue" and d <= 0:                            # a misread year-to-date line: not a quarter's revenue
+                    notes.append(f"revenue: the statement's {ym}-month line is below the year's earlier quarters (misread): not used")
+                    continue
+                out[key] = d
+                notes.append(f"{'net profit' if key == 'net_income' else 'revenue'}: the statement's {ym}-month figure less the year's earlier quarters")
+            else:
+                notes.append(f"{'net profit' if key == 'net_income' else 'revenue'}: only a {ym}-month figure, and the year's earlier quarters aren't known")
+    return out, notes
+
+
+def _correct_from_ytd(s: Session, rep: FinancialReport, period: date, eps: float, ytd_eps: float, ytd_months: int) -> dict[str, Any] | None:
+    """A statement's year-to-date EPS less its own quarter fixes an earlier quarter of the year that was only read from a
+    statement and couldn't be confirmed (or was worked out from the profit). LWL: Sep 2026's six months 1.34 less 0.28
+    gives Jun 2026 1.06."""
+    earlier = _earlier_quarters(s, rep.symbol, period, ytd_months)
+    if not earlier or any(q is None or q.eps is None for q in earlier):
+        return None
+    soft = [q for q in earlier if q.source == "pdf" and (q.status != "verified" or (q.detail or {}).get("eps_basis") in ("from_profit", "eps_from_profit"))]
+    if len(soft) != 1:
+        return None
+    q = soft[0]
+    others = sum(x.eps for x in earlier if x is not q)
+    new = round(ytd_eps - eps - others, 4)
+    if abs(new - q.eps) <= 0.005:
+        q.status = "verified"
+        return None
+    d = dict(q.detail or {})
+    d.update(eps_before_ytd=q.eps, eps_basis="ytd_less_quarters", ytd_from=rep.id)
+    was = q.eps
+    q.eps, q.status, q.detail, q.updated_at = new, "verified", d, datetime.utcnow()
+    q.check = (f"corrected to {new:g} from the {ytd_months}-month EPS ({ytd_eps:g}) in the {period:%b %Y} statement, "
+               f"less that quarter ({eps:g}); was {was:g}")[:300]
+    return {"period": str(q.period_end), "was": was, "now": new}
+
+
 def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> dict[str, Any]:
-    """Read one interim statement's EPS (anchored on known history) into earnings_quarters. Returns what was found,
-    for the alert; `rep.eps_status` remembers it so the PDF is not downloaded twice."""
+    """Read one interim statement into earnings_quarters: which periods it prints (3 months, the year to date, or both),
+    the quarter's EPS (anchored on known history), its profit and revenue (the quarter's own, or the year to date less the
+    earlier quarters), and the printed NAV. Returns what was found, for the alert; `rep.eps_status` remembers it so the PDF
+    is not downloaded twice."""
     period = report_period(rep)
     base = {"symbol": rep.symbol, "report_id": rep.id, "title": rep.title, "url": report_url(rep),
             "released_at": rep.uploaded.isoformat(sep=" ", timespec="minutes") if rep.uploaded else None,
@@ -413,40 +513,77 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
         cf_text = client().document_text(rep.path, max_bytes=15_000_000, max_pages=45, page_marks=True)
         cut = cf_text.find("\n=== PAGE 25\n")
         text = re.sub(r"(?m)^=== PAGE \d+\n?", "", cf_text[:cut] if cut >= 0 else cf_text)
-    res = read_quarter_eps(text, period, history(s, rep.symbol, exclude=period))
+    from .analysis.earnings import fy_end_month
+    fy_m, _ = fy_end_month(s, rep.symbol)
+    spans = statement_spans(text, period, fy_m) if len(text) >= 2000 else {"spans": [], "ytd_months": None, "kind": "unknown", "words": "", "quarter": False, "ytd": False}
+    res = read_quarter_eps(text, period, history(s, rep.symbol, exclude=period), ytd_only=spans["kind"] == "ytd_only")
     rep.eps_status = res["status"]
-    figs = extract_figures(text, rep.title or "") if len(text) >= 2000 else {"fields": {}, "column": None}
-    quarter_col = bool(figs.get("column") and "Group" in figs["column"] and "quarter" in figs["column"])
-    ni = figs["fields"].get("net_profit") if quarter_col else None
-    rev = figs["fields"].get("revenue") if quarter_col else None
+    figs = extract_figures(text, rep.title or "", spans["ytd_months"]) if len(text) >= 2000 else {"fields": {}, "column": None, "columns": {}}
+    shares = implied_shares(s, rep.symbol)
+    qf, fig_notes = quarter_figures(s, rep.symbol, period, figs, spans)
+    ni, rev = qf["net_income"], qf["revenue"]
+    eps = res["eps"]
     fit: dict[str, Any] = {"note": None}
-    if res["eps"] is not None and (ni is not None or rev is not None):    # a 6- / 9-month total or Rs '000 figure is caught here
-        fit = fit_figures(ni, rev, res["eps"], implied_shares(s, rep.symbol), recent_revenue(s, rep.symbol, period))
+    if eps is not None and (ni is not None or rev is not None):    # a 6- / 9-month total or Rs '000 figure is caught here
+        fit = fit_figures(ni, rev, eps, shares, recent_revenue(s, rep.symbol, period), eps_checked=res["status"] == "verified")
         ni, rev = fit["net_income"], fit["revenue"]
+        if fit.get("cause") == "eps_from_profit":
+            eps = fit["eps"]
+    elif eps is None and ni is not None and shares and res["status"] in ("no_eps", "unverified"):
+        eps = round(ni / shares, 4)                               # no EPS line read, but the quarter's profit was
+        fit = {"note": f"EPS worked out from the profit ({_amount(ni)} / {shares / 1e6:,.0f} m shares)", "cause": "eps_from_profit"}
+        res = {**res, "status": "unverified"}
+        rep.eps_status = "unverified"
+    ni_basis = "eps_x_shares" if fit.get("cause") and fit.get("cause") != "eps_from_profit" else None
+    if ni is None and eps is not None and shares and abs(eps) >= 0.01:
+        ni, ni_basis = eps * shares, "eps_x_shares"              # the profit line couldn't be read: EPS x shares (marked ≈)
+        fig_notes.append(f"net profit from EPS x shares ({_amount(ni)}): the statement's profit line couldn't be read")
     q = s.scalar(select(EarningsQuarter).where(EarningsQuarter.symbol == rep.symbol, EarningsQuarter.period_end == period))
     detail = {"basis": res.get("basis"), "evidence": res.get("evidence"), "agree": res.get("agree"), "note": res.get("note"),
-              "url": base["url"], "title": rep.title, "candidates": res.get("candidates")}
-    if res["eps"] is not None:
+              "url": base["url"], "title": rep.title, "candidates": res.get("candidates"),
+              "covers": spans["kind"], "covers_words": spans["words"], "spans": spans["spans"], "columns": figs.get("columns")}
+    covers = f"statement: {spans['words']}"
+    corrected = None
+    if eps is not None:
         if q is None or q.source == "pdf":
             q = q or EarningsQuarter(symbol=rep.symbol, period_end=period)
-            q.eps, q.source, q.status, q.report_id = res["eps"], "pdf", ("verified" if res["status"] == "verified" else "unverified"), rep.id
+            q.eps, q.source, q.status, q.report_id = eps, "pdf", ("verified" if res["status"] == "verified" else "unverified"), rep.id
             q.net_income = ni if ni is not None else q.net_income
             q.revenue = rev if rev is not None else q.revenue
             q.check = (res.get("note") or ("read from the statement, confirmed by " + (f"{res['agree']} columns" if res["agree"] > 1 else "the prior-year column"))
-                       if res["status"] == "verified" else res.get("note") or "no column matched known history: check against the PDF")[:300]
+                       if res["status"] == "verified" else res.get("note") or "no column matched known history: check against the PDF")
+            q.check = "; ".join(x for x in (covers, q.check, *fig_notes) if x)
             if fit["note"]:
-                q.check = f"{q.check}; {fit['note']}"[:300]
-                detail.update(statement_ni=fit.get("statement_ni"), ni_basis="eps_x_shares" if fit.get("cause") else None, ni_note=fit["note"])
+                q.check = f"{q.check}; {fit['note']}"
+                detail.update(statement_ni=fit.get("statement_ni"), ni_note=fit["note"])
+                if fit.get("cause") == "eps_from_profit":
+                    detail.update(eps_basis="eps_from_profit", printed_eps=res["eps"])
+            if ni_basis:
+                detail.update(ni_basis=ni_basis, ni_note=detail.get("ni_note") or "; ".join(fig_notes) or None)
+            q.check = q.check[:300]
             q.detail, q.updated_at = detail, datetime.utcnow()
             s.add(q)
-        elif q.source == "tv" and q.eps is not None and _differs(q.eps, res["eps"]):
-            q.check = f"the statement reads {res['eps']:g}; TradingView {q.eps:g}"[:300]
-            q.detail = {**(q.detail or {}), "pdf_eps": res["eps"], **detail}
+            s.flush()
+        elif q.source == "tv" and q.eps is not None and _differs(q.eps, eps):
+            q.check = f"the statement reads {eps:g}; TradingView {q.eps:g}"[:300]
+            q.detail = {**(q.detail or {}), "pdf_eps": eps, **detail}
+        if res.get("ytd_eps") is not None and res["status"] == "verified":
+            corrected = _correct_from_ytd(s, rep, period, eps, res["ytd_eps"], res["ytd_months"])
     if q is not None and q.released_at is None:
         q.released_at = rep.uploaded
         q.report_id = q.report_id or rep.id
     nav = figs["fields"].get("nav_per_share")
     if nav is not None and q is not None and q.source != "manual":
+        eq = figs["fields"].get("total_equity")
+        c = s.get(EarningsCompany, rep.symbol)
+        sh = (c.shares if c is not None and c.shares else None) or shares
+        prev = s.scalar(select(EarningsQuarter.nav_per_share).where(EarningsQuarter.symbol == rep.symbol, EarningsQuarter.period_end < period,
+                                                                    EarningsQuarter.nav_per_share.is_not(None))
+                        .order_by(EarningsQuarter.period_end.desc()).limit(1))
+        nav, nav_note = nav_scaled(float(nav), [("equity / shares in the statement", eq / sh if eq and sh else None),
+                                                ("previous quarter's NAV", prev), ("the share price", last_close(s, rep.symbol))])
+        if nav_note:
+            q.detail = {**(q.detail or {}), "nav_scale_note": nav_note}
         set_nav(s, q, float(nav), "pdf")                   # the book value printed in this statement: instant, before TradingView has it
     if rep.cf_status is None and cf_text:
         try:                                               # the cash flow page of the same statement (display only)
@@ -454,9 +591,9 @@ def read_report(s: Session, rep: FinancialReport, text: str | None = None) -> di
         except Exception as exc:
             log.warning("cash flow page of %s not read: %s", rep.id, exc)
     s.flush()
-    return {**base, "status": res["status"], "eps": (q.eps if q is not None and q.source != "pdf" else res["eps"]),
+    return {**base, "status": res["status"], "eps": (q.eps if q is not None and q.source != "pdf" else eps),
             "eps_read": res["eps"], "prior": res.get("prior"), "basis": res.get("basis"), "note": res.get("note"),
-            "net_income": ni, "revenue": rev}
+            "net_income": ni, "revenue": rev, "covers": spans["kind"], "corrected": corrected}
 
 
 # ---------------------------------------------------------------- statement lists
@@ -659,6 +796,10 @@ def catch_up(prices: bool = True) -> dict[str, Any]:
     out["read"] = read_new()
     out["lists"] = list_reports()
     out["read"] += read_new()                  # recent statements the per-company lists added
+    try:                                       # older statements for quarters TradingView hasn't got (LWL, 14 Dec 2026)
+        out["gaps"] = fill_gaps()
+    except Exception as exc:
+        log.warning("statement gaps not filled: %s", exc)
     with SessionLocal.begin() as s:
         out["release_dates"] = link_release_dates(s)
     try:
@@ -667,6 +808,100 @@ def catch_up(prices: bool = True) -> dict[str, Any]:
         log.warning("NAV backfill failed: %s", exc)
     if prices:
         out["prices"] = price_history()        # slow the first time (~15 min), then nothing to do
+    return out
+
+
+# ---------------------------------------------------------------- quarters nobody filled (14 Dec 2026)
+# The reader used to open only statements posted in the last two weeks; older quarters were left to TradingView. When
+# TradingView lacks a company's recent quarters (LWL: Mar and Jun 2026 empty there), they stayed empty for good, and the
+# EPS card and P/E showed nothing. Now any listed statement for one of the last 8 quarters that has no EPS, or one that
+# was read but couldn't be confirmed, is read (again, once per reader version), oldest first so each anchors the next.
+GAP_KEY = "statement_gap_reads"
+READER_VERSION = 2
+GAP_QUARTERS = 8
+
+
+def recent_quarter_ends(today: date | None = None, n: int = GAP_QUARTERS) -> list[date]:
+    from .analysis.eps_reader import month_end
+    today = today or date.today()
+    m = (today.month - 1) // 3 * 3                              # the last quarter end on or before today
+    last = month_end(today.year, m) if m else month_end(today.year - 1, 12)
+    return [q_back(last, j) for j in range(n)]
+
+
+GAP_TRIES = 3                                                    # a statement that won't download is given up after 3 runs
+
+
+def _gap_state(s: Session) -> dict[str, Any]:
+    p = s.get(Preference, GAP_KEY)
+    v = p.value if p is not None and isinstance(p.value, dict) else {}
+    return v if v.get("v") == READER_VERSION else {"v": READER_VERSION, "ids": [], "failed": {}}
+
+
+def _gap_done(s: Session) -> set[int]:
+    v = _gap_state(s)
+    return set(v.get("ids") or []) | {int(k) for k, n in (v.get("failed") or {}).items() if n >= GAP_TRIES}
+
+
+def _gap_mark(s: Session, rid: int, ok: bool) -> None:
+    v = _gap_state(s)
+    ids, failed = set(v.get("ids") or []), dict(v.get("failed") or {})
+    if ok:
+        ids.add(rid)
+        failed.pop(str(rid), None)
+    else:
+        failed[str(rid)] = failed.get(str(rid), 0) + 1
+    p = s.get(Preference, GAP_KEY) or Preference(key=GAP_KEY, value=None)
+    p.value = {"v": READER_VERSION, "ids": sorted(ids), "failed": failed}
+    s.add(p)
+
+
+def gap_reports(s: Session, symbols: list[str] | None = None, today: date | None = None) -> list[int]:
+    """Statements to read for quarters still missing (or unconfirmed), oldest quarter first."""
+    ends = set(recent_quarter_ends(today))
+    done = _gap_done(s)
+    stmt = select(FinancialReport).where(FinancialReport.kind == "quarterly")
+    if symbols:
+        stmt = stmt.where(FinancialReport.symbol.in_(symbols))
+    best: dict[tuple[str, date], FinancialReport] = {}
+    for rep in s.scalars(stmt):
+        per = report_period(rep)
+        if per not in ends or rep.eps_status in ("unreadable", "skipped") or rep.id in done:
+            continue
+        k = (rep.symbol, per)
+        if k not in best or (rep.uploaded or datetime.min) > (best[k].uploaded or datetime.min):   # an amended statement wins
+            best[k] = rep
+    if not best:
+        return []
+    have = {(q.symbol, q.period_end): q for q in s.scalars(select(EarningsQuarter).where(
+        EarningsQuarter.symbol.in_({k[0] for k in best}), EarningsQuarter.period_end.in_(ends)))}
+    todo = []
+    for (sym, per), rep in best.items():
+        q = have.get((sym, per))
+        if q is None or q.eps is None or (q.source == "pdf" and q.status != "verified"):
+            todo.append((per, sym, rep.id))
+    return [rid for _, _, rid in sorted(todo)]
+
+
+def fill_gaps(symbols: list[str] | None = None, max_reads: int = 40, today: date | None = None) -> dict[str, Any]:
+    """Read the statements behind missing or unconfirmed recent quarters (see above). Resumable: capped per run."""
+    with SessionLocal() as s:
+        todo = gap_reports(s, symbols, today)
+    out: dict[str, Any] = {"read": [], "left": max(0, len(todo) - max_reads)}
+    for rid in todo[:max_reads]:
+        try:
+            with SessionLocal.begin() as s:
+                rep = s.get(FinancialReport, rid)
+                r = read_report(s, rep)
+                out["read"].append({k: r.get(k) for k in ("symbol", "period", "status", "eps", "covers", "corrected")})
+                _gap_mark(s, rid, True)
+        except Exception as exc:                          # one bad download must not stop the rest
+            log.warning("gap statement %s not read: %s", rid, exc)
+            out["read"].append({"report_id": rid, "status": "error", "note": str(exc)[:120]})
+            with SessionLocal.begin() as s:
+                _gap_mark(s, rid, False)
+    if out["read"]:
+        log.info("statement gaps: read %d, %d left", len(out["read"]), out["left"])
     return out
 
 

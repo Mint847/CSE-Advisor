@@ -170,7 +170,7 @@ def brief_line(s: Session, today: date) -> str | None:
     from . import lk_imf, releases
     since = today - timedelta(days=3 if today.weekday() == 0 else 1)
     bits: list[str] = []
-    for r in releases.recent(s, days=4):
+    for r in releases.recent(s, days=4, today=today):
         if since.isoformat() <= r["date"] < today.isoformat():
             exp = "" if r["expected"] is None else (f", expected {r['expected']:g}" if r["basis"] == "consensus" else f", previous {r['expected']:g}")
             size = f" ({r['size']} surprise)" if r.get("size") in ("big", "notable") else ""

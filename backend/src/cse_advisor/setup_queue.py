@@ -10,6 +10,8 @@ Now every such step goes through this queue and runs one after another:
   stock has an analysis. Retried after 1, 3 and 10 minutes when the database is busy or the CSE doesn't answer.
 - "intraday": its TradingView intraday bars (skipped when it already has them).
 - "cashflow": its statements' cash flow pages, then its intrinsic value.
+- "earnings": its statement list, then the statements of any of its last 8 quarters TradingView hasn't got, so its EPS,
+  P/E and fiscal-year sections are complete from the start (LWL, 14 Dec 2026: two quarters were missing for good).
 A step already waiting is not queued twice. A stock taken off every list meanwhile is skipped. `ENABLED` is off in tests.
 """
 from __future__ import annotations
@@ -95,7 +97,18 @@ def step_cashflow(symbol: str) -> bool:
     return True
 
 
-STEPS: dict[str, Callable[[str], bool]] = {"analyse": step_analyse, "intraday": step_intraday, "cashflow": step_cashflow}
+def step_earnings(symbol: str) -> bool:
+    from . import earnings_data, ingest
+    from .db import SessionLocal
+    with SessionLocal.begin() as s:
+        ingest.sync_reports(s, symbol)
+    got = earnings_data.fill_gaps([symbol], max_reads=12)
+    log.info("statements for new stock %s: %s", symbol, [(r.get("period"), r.get("status"), r.get("eps")) for r in got["read"]])
+    return True
+
+
+STEPS: dict[str, Callable[[str], bool]] = {"analyse": step_analyse, "intraday": step_intraday, "cashflow": step_cashflow,
+                                           "earnings": step_earnings}
 
 
 def add(step: str, symbol: str, delay: float = 0.0, attempt: int = 0) -> bool:
@@ -120,6 +133,7 @@ def new_stock(symbol: str, analysed: bool = False) -> None:
     if not analysed:
         add("analyse", symbol)
     add("intraday", symbol)
+    add("earnings", symbol)
     add("cashflow", symbol)
 
 

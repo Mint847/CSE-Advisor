@@ -751,6 +751,7 @@ def add_to_watchlist(user_input: str, user_id: str = LOCAL_UID, max_items: int |
     # analysis if the caller's attempt doesn't save one (checked, then skipped), and its intraday bars (TradingView, ~15 s)
     from . import setup_queue
     setup_queue.add("intraday", symbol)
+    setup_queue.add("earnings", symbol)          # statements for quarters TradingView hasn't got (EPS, P/E, fiscal year)
     setup_queue.add("analyse", symbol, delay=30)
     return symbol
 
@@ -786,6 +787,7 @@ def retry_history_async(symbol: str) -> None:
     after 1, 3 and 10 minutes, one stock at a time (each retry used to be a thread of its own, all writing at once)."""
     from . import setup_queue
     setup_queue.add("analyse", symbol, delay=RETRY_DELAYS[0])
+    setup_queue.add("earnings", symbol, delay=RETRY_DELAYS[0])    # its statements too (they don't need the price history)
 
 
 def remove_from_watchlist(symbol: str, user_id: str = LOCAL_UID, group_id: int | None = None) -> bool:

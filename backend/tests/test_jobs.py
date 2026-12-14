@@ -163,6 +163,7 @@ def _stub_run(monkeypatch, failing=()):
     monkeypatch.setattr(earnings_data, "record_closes", ok("closes", 0))
     monkeypatch.setattr(earnings_data, "tv_top_up", ok("tv", {"skipped": "test"}))
     monkeypatch.setattr(earnings_data, "read_new", ok("read", []))
+    monkeypatch.setattr(earnings_data, "fill_gaps", ok("gaps", {"read": [], "left": 0}))
     monkeypatch.setattr(earnings_data, "link_release_dates", ok("links", 0))
     from cse_advisor import cashflow_data, value_store, value_study                    # no PDFs downloaded from a test
     monkeypatch.setattr(cashflow_data, "backfill", ok("cashflows", {"read": 0}))
